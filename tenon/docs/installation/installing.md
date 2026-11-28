@@ -15,7 +15,7 @@
 ## 用 `tenon init` 生成项目
 
 ```bash
-go run github.com/go-tenon/tenon/cmd/tenon@latest init todo
+go run github.com/go-tenon/tenon/v2/cmd/tenon@latest init todo
 cd todo
 bun run dev   # 打开 http://localhost:8080，接口文档在 http://localhost:8080/api/docs
 ```
@@ -198,8 +198,8 @@ bun run build                         # 即 go tool tenon build，输出 bin/tod
 ## 在已有的 module 中使用 Tenon
 
 ```bash
-go get github.com/go-tenon/tenon@latest
-go get -tool github.com/go-tenon/tenon/cmd/tenon
+go get github.com/go-tenon/tenon/v2@latest
+go get -tool github.com/go-tenon/tenon/v2/cmd/tenon
 ```
 
 第二行加入开发工具 `tenon`，见[安装开发工具](tooling.md#installation)。

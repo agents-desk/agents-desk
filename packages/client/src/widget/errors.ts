@@ -2,7 +2,7 @@
 
 // 业务错误码：与 ApiError.code 比较，或交给 isApiError(err, code)。
 
-/** github.com/go-tenon/tenon/ai/chat 的错误码。 */
+/** github.com/go-tenon/tenon/v2/ai/chat 的错误码。 */
 export const ChatErrors = {
   /** ErrAttachmentNotFound 表示对话中没有这个 ID 的附件，通常是模型写错了 ID。 */
   AttachmentNotFound: "ai.attachment_not_found",
@@ -25,7 +25,7 @@ export const ChatErrors = {
   BadRequest: "ai.bad_request",
 } as const
 
-/** github.com/go-tenon/tenon/apitoken 的错误码。 */
+/** github.com/go-tenon/tenon/v2/apitoken 的错误码。 */
 export const ApitokenErrors = {
   /** ErrInvalid 表示 token 不存在、已撤销或已过期。rest.RequireToken 把它呈现为 401。 */
   Invalid: "apitoken.invalid",
@@ -35,7 +35,7 @@ export const ApitokenErrors = {
   TicketInvalid: "apitoken.ticket_invalid",
 } as const
 
-/** github.com/go-tenon/tenon/authz 的错误码。 */
+/** github.com/go-tenon/tenon/v2/authz 的错误码。 */
 export const AuthzErrors = {
   /** ErrNotMember 表示主体在本次请求的租户中没有任何角色。Resolve 返回它，请求得到 404，不暴露租户是否存在。 */
   NotMember: "authz.not_member",
@@ -51,13 +51,13 @@ export const AuthzErrors = {
   Invalid: "authz.invalid",
 } as const
 
-/** github.com/go-tenon/tenon/command 的错误码。 */
+/** github.com/go-tenon/tenon/v2/command 的错误码。 */
 export const CommandErrors = {
   /** ErrSecretMismatch 表示 ReadSecret 要求输入两次时，两次输入的值不同。 */
   SecretMismatch: "command.secret_mismatch",
 } as const
 
-/** github.com/go-tenon/tenon/crypt 的错误码。 */
+/** github.com/go-tenon/tenon/v2/crypt 的错误码。 */
 export const CryptErrors = {
   /** ErrInvalidSignature 表示链接没有签名、签名不对，或者签名之后被改过。 */
   InvalidSignature: "url.invalid_signature",
@@ -65,7 +65,7 @@ export const CryptErrors = {
   Expired: "url.expired",
 } as const
 
-/** github.com/go-tenon/tenon/database 的错误码。 */
+/** github.com/go-tenon/tenon/v2/database 的错误码。 */
 export const DatabaseErrors = {
   /**
    * ErrUnavailable 表示 Open 时数据库连不上。它属于 errorx.Unavailable 分类，
@@ -79,19 +79,19 @@ export const DatabaseErrors = {
   Busy: "database.busy",
 } as const
 
-/** github.com/go-tenon/tenon/doctor 的错误码。 */
+/** github.com/go-tenon/tenon/v2/doctor 的错误码。 */
 export const DoctorErrors = {
   /** ErrFailed 是 DoctorReport.Err 和 Require 返回的错误的模板，分类为 Unavailable，命令以 ExitUnavailable 退出。 */
   Failed: "doctor.failed",
 } as const
 
-/** github.com/go-tenon/tenon/feature 的错误码。 */
+/** github.com/go-tenon/tenon/v2/feature 的错误码。 */
 export const FeatureErrors = {
   /** ErrInvalid 表示设置不合法，例如开关不在目录中、给租户或主体设置比例、比例不在 0 到 100 之间。 */
   Invalid: "feature.invalid",
 } as const
 
-/** github.com/go-tenon/tenon/feature/featureapi 的错误码。 */
+/** github.com/go-tenon/tenon/v2/feature/featureapi 的错误码。 */
 export const FeatureapiErrors = {
   /** ErrNotFound 表示请求的开关不在代码声明的目录中。 */
   NotFound: "feature.not_found",
@@ -99,7 +99,7 @@ export const FeatureapiErrors = {
   TenantRequired: "feature.tenant_required",
 } as const
 
-/** github.com/go-tenon/tenon/filesystem 的错误码。 */
+/** github.com/go-tenon/tenon/v2/filesystem 的错误码。 */
 export const FilesystemErrors = {
   /** 404：不存在、已删除、已过期或不属于当前主体 */
   NotFound: "filesystem.not_found",
@@ -115,7 +115,7 @@ export const FilesystemErrors = {
   NotAccepted: "filesystem.not_accepted",
 } as const
 
-/** github.com/go-tenon/tenon/httpx 的错误码。 */
+/** github.com/go-tenon/tenon/v2/httpx 的错误码。 */
 export const HttpxErrors = {
   /**
    * ErrCrossSite 表示浏览器从其他站点的页面发出了带会话 cookie 的写请求（跨站请求伪造），或者跨站调用了会设置
@@ -124,7 +124,7 @@ export const HttpxErrors = {
   CrossSite: "http.cross_site",
 } as const
 
-/** github.com/go-tenon/tenon/identity 的错误码。 */
+/** github.com/go-tenon/tenon/v2/identity 的错误码。 */
 export const IdentityErrors = {
   /** ErrUnauthenticated 表示没有有效的凭据：没有携带、已经失效，或主体已失效。 */
   Unauthenticated: "auth.unauthenticated",
@@ -151,7 +151,7 @@ export const IdentityErrors = {
   ReadOnly: "auth.read_only",
 } as const
 
-/** github.com/go-tenon/tenon/login 的错误码。 */
+/** github.com/go-tenon/tenon/v2/login 的错误码。 */
 export const LoginErrors = {
   /** ErrInvalidCredentials 表示登录标识或密码不正确。两种情况不作区分，防止探测哪些标识已注册。 */
   InvalidCredentials: "login.invalid_credentials",
@@ -180,7 +180,7 @@ export const LoginErrors = {
   TwoFactorDisabled: "login.two_factor_disabled",
 } as const
 
-/** github.com/go-tenon/tenon/mcpx/opsmcp 的错误码。 */
+/** github.com/go-tenon/tenon/v2/mcpx/opsmcp 的错误码。 */
 export const OpsmcpErrors = {
   /** ErrQueryRejected 表示查询在执行前被护栏拒绝（例如空语句、多语句、非只读语句或未满足只读角色约束）。 */
   QueryRejected: "ops.query_rejected",
@@ -188,25 +188,25 @@ export const OpsmcpErrors = {
   QueryFailed: "ops.query_failed",
 } as const
 
-/** github.com/go-tenon/tenon/notification 的错误码。 */
+/** github.com/go-tenon/tenon/v2/notification 的错误码。 */
 export const NotificationErrors = {
   /** ErrNotFound 表示通知不存在或不属于该收件人。 */
   NotFound: "notification.not_found",
 } as const
 
-/** github.com/go-tenon/tenon/operation 的错误码。 */
+/** github.com/go-tenon/tenon/v2/operation 的错误码。 */
 export const OperationErrors = {
   /** ErrNotFound 表示操作不存在，或者不是这个主体发起的。 */
   NotFound: "operation.not_found",
 } as const
 
-/** github.com/go-tenon/tenon/page 的错误码。 */
+/** github.com/go-tenon/tenon/v2/page 的错误码。 */
 export const PageErrors = {
   /** ErrInvalidCursor 表示客户端传入的游标无法解析。 */
   InvalidCursor: "page.invalid_cursor",
 } as const
 
-/** github.com/go-tenon/tenon/period 的错误码。 */
+/** github.com/go-tenon/tenon/v2/period 的错误码。 */
 export const PeriodErrors = {
   /** ErrInvalidRange 是起始或结束日期格式非法，或者起始日期晚于结束日期。 */
   InvalidRange: "period.invalid_range",
@@ -218,7 +218,7 @@ export const PeriodErrors = {
   InvalidGranularity: "period.invalid_granularity",
 } as const
 
-/** github.com/go-tenon/tenon/queue/queueapi 的错误码。 */
+/** github.com/go-tenon/tenon/v2/queue/queueapi 的错误码。 */
 export const QueueapiErrors = {
   /** ErrFailedJobNotFound 表示失败任务不存在：已经被重试、删除或清理。 */
   FailedJobNotFound: "queue.failed_job_not_found",
@@ -228,7 +228,7 @@ export const QueueapiErrors = {
   NoAdmin: "queue.no_admin",
 } as const
 
-/** github.com/go-tenon/tenon/ratelimit 的错误码。 */
+/** github.com/go-tenon/tenon/v2/ratelimit 的错误码。 */
 export const RatelimitErrors = {
   /**
    * ErrExceeded 表示 key 的配额已用完。错误实例带 errorx.RetryAfter，
@@ -237,7 +237,7 @@ export const RatelimitErrors = {
   Exceeded: "rate_limit.exceeded",
 } as const
 
-/** github.com/go-tenon/tenon/savedview 的错误码。 */
+/** github.com/go-tenon/tenon/v2/savedview 的错误码。 */
 export const SavedviewErrors = {
   /** ErrNotFound 表示视图不存在、属于其他租户或业务对象，或属于其他主体的个人视图。 */
   NotFound: "savedview.not_found",
@@ -253,19 +253,19 @@ export const SavedviewErrors = {
   LimitExceeded: "savedview.limit_exceeded",
 } as const
 
-/** github.com/go-tenon/tenon/schedule/scheduleapi 的错误码。 */
+/** github.com/go-tenon/tenon/v2/schedule/scheduleapi 的错误码。 */
 export const ScheduleapiErrors = {
   /** ErrNotFound 表示没有这个定时任务。 */
   NotFound: "schedule.not_found",
 } as const
 
-/** github.com/go-tenon/tenon/settings 的错误码。 */
+/** github.com/go-tenon/tenon/v2/settings 的错误码。 */
 export const SettingsErrors = {
   /** ErrInvalid 表示租户 ID 为空或包含空白。 */
   Invalid: "settings.invalid",
 } as const
 
-/** github.com/go-tenon/tenon/sheet 的错误码。 */
+/** github.com/go-tenon/tenon/v2/sheet 的错误码。 */
 export const SheetErrors = {
   /** ErrFormat 表示不支持的文件类型，只支持 .csv 和 .xlsx。 */
   Format: "sheet.unsupported_format",

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/identity"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/auth"

@@ -5,8 +5,8 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/login"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/login"
 )
 
 // Get 读取单个平台管理员。

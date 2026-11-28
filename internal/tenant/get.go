@@ -5,7 +5,7 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/login"
+	"github.com/go-tenon/tenon/v2/login"
 )
 
 // IDInput 是路径中带有租户 ID 的请求。

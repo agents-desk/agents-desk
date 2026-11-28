@@ -3,7 +3,6 @@
 
 import {
   Badge,
-  Box,
   Code,
   Group,
   JsonInput,
@@ -19,7 +18,9 @@ import {
 import { DateInput, DateTimePicker } from "@mantine/dates"
 import dayjs from "dayjs"
 import { type ReactNode, useEffect, useState } from "react"
+import { invalidValue, isInvalidValue } from "../../components/form/rules"
 import { maskSecret, SecretInput } from "../../components/form/secret-input"
+import { StatusDot } from "../../components/status-dot"
 import { useText } from "../../i18n/i18n"
 import { inTimeZone, useFormatDateTime, useTimeZone } from "../../theme/format"
 import type { ResourceField } from "./model"
@@ -188,16 +189,18 @@ function JsonField({
 }) {
   const t = useText()
   const format = (v: unknown) => (v === undefined ? "" : JSON.stringify(v, null, 2))
-  const [text, setText] = useState(() => format(value))
-  const [invalid, setInvalid] = useState(false)
+  const [text, setText] = useState(() => (isInvalidValue(value) ? "" : format(value)))
+  const [invalid, setInvalid] = useState(() => isInvalidValue(value))
   // 表单重置、换了一行数据时，跟随外部的值。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在外部的值变化时同步
   useEffect(() => {
+    if (isInvalidValue(value)) return
     try {
       if (JSON.stringify(JSON.parse(text || "null")) === JSON.stringify(value ?? null)) return
     } catch {}
     setText(format(value))
-  }, [JSON.stringify(value)])
+    setInvalid(false)
+  }, [value])
   return (
     <JsonInput
       {...rest}
@@ -206,18 +209,19 @@ function JsonField({
       formatOnBlur
       value={text}
       error={error ?? (invalid ? t("tenon.fields.invalid_json") : undefined)}
-      onChange={(t) => {
-        setText(t)
-        if (t.trim() === "") {
+      onChange={(next) => {
+        setText(next)
+        if (next.trim() === "") {
           setInvalid(false)
           onChange?.(undefined)
           return
         }
         try {
-          onChange?.(JSON.parse(t))
+          onChange?.(JSON.parse(next))
           setInvalid(false)
         } catch {
           setInvalid(true)
+          onChange?.(invalidValue(t("tenon.fields.invalid_json")))
         }
       }}
     />
@@ -246,16 +250,7 @@ export function FieldValue({
   switch (field.kind) {
     case "boolean":
       return (
-        <Group gap={6} wrap="nowrap" component="span">
-          <Box
-            component="span"
-            w={6}
-            h={6}
-            style={{ borderRadius: "50%", flex: "none" }}
-            bg={value ? "green.5" : "gray.4"}
-          />
-          <span>{value ? t("tenon.common.yes") : t("tenon.common.no")}</span>
-        </Group>
+        <StatusDot color={value ? "green" : "gray"}>{value ? t("tenon.common.yes") : t("tenon.common.no")}</StatusDot>
       )
     case "select":
       return <Badge color="gray">{String(display(field, value))}</Badge>

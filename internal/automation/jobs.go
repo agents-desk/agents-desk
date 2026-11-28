@@ -3,9 +3,9 @@ package automation
 import (
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/feature"
-	"github.com/go-tenon/tenon/lock"
-	"github.com/go-tenon/tenon/queue"
+	"github.com/go-tenon/tenon/v2/feature"
+	"github.com/go-tenon/tenon/v2/lock"
+	"github.com/go-tenon/tenon/v2/queue"
 
 	"agents-desk/internal/conversation"
 )

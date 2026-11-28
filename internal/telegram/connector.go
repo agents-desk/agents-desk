@@ -13,8 +13,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/google/uuid"
 
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/filesystem"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/filesystem"
 
 	"agents-desk/internal/channel"
 )

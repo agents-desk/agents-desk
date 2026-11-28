@@ -13,10 +13,10 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 	"trpc.group/trpc-go/trpc-agent-go/tool/function"
 
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/broadcast/broadcasttest"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/queue/queuetest"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/broadcast/broadcasttest"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/queue/queuetest"
 
 	"agents-desk/internal/agent"
 	"agents-desk/internal/apptest"

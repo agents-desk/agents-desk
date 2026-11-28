@@ -6,11 +6,11 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/login"
-	"github.com/go-tenon/tenon/mail"
-	"github.com/go-tenon/tenon/settings"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/login"
+	"github.com/go-tenon/tenon/v2/mail"
+	"github.com/go-tenon/tenon/v2/settings"
 )
 
 // TestMailDeps 携带测试邮件发送接口所需的登录域与邮件模板依赖。

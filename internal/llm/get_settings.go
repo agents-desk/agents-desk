@@ -3,7 +3,7 @@ package llm
 import (
 	"context"
 
-	"github.com/go-tenon/tenon/settings"
+	"github.com/go-tenon/tenon/v2/settings"
 )
 
 // GetSettings 读取各调用类型的模型接口，供管理员端显示和修改。

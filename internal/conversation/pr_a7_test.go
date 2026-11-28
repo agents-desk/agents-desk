@@ -11,9 +11,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/savedview"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/savedview"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/auth"

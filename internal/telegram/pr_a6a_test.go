@@ -9,7 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/identity"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/channel"

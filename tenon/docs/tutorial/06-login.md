@@ -40,11 +40,11 @@ crypt:
 package bootstrap
 
 import (
-    "github.com/go-tenon/tenon/apitoken"
-    "github.com/go-tenon/tenon/crypt"
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/hashing"
-    "github.com/go-tenon/tenon/httpx"
+    "github.com/go-tenon/tenon/v2/apitoken"
+    "github.com/go-tenon/tenon/v2/crypt"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/hashing"
+    "github.com/go-tenon/tenon/v2/httpx"
 )
 
 // Config 是应用的配置：config/app.yaml。
@@ -70,14 +70,14 @@ package main
 import (
     "github.com/spf13/cobra"
 
-    "github.com/go-tenon/tenon/apitoken"
-    "github.com/go-tenon/tenon/command"
-    "github.com/go-tenon/tenon/command/httpcmd"
-    "github.com/go-tenon/tenon/command/migratecmd"
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/httpx"
-    "github.com/go-tenon/tenon/login"
-    "github.com/go-tenon/tenon/ratelimit/pglimit"
+    "github.com/go-tenon/tenon/v2/apitoken"
+    "github.com/go-tenon/tenon/v2/command"
+    "github.com/go-tenon/tenon/v2/command/httpcmd"
+    "github.com/go-tenon/tenon/v2/command/migratecmd"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/httpx"
+    "github.com/go-tenon/tenon/v2/login"
+    "github.com/go-tenon/tenon/v2/ratelimit/pglimit"
 
     "example.com/blog/internal/bootstrap"
     "example.com/blog/migrations"
@@ -156,9 +156,9 @@ import (
     "github.com/google/uuid"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/errorx"
-    "github.com/go-tenon/tenon/identity"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/errorx"
+    "github.com/go-tenon/tenon/v2/identity"
 )
 
 // Type 是作者这套账号体系，登录凭据中的主体都是这个类型。
@@ -202,8 +202,8 @@ import (
     "github.com/spf13/cobra"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/login"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/login"
 )
 
 // Create 创建作者账号：users 表中的一行，加上登录用的邮箱和密码。
@@ -257,8 +257,8 @@ import (
     "github.com/spf13/cobra"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/command"
-    "github.com/go-tenon/tenon/login"
+    "github.com/go-tenon/tenon/v2/command"
+    "github.com/go-tenon/tenon/v2/login"
 )
 
 // Commands 声明 user 模块的命令。
@@ -289,7 +289,7 @@ package bootstrap
 import (
     "github.com/spf13/cobra"
 
-    "github.com/go-tenon/tenon/command"
+    "github.com/go-tenon/tenon/v2/command"
 
     "example.com/blog/internal/user"
 )
@@ -312,7 +312,7 @@ import (
 
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/identity"
+    "github.com/go-tenon/tenon/v2/identity"
 )
 
 // Me 返回当前登录的作者。
@@ -343,7 +343,7 @@ import (
     "github.com/danielgtaylor/huma/v2"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/httpx/rest"
+    "github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 // RegisterRoutes 注册作者的接口。
@@ -373,11 +373,11 @@ import (
 
     "github.com/danielgtaylor/huma/v2"
 
-    "github.com/go-tenon/tenon/apitoken"
-    "github.com/go-tenon/tenon/httpx"
-    "github.com/go-tenon/tenon/httpx/rest"
-    "github.com/go-tenon/tenon/identity"
-    "github.com/go-tenon/tenon/login"
+    "github.com/go-tenon/tenon/v2/apitoken"
+    "github.com/go-tenon/tenon/v2/httpx"
+    "github.com/go-tenon/tenon/v2/httpx/rest"
+    "github.com/go-tenon/tenon/v2/identity"
+    "github.com/go-tenon/tenon/v2/login"
 )
 
 type LoginInput struct {
@@ -455,16 +455,16 @@ import (
 
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/apitoken"
-    "github.com/go-tenon/tenon/cleanup"
-    "github.com/go-tenon/tenon/command"
-    "github.com/go-tenon/tenon/crypt"
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/hashing"
-    "github.com/go-tenon/tenon/logging"
-    "github.com/go-tenon/tenon/login"
-    "github.com/go-tenon/tenon/ratelimit"
-    "github.com/go-tenon/tenon/ratelimit/pglimit"
+    "github.com/go-tenon/tenon/v2/apitoken"
+    "github.com/go-tenon/tenon/v2/cleanup"
+    "github.com/go-tenon/tenon/v2/command"
+    "github.com/go-tenon/tenon/v2/crypt"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/hashing"
+    "github.com/go-tenon/tenon/v2/logging"
+    "github.com/go-tenon/tenon/v2/login"
+    "github.com/go-tenon/tenon/v2/ratelimit"
+    "github.com/go-tenon/tenon/v2/ratelimit/pglimit"
 
     "example.com/blog/internal/user"
 )
@@ -523,14 +523,14 @@ import (
 
     "github.com/go-chi/chi/v5"
 
-    "github.com/go-tenon/tenon/command"
-    "github.com/go-tenon/tenon/command/httpcmd"
-    "github.com/go-tenon/tenon/config"
-    "github.com/go-tenon/tenon/frontend"
-    "github.com/go-tenon/tenon/health"
-    "github.com/go-tenon/tenon/httpx"
-    "github.com/go-tenon/tenon/httpx/rest"
-    "github.com/go-tenon/tenon/identity"
+    "github.com/go-tenon/tenon/v2/command"
+    "github.com/go-tenon/tenon/v2/command/httpcmd"
+    "github.com/go-tenon/tenon/v2/config"
+    "github.com/go-tenon/tenon/v2/frontend"
+    "github.com/go-tenon/tenon/v2/health"
+    "github.com/go-tenon/tenon/v2/httpx"
+    "github.com/go-tenon/tenon/v2/httpx/rest"
+    "github.com/go-tenon/tenon/v2/identity"
 
     "example.com/blog/apps"
     "example.com/blog/internal/article"
@@ -605,7 +605,7 @@ import (
     "github.com/danielgtaylor/huma/v2"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/httpx/rest"
+    "github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 // RegisterRoutes 注册文章的接口：读文章是公开的，写文章要先登录。

@@ -19,9 +19,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/queue/queuetest"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/queue/queuetest"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/auth"

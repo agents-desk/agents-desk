@@ -9,10 +9,10 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/enum"
-	"github.com/go-tenon/tenon/settings"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/enum"
+	"github.com/go-tenon/tenon/v2/settings"
 )
 
 // Gateway 是统一模型网关（例如 OmiRouter）的连接配置。地址为空表示未启用模型能力。

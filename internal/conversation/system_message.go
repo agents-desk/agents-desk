@@ -6,8 +6,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // SendSystemMessage 由系统（例如自动化）在会话中发一条对所有人可见的消息：经连接器发给对方，

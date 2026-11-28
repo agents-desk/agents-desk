@@ -14,12 +14,12 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/model"
 	"trpc.group/trpc-go/trpc-agent-go/model/openai"
 
-	"github.com/go-tenon/tenon/ai/chat"
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/lock"
-	"github.com/go-tenon/tenon/settings"
+	"github.com/go-tenon/tenon/v2/ai/chat"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/lock"
+	"github.com/go-tenon/tenon/v2/settings"
 
 	"agents-desk/internal/conversation"
 	"agents-desk/internal/llm"

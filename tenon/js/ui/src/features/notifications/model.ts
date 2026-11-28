@@ -1,9 +1,10 @@
 // 通知：未读数、列表、标记已读，实时更新。接口由应用定义（见通知一章），这里通过 NotificationsSource 调用它们。
 // 外观（通知铃铛）只负责渲染。
 
+import { sleep } from "@go-tenon/client"
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query"
-import { useCallback, useEffect, useMemo, useState } from "react"
-import { useApp } from "../../app/app"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useSessionScopeKey, useSignedIn } from "../../app/app"
 
 /** 一条通知：title 是服务端按语言生成的文案。 */
 export interface NotificationItem {
@@ -47,40 +48,43 @@ export interface Notifications {
   markAllRead(): Promise<void>
 }
 
-const sleep = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    const t = setTimeout(resolve, ms)
-    signal.addEventListener("abort", () => {
-      clearTimeout(t)
-      resolve()
-    })
-  })
-
 /** 通知的模型：未读数随事件流（或定期读取）更新，未读数变化时重新读取列表。 */
 export function useNotifications(source: NotificationsSource): Notifications {
-  const app = useApp()
   const queryClient = useQueryClient()
-  const key = useMemo(() => ["tenon", "notifications", ...app.session.scope()], [app])
+  const signedIn = useSignedIn()
+  const scopeKey = useSessionScopeKey()
+  const key = useMemo(() => ["tenon", "notifications", scopeKey], [scopeKey])
   const pageSize = source.pageSize ?? 50
   const [unread, setUnread] = useState(0)
+  const unreadRef = useRef(unread)
+  unreadRef.current = unread
+  const sourceRef = useRef(source)
+  sourceRef.current = source
 
   const list = useInfiniteQuery({
     queryKey: key,
-    queryFn: ({ pageParam }) => source.list(pageParam),
+    queryFn: ({ pageParam }) => sourceRef.current.list(pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => (last.length >= pageSize ? last[last.length - 1]?.id : undefined),
-    enabled: app.signedIn(),
+    enabled: signedIn,
   })
 
   // 未读数：事件流（断开后等一会儿重连），或者定期读取。
-  const { badge, unread: readUnread, pollInterval = 60_000 } = source
+  const hasBadge = Boolean(source.badge)
+  const hasUnread = Boolean(source.unread)
+  const pollInterval = source.pollInterval ?? 60_000
   useEffect(() => {
-    if (!app.signedIn()) return
+    if (!signedIn) {
+      setUnread(0)
+      return
+    }
     const ctl = new AbortController()
     const run = async () => {
       let delay = 1000
       while (!ctl.signal.aborted) {
         try {
+          const badge = hasBadge ? sourceRef.current.badge : undefined
+          const readUnread = hasUnread ? sourceRef.current.unread : undefined
           if (badge) {
             for await (const e of badge({ signal: ctl.signal })) {
               if (e.event === "badge") {
@@ -105,7 +109,7 @@ export function useNotifications(source: NotificationsSource): Notifications {
     }
     void run()
     return () => ctl.abort()
-  }, [app, badge, readUnread, pollInterval, queryClient, key])
+  }, [signedIn, hasBadge, hasUnread, pollInterval, queryClient, key])
 
   const items = useMemo(() => list.data?.pages.flat() ?? [], [list.data])
   const setRead = useCallback(
@@ -124,14 +128,30 @@ export function useNotifications(source: NotificationsSource): Notifications {
     async markRead(id) {
       const n = items.find((i) => i.id === id)
       if (!n || n.read) return
+      const prevData = queryClient.getQueryData(key)
+      const prevUnread = unreadRef.current
       setRead((x) => x.id === id)
       setUnread((u) => Math.max(0, u - 1))
-      await source.markRead([id])
+      try {
+        await sourceRef.current.markRead([id])
+      } catch (err) {
+        queryClient.setQueryData(key, prevData)
+        setUnread(prevUnread)
+        throw err
+      }
     },
     async markAllRead() {
+      const prevData = queryClient.getQueryData(key)
+      const prevUnread = unreadRef.current
       setRead(() => true)
       setUnread(0)
-      await source.markAllRead()
+      try {
+        await sourceRef.current.markAllRead()
+      } catch (err) {
+        queryClient.setQueryData(key, prevData)
+        setUnread(prevUnread)
+        throw err
+      }
     },
   }
 }

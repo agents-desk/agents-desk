@@ -9,53 +9,18 @@
 // AI 对话是单独的入口 @go-tenon/ui/chat，只有用到它的前端才需要安装 ai 和 @ai-sdk/react。
 
 // ———————————————————————————— app ————————————————————————————
-export * from "./app/app"
-export * from "./app/document-title"
-export * from "./app/keyboard"
-export {
-  Fill,
-  type LayoutState,
-  type NavControl,
-  NavControlProvider,
-  type Navigation,
-  Slot,
-  type SlotName,
-  useCollapseNav,
-  useFullBleed,
-  useLayoutState,
-  useMenuBadge,
-  useNarrow,
-  useNavCollapseRequested,
-  useNavControl,
-  useNavigation,
-  useSlotFilled,
-} from "./app/layout"
-export { type Crumb, firstPage, type MenuItem, pageUnder } from "./app/menu"
 export * from "./app/preload"
-export * from "./app/redirect"
-export * from "./app/storage"
 export * from "./app/tabs/tab-bar"
 export * from "./app/tabs/tabs"
-export * from "./app/tenant"
-export * from "./app/version"
-export * from "./app/version-notice"
 // ———————————————————————————— blocks ————————————————————————————
-export * from "./blocks/auth-layout"
-export * from "./blocks/docs-layout"
-export * from "./blocks/error-page"
 export * from "./blocks/frame-layout"
 export * from "./blocks/impersonation-banner"
-export * from "./blocks/language-menu"
 export * from "./blocks/pane"
 export * from "./blocks/rail-layout"
-export * from "./blocks/site-layout"
-export * from "./blocks/user-menu"
 // ———————————————————————————— components ————————————————————————————
 export * from "./components/data-table/data-table"
 export * from "./components/data-table/list"
 export * from "./components/data-table/saved-view"
-export * from "./components/description-list"
-export * from "./components/empty-state"
 export * from "./components/feedback"
 export * from "./components/form/autosave"
 export * from "./components/form/avatar-field"
@@ -63,22 +28,13 @@ export * from "./components/form/form"
 export * from "./components/form/rules"
 export * from "./components/form/secret-input"
 export * from "./components/form-section"
-export * from "./components/image-lightbox"
 export * from "./components/inspector"
-export * from "./components/links"
-export * from "./components/loading"
-export * from "./components/menu-badge"
-export * from "./components/page"
 export * from "./components/period/period"
 export * from "./components/row-actions"
-export * from "./components/stat-card"
-export * from "./components/status-dot"
 export * from "./components/stick-to-bottom"
-export * from "./components/table-card"
 export * from "./components/text-trigger/text-trigger"
 export * from "./components/timezone-select"
-export * from "./components/truncated-text"
-export * from "./components/upload-queue"
+export * from "./core"
 // ———————————————————————————— features ————————————————————————————
 export * from "./features/activity/activity-log"
 export * from "./features/activity/model"
@@ -124,22 +80,7 @@ export {
 } from "./features/schedule-panel"
 export * from "./features/transfer/model"
 export * from "./features/transfer/transfer-buttons"
-// ———————————————————————————— i18n ————————————————————————————
-export {
-  I18nProvider,
-  type I18nRegister,
-  type MessageId,
-  type UiMessageId,
-  uiMessages,
-  useI18n,
-  useLanguage,
-  useT,
-} from "./i18n/i18n"
 // ———————————————————————————— theme ————————————————————————————
-export * from "./theme/color-scheme"
-export * from "./theme/core-provider"
 export * from "./theme/format"
-export * from "./theme/icons"
 export * from "./theme/provider"
-export * from "./theme/theme"
 export * from "./theme/timezone"

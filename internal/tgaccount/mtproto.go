@@ -28,7 +28,7 @@ import (
 	"github.com/gotd/td/tgerr"
 	"rsc.io/qr"
 
-	"github.com/go-tenon/tenon/queue"
+	"github.com/go-tenon/tenon/v2/queue"
 
 	"agents-desk/internal/channel"
 	"agents-desk/internal/conversation"

@@ -2,15 +2,19 @@
 
 import { useEffect } from "react"
 import { useBreadcrumbs } from "./app"
-import { useTabs } from "./tabs/tabs"
+import { useActiveTab } from "./tabs-bridge"
 
 /**
  * 浏览器标签的标题：有页面标题时是“页面 - 应用”，例如“文章 - 博客后台”；页面标题与应用名相同、
  * 或者没有页面标题时只有应用名；没有应用名时只有页面标题。两者都没有时返回 undefined。
  */
-export function formatDocumentTitle(page: string | undefined, app: string | undefined): string | undefined {
-  if (!page || page === app) return app || page || undefined
-  return app ? `${page} - ${app}` : page
+export function formatDocumentTitle(
+  page: string | undefined,
+  app: string | undefined,
+  badge?: number,
+): string | undefined {
+  const base = !page || page === app ? app || page || undefined : app ? `${page} - ${app}` : page
+  return base && badge && badge > 0 ? `(${badge}) ${base}` : base
 }
 
 /** 把 title 写进 document.title，title 变化时更新；undefined 时保持原来的标题。 */
@@ -56,7 +60,7 @@ export function useFavicon(href: string | undefined): void {
  */
 export function usePageTitle(tabs: boolean): string | undefined {
   const crumbs = useBreadcrumbs()
-  const active = useTabs().active
+  const active = useActiveTab()
   // 没有标题的标签显示地址，这时用面包屑。
   if (tabs && active && active.title !== active.href) return active.title
   return crumbs[crumbs.length - 1]?.title

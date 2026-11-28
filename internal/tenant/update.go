@@ -7,10 +7,10 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/activity"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/login"
+	"github.com/go-tenon/tenon/v2/activity"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/login"
 )
 
 // UpdateParams 是可以修改的字段：名称。slug 是地址，创建后不能修改。

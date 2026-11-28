@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/lock"
-	"github.com/go-tenon/tenon/lock/pglock"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/lock"
+	"github.com/go-tenon/tenon/v2/lock/pglock"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/auth"

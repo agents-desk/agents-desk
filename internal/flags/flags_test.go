@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/go-tenon/tenon/activity"
-	"github.com/go-tenon/tenon/feature/featureapi"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/activity"
+	"github.com/go-tenon/tenon/v2/feature/featureapi"
+	"github.com/go-tenon/tenon/v2/identity"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/flags"

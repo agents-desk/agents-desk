@@ -11,9 +11,9 @@ import (
 	"github.com/uptrace/bun"
 	"golang.org/x/text/language"
 
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/enum"
-	"github.com/go-tenon/tenon/settings"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/enum"
+	"github.com/go-tenon/tenon/v2/settings"
 )
 
 // Tone 是译文的语气。

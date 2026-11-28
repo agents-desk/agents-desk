@@ -6,8 +6,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/settings"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/settings"
 )
 
 // RegisterRoutes 注册读取与保存模型网关、调用类型及工作区预算覆写设置的接口，requireManage 要求 platform-settings:manage。

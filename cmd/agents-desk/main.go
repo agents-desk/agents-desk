@@ -1,5 +1,5 @@
-// Command agents-desk 是应用的入口：serve 运行 HTTP 服务和队列 worker，migrate 管理数据库迁移，admin 管理平台管理员，
-// health 供 Docker 的健康检查使用，openapi、routes、client 供 go tool tenon 生成文档和客户端。
+// Command agents-desk 是应用的入口：serve 运行 HTTP 服务、队列 worker 与定时任务，migrate 管理数据库迁移，admin 管理平台管理员，
+// health 供 systemd 等存活探针使用，openapi、routes、client 供 go tool tenon 生成文档和客户端。
 package main
 
 import (
@@ -8,41 +8,43 @@ import (
 	_ "time/tzdata"
 
 	"github.com/spf13/cobra"
+	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/activity"
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/authz"
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/command/httpcmd"
-	"github.com/go-tenon/tenon/command/migratecmd"
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/doctor/doctorcmd"
-	"github.com/go-tenon/tenon/feature"
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/hashing"
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/i18n"
-	"github.com/go-tenon/tenon/imgproxy"
-	"github.com/go-tenon/tenon/lock/pglock"
-	"github.com/go-tenon/tenon/logging"
-	"github.com/go-tenon/tenon/login"
-	"github.com/go-tenon/tenon/natsx"
-	"github.com/go-tenon/tenon/notification"
-	"github.com/go-tenon/tenon/operation"
-	"github.com/go-tenon/tenon/queue"
-	"github.com/go-tenon/tenon/queue/queuecmd"
-	"github.com/go-tenon/tenon/ratelimit/pglimit"
-	"github.com/go-tenon/tenon/savedview"
-	"github.com/go-tenon/tenon/schedule"
-	"github.com/go-tenon/tenon/schedule/pgschedule"
-	"github.com/go-tenon/tenon/schedule/scheduleapi"
-	"github.com/go-tenon/tenon/schedule/schedulecmd"
-	"github.com/go-tenon/tenon/search"
-	"github.com/go-tenon/tenon/search/searchcmd"
-	"github.com/go-tenon/tenon/settings"
-	"github.com/go-tenon/tenon/sheet/exports"
-	"github.com/go-tenon/tenon/telemetry"
+	"github.com/go-tenon/tenon/v2/activity"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/authz"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/command/httpcmd"
+	"github.com/go-tenon/tenon/v2/command/migratecmd"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/doctor"
+	"github.com/go-tenon/tenon/v2/doctor/doctorcmd"
+	"github.com/go-tenon/tenon/v2/feature"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/hashing"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/imgproxy"
+	"github.com/go-tenon/tenon/v2/lock/pglock"
+	"github.com/go-tenon/tenon/v2/logging"
+	"github.com/go-tenon/tenon/v2/login"
+	"github.com/go-tenon/tenon/v2/natsx"
+	"github.com/go-tenon/tenon/v2/notification"
+	"github.com/go-tenon/tenon/v2/operation"
+	"github.com/go-tenon/tenon/v2/queue"
+	"github.com/go-tenon/tenon/v2/queue/queuecmd"
+	"github.com/go-tenon/tenon/v2/ratelimit/pglimit"
+	"github.com/go-tenon/tenon/v2/savedview"
+	"github.com/go-tenon/tenon/v2/schedule"
+	"github.com/go-tenon/tenon/v2/schedule/pgschedule"
+	"github.com/go-tenon/tenon/v2/schedule/scheduleapi"
+	"github.com/go-tenon/tenon/v2/schedule/schedulecmd"
+	"github.com/go-tenon/tenon/v2/search"
+	"github.com/go-tenon/tenon/v2/search/searchcmd"
+	"github.com/go-tenon/tenon/v2/settings"
+	"github.com/go-tenon/tenon/v2/sheet/exports"
+	"github.com/go-tenon/tenon/v2/telemetry"
 
 	"agents-desk/internal/conversation"
 	"agents-desk/internal/platformadmin"
@@ -91,19 +93,24 @@ func (c Config) Validate() error {
 func main() {
 	root := command.Root("agents-desk", "agents-desk")
 	root.AddCommand(
-		command.Serve(open, parts),
+		command.Serve(openChecked, parts),
 		command.Config[Config](),
 		httpcmd.Health(func(cfg Config) httpx.Config { return cfg.HTTP }),
 		migrateCommand(),
 	)
-	// 需要数据库等资源的命令：声明时 App 是零值，执行其中一个命令时才调用 open 装配。
+	// 只依赖数据库的运维命令：不连 NATS。
+	root.AddCommand(command.Bind(openDB, func(a *App) []*cobra.Command {
+		return []*cobra.Command{
+			platformadmin.Commands(a.db, a.roles, a.adminLogins, a.adminTokens),
+		}
+	})...)
+	// 需要数据库和 NATS 等全部资源的命令：声明时 App 是零值，执行其中一个命令时才调用 open 装配。
 	root.AddCommand(command.Bind(open, func(a *App) []*cobra.Command {
 		return []*cobra.Command{
 			doctorcmd.New(a.doctor()...),
 			queuecmd.New(a.db, queuecmd.WithJetStream(a.nc, a.cfg.Queue)),
 			schedulecmd.New(a.tasks),
 			searchcmd.New(a.db, conversation.SearchIndex),
-			platformadmin.Commands(a.db, a.roles, a.adminLogins, a.adminTokens),
 			seedCommand(a.db, a.roles, a.adminLogins, a.memberLogins, a.files, a.crypt, tenant.Addresses{PublicURL: a.cfg.HTTP.PublicURL}, a.channels, a.downstream()),
 			devCommands(a),
 		}
@@ -125,7 +132,10 @@ func devCommands(a *App) *cobra.Command {
 // migrateCommand 返回 migrate 命令：up、status、down、make，发布框架自带的迁移的 publish，
 // 以及检查框架的迁移是否都已发布、与框架一致的 verify。
 func migrateCommand() *cobra.Command {
-	cmd := migratecmd.New(migrations.FS, func(cfg Config) database.Config { return cfg.Database })
+	cmd := migratecmd.New(migrations.FS, func(cfg Config) database.Config { return cfg.Database },
+		migratecmd.Check(func(_ Config, db *bun.DB) []doctor.Group {
+			return []doctor.Group{database.Doctor(db), queue.Doctor(db, nil)}
+		}))
 	sources := []fs.FS{
 		login.Migrations(),
 		pglimit.Migrations(),

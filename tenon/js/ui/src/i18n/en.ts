@@ -132,7 +132,6 @@ export const en = {
   "tenon.pane.resize": "Resize pane (double-click or press Home to reset)",
   "tenon.period.30d": "Last 30 days",
   "tenon.period.7d": "Last 7 days",
-  "tenon.period.custom": "Custom",
   "tenon.period.day": "Day",
   "tenon.period.granularity": "Granularity",
   "tenon.period.hour": "Hour",
@@ -365,7 +364,6 @@ export const en = {
   "tenon.forgot_password.back": "Back to sign in",
   "tenon.forgot_password.code": "Verification code",
   "tenon.forgot_password.code_required": "Enter the verification code",
-  "tenon.forgot_password.confirm": "Confirm new password",
   "tenon.forgot_password.description":
     "Enter your email address and we'll send you a verification code to reset your password.",
   "tenon.forgot_password.email": "Email",
@@ -383,8 +381,6 @@ export const en = {
   "tenon.password.mismatch": "Passwords do not match",
   "tenon.password.new": "New password",
   "tenon.password.rule": "At least 8 characters with no leading or trailing spaces",
-  "tenon.stick_to_bottom.new_messages": "{{.count}} new messages",
-  "tenon.stick_to_bottom.scroll_down": "Scroll to bottom",
   "tenon.timezone.placeholder": "Select time zone",
   "tenon.timezone.search": "Search city or time zone",
 } satisfies Record<keyof typeof zhCN, string>

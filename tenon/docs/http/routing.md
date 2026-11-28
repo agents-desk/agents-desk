@@ -23,7 +23,7 @@ import (
     "github.com/danielgtaylor/huma/v2"
     "github.com/go-chi/chi/v5"
 
-    "github.com/go-tenon/tenon/httpx/rest"
+    "github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 type PingOutput struct {

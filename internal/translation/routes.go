@@ -6,8 +6,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/settings"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/settings"
 
 	"agents-desk/internal/auth"
 )

@@ -9,9 +9,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/enum"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/enum"
 )
 
 // Status 是成员在一个工作区中的在线状态：在线的成员可以被自动分配会话。

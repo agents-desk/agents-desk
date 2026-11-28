@@ -7,8 +7,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // CanView 报告 sub 是否能读取会话 id，规则与接口的可见范围相同：内部聊天按参与者，服务型会话和工单按角色的可见范围。

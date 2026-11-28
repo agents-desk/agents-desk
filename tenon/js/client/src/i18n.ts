@@ -160,6 +160,15 @@ export function matchLanguage(
   return undefined
 }
 
+/** 把 template 中的 {{.name}} 替换为 data 中的对应值；缺失或 null/undefined 时替换为空串。 */
+export function interpolate(template: string, data?: MessageData): string {
+  if (!template.includes("{{")) return template
+  return template.replace(/\{\{\s*\.(\w+)\s*\}\}/g, (_, name: string) => {
+    const value = data?.[name]
+    return value === undefined || value === null ? "" : String(value)
+  })
+}
+
 /**
  * 把一条消息格式化为文字：复数消息按 data.count 和语言的复数规则选择形式（没有这种形式时用 other），
  * 再把 {{.name}} 换成 data 中的值。data 中没有的占位符换成空字符串，与 Go 模板相同。
@@ -173,11 +182,12 @@ export function formatMessage(message: Message, language: string, data?: Message
     const form = new Intl.PluralRules(language).select(count) as PluralForm
     template = message[form] ?? message.other ?? ""
   }
-  if (!template.includes("{{")) return template
-  return template.replace(/\{\{\s*\.(\w+)\s*\}\}/g, (_, name: string) => {
-    const value = data?.[name]
-    return value === undefined || value === null ? "" : String(value)
-  })
+  return interpolate(template, data)
+}
+
+/** 浏览器的主语言；仅在浏览器环境（存在 window）读取，避免 Node/Bun 服务端误读宿主机语言。 */
+export function browserLanguage(): string | undefined {
+  return browserLanguages()?.[0]
 }
 
 /** 浏览器的语言偏好；仅在浏览器环境（存在 window）读取 navigator.languages，避免 Node/Bun 服务端误读宿主机语言。 */

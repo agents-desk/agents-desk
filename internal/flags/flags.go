@@ -7,9 +7,9 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/feature"
-	"github.com/go-tenon/tenon/feature/featureapi"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/feature"
+	"github.com/go-tenon/tenon/v2/feature/featureapi"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // 平台声明的功能开关目录：所有灰度开关集中在这里声明，发布后开关名保持固定。

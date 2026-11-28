@@ -6,10 +6,10 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/activity"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/activity"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // Changes 是新建或修改团队收件箱的请求：名称、说明和分配方式。

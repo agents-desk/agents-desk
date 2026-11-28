@@ -11,14 +11,14 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/i18n"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/notification"
-	"github.com/go-tenon/tenon/notification/notificationapi"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/notification"
+	"github.com/go-tenon/tenon/v2/notification/notificationapi"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/platformadmin"

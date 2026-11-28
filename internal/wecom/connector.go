@@ -11,7 +11,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/filesystem"
+	"github.com/go-tenon/tenon/v2/filesystem"
 
 	"agents-desk/internal/channel"
 )

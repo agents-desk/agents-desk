@@ -5,7 +5,7 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database"
+	"github.com/go-tenon/tenon/v2/database"
 
 	"agents-desk/internal/lang"
 )

@@ -31,7 +31,7 @@ err = personal.Process(ctx, id, nil)
 body, _, err := personal.Open(ctx, sub, id)
 ```
 
-`db` 是入口打开的 `*bun.DB`，`tx` 是业务事务，`sub` 是当前请求的主体（`identity.Subject`），`id` 是导出的 ID。`user.Type` 是用户这套账号体系的名称（`identity.SubjectType`），`users` 是它的 [`login.Realm`](../security/login.md#assembling)，`ops` 是[后台操作](operations.md#installation)的服务，`files` 是[文件服务](../libraries/filesystem.md)，`sched` 是[调度器](../background/scheduling.md#running-the-scheduler)，`export` 是包 `github.com/go-tenon/tenon/privacy/export`。
+`db` 是入口打开的 `*bun.DB`，`tx` 是业务事务，`sub` 是当前请求的主体（`identity.Subject`），`id` 是导出的 ID。`user.Type` 是用户这套账号体系的名称（`identity.SubjectType`），`users` 是它的 [`login.Realm`](../security/login.md#assembling)，`ops` 是[后台操作](operations.md#installation)的服务，`files` 是[文件服务](../libraries/filesystem.md)，`sched` 是[调度器](../background/scheduling.md#running-the-scheduler)，`export` 是包 `github.com/go-tenon/tenon/v2/privacy/export`。
 
 <a id="installation"></a>
 ## 装配

@@ -3,14 +3,14 @@ package member
 import (
 	"context"
 
-	"github.com/go-tenon/tenon/authz"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/filesystem/fileapi"
-	"github.com/go-tenon/tenon/i18n"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/login"
+	"github.com/go-tenon/tenon/v2/authz"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/filesystem/fileapi"
+	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/login"
 
 	"agents-desk/internal/auth"
 )

@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/login"
-	"github.com/go-tenon/tenon/login/logintest"
-	"github.com/go-tenon/tenon/queue/queuetest"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/login"
+	"github.com/go-tenon/tenon/v2/login/logintest"
+	"github.com/go-tenon/tenon/v2/queue/queuetest"
 
 	"agents-desk/internal/account"
 	"agents-desk/internal/apptest"

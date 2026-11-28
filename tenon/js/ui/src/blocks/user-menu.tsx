@@ -25,7 +25,7 @@ import { useNavigate } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import { useApp } from "../app/app"
 import { Slot } from "../app/layout"
-import { confirmDiscard } from "../app/tabs/tabs"
+import { confirmDiscard } from "../app/tabs-bridge"
 import { useText } from "../i18n/i18n"
 
 /** 用户菜单中的一项。 */

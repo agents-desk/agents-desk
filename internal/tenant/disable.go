@@ -8,10 +8,10 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/activity"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/login"
+	"github.com/go-tenon/tenon/v2/activity"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/login"
 )
 
 // SetDisabled 停用或启用租户。停用后成员不能进入这个工作区，数据保留，可以随时启用；

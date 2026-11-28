@@ -7,8 +7,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/period"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/period"
 
 	"agents-desk/internal/channel"
 	"agents-desk/internal/conversation"

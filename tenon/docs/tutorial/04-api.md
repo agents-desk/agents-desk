@@ -19,8 +19,8 @@ import (
     "github.com/google/uuid"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/errorx"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/errorx"
 )
 
 // Article 是一篇文章。bun 标签对应 articles 表的列，json 标签是接口返回的字段。
@@ -87,7 +87,7 @@ import (
 
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/page"
+    "github.com/go-tenon/tenon/v2/page"
 )
 
 // List 按创建时间倒序分页列出文章。
@@ -157,8 +157,8 @@ import (
     "github.com/google/uuid"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/errorx"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/errorx"
 )
 
 // Create 新建文章。
@@ -204,8 +204,8 @@ import (
     "github.com/google/uuid"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/errorx"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/errorx"
 )
 
 // Update 修改文章。
@@ -284,7 +284,7 @@ import (
     "github.com/danielgtaylor/huma/v2"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/httpx/rest"
+    "github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 // RegisterRoutes 注册文章的接口。db 为 nil 时只登记路由（生成文档时）。
@@ -324,13 +324,13 @@ import (
 
     "github.com/go-chi/chi/v5"
 
-    "github.com/go-tenon/tenon/command"
-    "github.com/go-tenon/tenon/command/httpcmd"
-    "github.com/go-tenon/tenon/config"
-    "github.com/go-tenon/tenon/frontend"
-    "github.com/go-tenon/tenon/health"
-    "github.com/go-tenon/tenon/httpx"
-    "github.com/go-tenon/tenon/httpx/rest"
+    "github.com/go-tenon/tenon/v2/command"
+    "github.com/go-tenon/tenon/v2/command/httpcmd"
+    "github.com/go-tenon/tenon/v2/config"
+    "github.com/go-tenon/tenon/v2/frontend"
+    "github.com/go-tenon/tenon/v2/health"
+    "github.com/go-tenon/tenon/v2/httpx"
+    "github.com/go-tenon/tenon/v2/httpx/rest"
 
     "example.com/blog/apps"
     "example.com/blog/internal/article"

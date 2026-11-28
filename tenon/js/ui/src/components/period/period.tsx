@@ -137,14 +137,7 @@ export function resolvePeriodDates(
   }
 }
 
-/** 返回浏览器当前时区的 IANA 名称，无法读取时返回 undefined。 */
-function browserTimeZone(): string | undefined {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
-  } catch {
-    return undefined
-  }
-}
+import { browserTimeZone } from "../../theme/timezone"
 
 /**
  * 读取并同步地址中的时间窗口状态，保留路由上其他查询参数（如 team_id、channel_id）。

@@ -6,6 +6,7 @@ import { Alert } from "@mantine/core"
 import { type UseFormReturnType, useForm } from "@mantine/form"
 import { IconAlertCircle } from "@tabler/icons-react"
 import { type ReactNode, useMemo, useRef, useState } from "react"
+import { useLanguage } from "../../i18n/i18n"
 import { errorMessage } from "../feedback"
 import { type FormRulesOptions, formValidator, serverErrors } from "./rules"
 
@@ -55,8 +56,11 @@ export function useSchemaForm<T extends Record<string, any>>({
     validate: (values) => validate(values),
     validateInputOnBlur: true,
   })
-  // inputs 是渲染过输入框的字段；表单渲染时 getInputProps 记下它们。
+  // inputs 仅保留当前渲染周期内通过 getInputProps 挂载的字段路径。
   const inputs = useRef(new Set<string>()).current
+  inputs.clear()
+  const lang = useLanguage()
+  const zh = lang.toLowerCase().startsWith("zh")
   const [hiddenError, setHiddenError] = useState<ErrorInfo>()
   const getInputProps: typeof form.getInputProps = (path, options) => {
     inputs.add(String(path))
@@ -70,12 +74,14 @@ export function useSchemaForm<T extends Record<string, any>>({
       },
       (errors, values, event) => {
         const hidden = Object.entries(errors).filter(([path, message]) => message && !inputs.has(path))
+        const sep = zh ? "：" : ": "
+        const joiner = zh ? "；" : "; "
         setHiddenError(
           hidden.length === 0
             ? undefined
             : {
                 kind: "invalid",
-                message: hidden.map(([path, message]) => `${path}：${String(message)}`).join("；"),
+                message: hidden.map(([path, message]) => `${path}${sep}${String(message)}`).join(joiner),
                 fields: hidden.map(([path, message]) => ({ location: path, message: String(message) })),
                 params: {},
               },

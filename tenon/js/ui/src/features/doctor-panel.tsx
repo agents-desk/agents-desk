@@ -5,6 +5,7 @@ import { Alert, Anchor, Badge, Button, Code, Divider, Group, Paper, SimpleGrid, 
 import { IconRefresh } from "@tabler/icons-react"
 import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
+import { formatErrorMessage } from "../components/error-message"
 import { LoadingStage } from "../components/loading"
 import { Page } from "../components/page"
 import { StatCard } from "../components/stat-card"
@@ -115,7 +116,7 @@ export function DoctorPanel({ api, title }: DoctorPanelProps): ReactNode {
         {query.isError ? (
           <Alert color="red" variant="light" title={t("tenon.doctor.load_failed")} role="alert">
             <Stack gap="xs">
-              <Text size="sm">{query.error instanceof Error ? query.error.message : String(query.error)}</Text>
+              <Text size="sm">{formatErrorMessage(query.error)}</Text>
               <Group>
                 <Button size="xs" variant="light" color="red" onClick={() => void query.refetch()}>
                   {t("tenon.common.retry")}

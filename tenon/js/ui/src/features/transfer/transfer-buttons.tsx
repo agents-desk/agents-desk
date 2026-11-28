@@ -28,7 +28,7 @@ import {
 } from "@tabler/icons-react"
 import { type DragEvent, type ReactNode, useEffect, useRef, useState } from "react"
 import { errorMessage } from "../../components/feedback"
-import { text, useText } from "../../i18n/i18n"
+import { useText } from "../../i18n/i18n"
 import { type ExportSource, type ImportSource, type TransferPhase, useExport, useImport } from "./model"
 
 /** 结束时调用一次 onCompleted，例如刷新列表。 */
@@ -40,10 +40,47 @@ function useOnFinished(phase: TransferPhase, onCompleted?: () => void) {
   }, [phase, onCompleted])
 }
 
-function failure(error: unknown, opError?: string): string {
+function failure(error: unknown, opError: string | undefined, fallback: string): string {
   if (opError) return opError
   if (error) return errorMessage(describeError(error))
-  return text("tenon.transfer.failed")
+  return fallback
+}
+
+function TransferTrigger({
+  iconOnly,
+  title,
+  variant,
+  size,
+  icon,
+  onClick,
+}: {
+  iconOnly?: boolean
+  title: string
+  variant?: ButtonProps["variant"]
+  size?: ButtonProps["size"]
+  icon: ReactNode
+  onClick: () => void
+}): ReactNode {
+  if (iconOnly) {
+    return (
+      <Tooltip label={title}>
+        <ActionIcon
+          variant={variant ?? "subtle"}
+          color={variant && variant !== "subtle" ? undefined : "gray"}
+          size={(size as ActionIconProps["size"]) ?? "input-sm"}
+          aria-label={title}
+          onClick={onClick}
+        >
+          {icon}
+        </ActionIcon>
+      </Tooltip>
+    )
+  }
+  return (
+    <Button variant={variant ?? "default"} size={size} leftSection={icon} onClick={onClick}>
+      {title}
+    </Button>
+  )
 }
 
 function Running({ label, op }: { label: string; op?: OperationLike }): ReactNode {
@@ -173,7 +210,7 @@ export function ImportButton({
       body = (
         <Stack gap="sm">
           <Alert color="red" variant="light" title={t("tenon.transfer.import_failed")} role="alert">
-            {failure(imp.error, op?.error)}
+            {failure(imp.error, op?.error, t("tenon.transfer.failed"))}
           </Alert>
           <Group>
             <Button variant="default" onClick={imp.reset}>
@@ -186,28 +223,14 @@ export function ImportButton({
   }
   return (
     <>
-      {iconOnly ? (
-        <Tooltip label={title}>
-          <ActionIcon
-            variant={variant ?? "subtle"}
-            color={variant && variant !== "subtle" ? undefined : "gray"}
-            size={(size as ActionIconProps["size"]) ?? "input-sm"}
-            aria-label={title}
-            onClick={() => setOpen(true)}
-          >
-            <IconFileUpload size={16} stroke={1.6} />
-          </ActionIcon>
-        </Tooltip>
-      ) : (
-        <Button
-          variant={variant ?? "default"}
-          size={size}
-          leftSection={<IconFileUpload size={16} />}
-          onClick={() => setOpen(true)}
-        >
-          {title}
-        </Button>
-      )}
+      <TransferTrigger
+        iconOnly={iconOnly}
+        title={title}
+        variant={variant}
+        size={size}
+        icon={<IconFileUpload size={16} stroke={1.6} />}
+        onClick={() => setOpen(true)}
+      />
       <Modal title={title} opened={open} onClose={close} size="md">
         {body}
         <Group justify="flex-end" mt="lg">
@@ -337,41 +360,24 @@ export function ExportButton({ source, title: titleProp, size, variant, iconOnly
     case "failed":
       body = (
         <Alert color="red" variant="light" title={t("tenon.transfer.export_failed")} role="alert">
-          {failure(exp.error, op?.error)}
+          {failure(exp.error, op?.error, t("tenon.transfer.failed"))}
         </Alert>
       )
       break
   }
   return (
     <>
-      {iconOnly ? (
-        <Tooltip label={title}>
-          <ActionIcon
-            variant={variant ?? "subtle"}
-            color={variant && variant !== "subtle" ? undefined : "gray"}
-            size={(size as ActionIconProps["size"]) ?? "input-sm"}
-            aria-label={title}
-            onClick={() => {
-              setOpen(true)
-              if (exp.phase === "idle") void exp.start()
-            }}
-          >
-            <IconUpload size={16} stroke={1.6} />
-          </ActionIcon>
-        </Tooltip>
-      ) : (
-        <Button
-          variant={variant ?? "default"}
-          size={size}
-          leftSection={<IconUpload size={16} />}
-          onClick={() => {
-            setOpen(true)
-            if (exp.phase === "idle") void exp.start()
-          }}
-        >
-          {title}
-        </Button>
-      )}
+      <TransferTrigger
+        iconOnly={iconOnly}
+        title={title}
+        variant={variant}
+        size={size}
+        icon={<IconUpload size={16} stroke={1.6} />}
+        onClick={() => {
+          setOpen(true)
+          if (exp.phase === "idle") void exp.start()
+        }}
+      />
       <Modal title={title} opened={open} onClose={close} size="sm">
         {body}
         <Group justify="flex-end" mt="lg">

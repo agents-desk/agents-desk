@@ -13,8 +13,9 @@ import {
   UnstyledButton,
 } from "@mantine/core"
 import { IconBell } from "@tabler/icons-react"
-import { useNavigate } from "@tanstack/react-router"
+import { useRouter } from "@tanstack/react-router"
 import { type ReactNode, useState } from "react"
+import { notifyError } from "../../components/feedback"
 import { useText } from "../../i18n/i18n"
 import { useFormatDateTime } from "../../theme/format"
 import { type NotificationsSource, useNotifications } from "./model"
@@ -22,7 +23,7 @@ import { type NotificationsSource, useNotifications } from "./model"
 /** 通知：铃铛显示未读数，弹出最近的通知，点击打开并标记已读。 */
 export function NotificationsMenu({ source }: { source: NotificationsSource }): ReactNode {
   const n = useNotifications(source)
-  const navigate = useNavigate()
+  const router = useRouter()
   const [opened, setOpened] = useState(false)
   const formatDateTime = useFormatDateTime()
   const t = useText()
@@ -47,7 +48,11 @@ export function NotificationsMenu({ source }: { source: NotificationsSource }): 
             {t("tenon.notifications.title")}
           </Text>
           {n.unread > 0 && (
-            <Button variant="subtle" size="compact-xs" onClick={() => void n.markAllRead()}>
+            <Button
+              variant="subtle"
+              size="compact-xs"
+              onClick={() => void n.markAllRead().catch((err) => notifyError(err))}
+            >
               {t("tenon.notifications.read_all")}
             </Button>
           )}
@@ -66,10 +71,10 @@ export function NotificationsMenu({ source }: { source: NotificationsSource }): 
                   py="sm"
                   style={{ borderBottom: "1px solid var(--tn-border)" }}
                   onClick={() => {
-                    if (!item.read) void n.markRead(item.id)
+                    if (!item.read) void n.markRead(item.id).catch((err) => notifyError(err))
                     if (item.href) {
                       setOpened(false)
-                      void navigate({ to: item.href })
+                      void router.navigate({ href: item.href })
                     }
                   }}
                 >

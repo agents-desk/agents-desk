@@ -5,8 +5,8 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // RecordContactEmail 在会话时间线中记下客户刚刚留下的邮箱，并推送给能看到这个会话的成员，

@@ -3,7 +3,7 @@
 
 import { type OperationLike, progressRatio, watchOperation } from "@go-tenon/client"
 import { useSyncExternalStore } from "react"
-import { type App, useApp } from "../../app/app"
+import { type App, onAppDispose, useApp } from "../../app/app"
 import { createStore, perOwner } from "../../app/store"
 
 /** 进度事件流：生成的客户端的进度接口，例如 (o) => api.article.bulkPublishProgress(id, o)。 */
@@ -53,7 +53,10 @@ export function trackOperation(app: App, op: { id: string; title: string; open: 
   const store = operationsOf(app)
   if (!subscribed.has(app)) {
     subscribed.add(app)
-    app.session.subscribe(() => clearOperations(app))
+    onAppDispose(
+      app,
+      app.session.subscribe(() => clearOperations(app)),
+    )
   }
   if (store.get().some((e) => e.id === op.id)) return
   const abort = new AbortController()

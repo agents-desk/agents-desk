@@ -12,13 +12,13 @@ import (
 	"github.com/uptrace/bun"
 	"golang.org/x/net/proxy"
 
-	"github.com/go-tenon/tenon/activity"
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/outbound"
-	"github.com/go-tenon/tenon/settings"
+	"github.com/go-tenon/tenon/v2/activity"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/outbound"
+	"github.com/go-tenon/tenon/v2/settings"
 )
 
 var (

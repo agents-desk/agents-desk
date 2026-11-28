@@ -1,11 +1,12 @@
 // 登录表单（LoginForm）与两步邮箱验证码重置密码表单（ForgotPasswordForm）。
 // 放在 CenteredAuthLayout、SplitAuthLayout 等认证页布局中，字段错误显示在输入框下，全局错误显示在表单顶部。
 
-import { Alert, Anchor, Button, Group, PasswordInput, Stack, Text, TextInput } from "@mantine/core"
-import { IconAlertCircle, IconLock, IconMail } from "@tabler/icons-react"
+import { Anchor, Button, Group, PasswordInput, Stack, Text, TextInput } from "@mantine/core"
+import { IconLock, IconMail } from "@tabler/icons-react"
 import { type FormEvent, type ReactNode, useState } from "react"
 import { useApp } from "../app/app"
-import { errorMessage, notifySuccess } from "../components/feedback"
+import { notifySuccess } from "../components/feedback"
+import { FormError } from "../components/form/form"
 import { serverErrors } from "../components/form/rules"
 import { useText } from "../i18n/i18n"
 
@@ -63,11 +64,7 @@ export function LoginForm({
   return (
     <form onSubmit={submit} noValidate>
       <Stack gap="md">
-        {errors.form && (
-          <Alert color="red" variant="light" icon={<IconAlertCircle size={18} />} role="alert">
-            {errorMessage(errors.form)}
-          </Alert>
-        )}
+        <FormError error={errors.form} />
         <TextInput
           label={emailLabel ?? t("tenon.login.email")}
           placeholder={emailPlaceholder}
@@ -216,11 +213,7 @@ export function ForgotPasswordForm({
           <Text size="sm" c="dimmed">
             {t("tenon.forgot_password.description")}
           </Text>
-          {errors.form && (
-            <Alert color="red" variant="light" icon={<IconAlertCircle size={18} />} role="alert">
-              {errorMessage(errors.form)}
-            </Alert>
-          )}
+          <FormError error={errors.form} />
           <TextInput
             label={t("tenon.forgot_password.email")}
             placeholder={emailPlaceholder}
@@ -257,11 +250,7 @@ export function ForgotPasswordForm({
         <Text size="sm" c="dimmed">
           {t("tenon.forgot_password.sent", { email: email.trim().toLowerCase() })}
         </Text>
-        {errors.form && (
-          <Alert color="red" variant="light" icon={<IconAlertCircle size={18} />} role="alert">
-            {errorMessage(errors.form)}
-          </Alert>
-        )}
+        <FormError error={errors.form} />
         <TextInput
           label={t("tenon.forgot_password.code")}
           autoComplete="one-time-code"

@@ -7,9 +7,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/queue"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/queue"
 
 	"agents-desk/internal/contact"
 	"agents-desk/internal/conversation"

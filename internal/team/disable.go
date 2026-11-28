@@ -7,9 +7,9 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/activity"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/activity"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // SetDisabled 停用或启用团队收件箱。停用后它停止接收新会话和自动分配，从收件箱侧栏隐藏；历史会话和报表保留它的名称。

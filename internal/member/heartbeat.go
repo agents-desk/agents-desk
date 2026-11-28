@@ -7,7 +7,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // Heartbeat 刷新当前成员在当前工作区处于在线状态的最近活跃心跳时间。

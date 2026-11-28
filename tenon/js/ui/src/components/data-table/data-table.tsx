@@ -4,6 +4,7 @@
 // 开启 resizable 时允许拖动表头边缘调整列宽（默认关闭），同时设置 storeKey 时列宽一并保存在浏览器中。
 // 列的顺序就是代码中的顺序。密度随主题的预设。
 
+import { formatSort, parseSort } from "@go-tenon/client"
 import {
   ActionIcon,
   Anchor,
@@ -26,6 +27,7 @@ import {
   useDataTableColumns,
 } from "mantine-datatable"
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useOptionalApp } from "../../app/app"
 import { useText } from "../../i18n/i18n"
 import { layoutMetrics } from "../../theme/theme"
 import type { ListState, Selection } from "./list"
@@ -95,11 +97,20 @@ export interface DataTableProps<T> {
   minHeight?: number
 }
 
+/** 读取 localStorage；在隐私模式或受限环境下被禁止时返回 undefined。 */
+function browserLocalStorage(): Storage | undefined {
+  try {
+    return globalThis.localStorage
+  } catch {
+    return undefined
+  }
+}
+
 /** 把 sort 参数（-created）转换为表格的排序状态。 */
 function sortStatus<T>(sort: string | undefined): DataTableSortStatus<T> | undefined {
-  if (!sort) return undefined
-  const desc = sort.startsWith("-")
-  return { columnAccessor: desc ? sort.slice(1) : sort, direction: desc ? "desc" : "asc" }
+  const parsed = parseSort(sort)
+  if (!parsed) return undefined
+  return { columnAccessor: parsed.field, direction: parsed.desc ? "desc" : "asc" }
 }
 
 /** 列标识的短哈希（djb2，base36），用在列设置的键中。 */
@@ -125,6 +136,7 @@ function keyOf<T>(rowKey: DataTableProps<T>["rowKey"]): (row: T) => string {
  */
 export function DataTable<T>(props: DataTableProps<T>): ReactNode {
   const { records, columns, list, selection, storeKey, resizable = false, toolbar, bulkActions } = props
+  const app = useOptionalApp()
   const t = useText()
   const m = layoutMetrics(useMantineTheme())
   const dense = m.preset === "compact"
@@ -176,14 +188,15 @@ export function DataTable<T>(props: DataTableProps<T>): ReactNode {
     } as DataTableColumn<T>)
   // 列设置的键带上全部列的标识。mantine-datatable 总会保存列的顺序，保存的顺序中没有的列排到最后（新加的列会跑到操作列后面），
   // 所以列增减、改名后换一个键，按代码中的顺序重新开始，并删除旧键的设置。
-  const storePrefix = storeKey ? `tenon:columns:${storeKey}:` : undefined
+  const basePrefix = app ? app.storage.key("columns:") : "tenon:columns:"
+  const storePrefix = storeKey ? `${basePrefix}${storeKey}:` : undefined
   const storeColumnsKey = storePrefix ? storePrefix + columnsHash(mapped.map((c) => String(c.accessor))) : undefined
   const columnSettings = useDataTableColumns<T>({ key: storeColumnsKey, columns: mapped })
   const { effectiveColumns, resetColumnsWidth } = columnSettings
   // 关闭列宽调整时在子组件读取本地存储之前清除历史列宽，使表格按代码中的默认列宽渲染。
   useLayoutEffect(() => {
     if (resizable || !storeColumnsKey) return
-    localStorage.removeItem(`${storeColumnsKey}-columns-width`)
+    browserLocalStorage()?.removeItem(`${storeColumnsKey}-columns-width`)
   }, [storeColumnsKey, resizable])
   const prevResizable = useRef(resizable)
   useEffect(() => {
@@ -192,8 +205,10 @@ export function DataTable<T>(props: DataTableProps<T>): ReactNode {
   }, [resizable, resetColumnsWidth])
   useEffect(() => {
     if (!storePrefix || !storeColumnsKey) return
-    for (const k of Object.keys(localStorage)) {
-      if (k.startsWith(storePrefix) && !k.startsWith(`${storeColumnsKey}-`)) localStorage.removeItem(k)
+    const store = browserLocalStorage()
+    if (!store) return
+    for (const k of Object.keys(store)) {
+      if (k.startsWith(storePrefix) && !k.startsWith(`${storeColumnsKey}-`)) store.removeItem(k)
     }
   }, [storePrefix, storeColumnsKey])
 
@@ -232,7 +247,9 @@ export function DataTable<T>(props: DataTableProps<T>): ReactNode {
         sortStatus: sortStatus<T>(list.sort) ?? { columnAccessor: "", direction: "asc" as const },
         onSortStatusChange: (s: DataTableSortStatus<T>) =>
           list.setSort(
-            s.columnAccessor ? `${s.direction === "desc" ? "-" : ""}${String(s.columnAccessor)}` : undefined,
+            s.columnAccessor
+              ? formatSort({ field: String(s.columnAccessor), desc: s.direction === "desc" })
+              : undefined,
           ),
       }
     : {}

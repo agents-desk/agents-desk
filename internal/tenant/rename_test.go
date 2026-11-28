@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-tenon/tenon/feature"
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/feature"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/identity"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/auth"

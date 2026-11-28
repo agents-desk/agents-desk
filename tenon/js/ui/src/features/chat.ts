@@ -11,8 +11,11 @@ import {
   type UIMessage,
 } from "ai"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useApp } from "../app/app"
+import { useApp, useSessionScopeKey, useSignedIn } from "../app/app"
+import { formatErrorMessage } from "../components/error-message"
+import { matchesAccept } from "../components/upload-queue"
 import { text as uiText } from "../i18n/i18n"
+import { formatFileSize } from "../theme/file-size"
 
 /** 对话的接口：api 是发送接口的地址，例如 /api/v1/assistant/chat；其他接口按约定拼接，见 chatControls。 */
 export interface AssistantOptions {
@@ -58,21 +61,6 @@ export class AttachmentError extends Error {
   }
 }
 
-/** 文件是否符合 accept：.pdf 这样的扩展名、image/* 这样的大类，或完整的 MIME 类型。 */
-function acceptsFile(accept: string, file: File): boolean {
-  const name = file.name.toLowerCase()
-  const type = file.type.toLowerCase()
-  return accept
-    .split(",")
-    .map((a) => a.trim().toLowerCase())
-    .filter(Boolean)
-    .some((a) =>
-      a.startsWith(".") ? name.endsWith(a) : a.endsWith("/*") ? type.startsWith(a.slice(0, -1)) : type === a,
-    )
-}
-
-const mib = (n: number) => `${Math.round((n / (1 << 20)) * 10) / 10} MiB`
-
 /**
  * 在已有的附件 current 之后加入 incoming：返回其中符合限制的文件，以及第一个不符合的原因。
  * 加入附件（useAttachments）和发送（send）都按它检查。
@@ -95,15 +83,15 @@ function admit(
       error ??= new AttachmentError(uiText("tenon.chat.too_many_files", { count: maxFiles }), "count")
       break
     }
-    if (!file.type || !acceptsFile(accept, file)) {
+    if (!matchesAccept(accept, file)) {
       error ??= new AttachmentError(uiText("tenon.chat.unsupported_file", { name: file.name }), "type")
     } else if (file.size > maxSize) {
       error ??= new AttachmentError(
-        uiText("tenon.chat.file_too_large", { name: file.name, size: mib(maxSize) }),
+        uiText("tenon.chat.file_too_large", { name: file.name, size: formatFileSize(maxSize) }),
         "size",
       )
     } else if (total + file.size > maxTotal) {
-      error ??= new AttachmentError(uiText("tenon.chat.total_too_large", { size: mib(maxTotal) }), "total")
+      error ??= new AttachmentError(uiText("tenon.chat.total_too_large", { size: formatFileSize(maxTotal) }), "total")
     } else {
       total += file.size
       accepted.push(file)
@@ -155,10 +143,14 @@ export function useAttachments(options: AttachmentOptions = {}) {
       file,
       preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined,
     }))
-    if (added.length) setItems((cur) => [...cur, ...added])
+    if (added.length) {
+      live.current = [...live.current, ...added]
+      setItems((cur) => [...cur, ...added])
+    }
   }, [])
   const remove = useCallback((id: string) => {
     setError(undefined)
+    live.current = live.current.filter((a) => a.id !== id)
     setItems((cur) => {
       release(cur.filter((a) => a.id === id))
       return cur.filter((a) => a.id !== id)
@@ -166,6 +158,7 @@ export function useAttachments(options: AttachmentOptions = {}) {
   }, [])
   const clear = useCallback(() => {
     setError(undefined)
+    live.current = []
     setItems((cur) => {
       release(cur)
       return []
@@ -197,11 +190,13 @@ export function fileParts(parts: UIMessage["parts"]): FileUIPart[] {
 /** 对话的历史：在显示对话之前读取，交给 useAssistantChat。 */
 export function useAssistantHistory({ api, id, paths }: AssistantOptions) {
   const app = useApp()
+  const signedIn = useSignedIn()
+  const scopeKey = useSessionScopeKey()
   const controls = useMemo(() => chatControls<UIMessage>(api, app.session.fetch(fetch), paths), [api, app, paths])
   return useQuery({
-    queryKey: ["tenon", "chat", api, id, ...app.session.scope()],
+    queryKey: ["tenon", "chat", api, id, scopeKey],
     queryFn: () => controls.messages(id),
-    enabled: app.signedIn(),
+    enabled: signedIn,
     staleTime: Number.POSITIVE_INFINITY,
   })
 }
@@ -361,7 +356,7 @@ export type AssistantChat = ReturnType<typeof useAssistantChat>
 /** 错误的说明：附件的问题直接显示，其他按接口错误描述。 */
 function messageOf(err: unknown): string {
   if (err instanceof AttachmentError) return err.message
-  return describeError(err).message ?? (err instanceof Error ? err.message : String(err))
+  return formatErrorMessage(err)
 }
 
 /**

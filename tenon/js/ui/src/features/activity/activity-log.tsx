@@ -7,6 +7,7 @@ import { Alert, Anchor, Button, Group, Stack, Text } from "@mantine/core"
 import { useRouter } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import { type Column, DataTable } from "../../components/data-table/data-table"
+import { localListState } from "../../components/data-table/list"
 import { useText } from "../../i18n/i18n"
 import { useFormatDateTime } from "../../theme/format"
 import { type ActivityItem, type ActivitySource, useActivity } from "./model"
@@ -99,14 +100,7 @@ export function ActivityLog({ source, onOpen, toolbar, perPageOptions, empty }: 
       records={a.items}
       total={a.total}
       loading={a.loading}
-      list={{
-        page: a.page,
-        perPage: a.perPage,
-        setPage: a.setPage,
-        setPerPage: a.setPerPage,
-        sort: undefined,
-        setSort: () => {},
-      }}
+      list={localListState(a.page, a.perPage, a.setPage, a.setPerPage)}
       perPageOptions={perPageOptions}
       columns={columns}
       toolbar={toolbar}

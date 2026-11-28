@@ -5,9 +5,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/authz"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/authz"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // Leave 在事务 tx 中让成员 memberID 离开工作区 tenant：撤销他在其中的全部角色，删除他的在线状态，

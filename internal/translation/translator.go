@@ -11,9 +11,9 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/feature"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/settings"
+	"github.com/go-tenon/tenon/v2/feature"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/settings"
 
 	"agents-desk/internal/business"
 	"agents-desk/internal/channel"

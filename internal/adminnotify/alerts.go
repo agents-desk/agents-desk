@@ -8,13 +8,13 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/doctor"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/notification"
-	"github.com/go-tenon/tenon/notification/notificationapi"
-	"github.com/go-tenon/tenon/ratelimit"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/doctor"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/notification"
+	"github.com/go-tenon/tenon/v2/notification/notificationapi"
+	"github.com/go-tenon/tenon/v2/ratelimit"
 
 	"agents-desk/internal/platformadmin"
 )

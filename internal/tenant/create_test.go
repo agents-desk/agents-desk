@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/login"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/login"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/auth"

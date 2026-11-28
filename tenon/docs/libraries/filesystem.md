@@ -165,7 +165,7 @@ err := database.RunInTx(ctx, db, nil, func(ctx context.Context, tx database.Tx) 
 })
 ```
 
-事务回滚时新文件保持 `temporary`，旧文件原样保留。若旧文件 ID 无需跳过相等判断或只需原子确认新文件并删除非空旧文件，可直接调用 `fileService.WithDB(tx).Replace(ctx, owner, newCoverID, article.CoverID, coverImage)`。
+事务回滚时新文件保持 `temporary`，旧文件原样保留。若旧文件 ID 无需跳过相等判断或只需原子确认新文件并删除非空旧文件，可直接调用 `fileService.WithDB(tx).Replace(ctx, owner, "cover_id", coverImage, article.CoverID, newCoverID)`。
 
 <a id="ordered-files"></a>
 ## 多个有序文件
@@ -193,7 +193,7 @@ record, err := fileService.Get(ctx, article.CoverID)
 ```
 
 - `Get` 只按 ID 查询，不检查权限。已删除的文件返回 `filesystem.ErrNotFound`。批量读取多个文件时用 `GetMany(ctx, ids)`，返回按 ID 索引的 map，每条记录按所在磁盘填好 `URL`。
-- 只需要拼地址时，业务表保存 `key`，用磁盘的 `URL(key)` 或服务的 `fileService.URL(disk, key)` 生成。
+- 只需要拼地址时，业务表保存 `key` 并由磁盘的 `disk.URL(key)` 生成，或通过文件 ID 调用 `fileService.URL(ctx, coverID)`。
 
 在服务端处理文件内容时用 `Open` 读取正文，调用方关闭它：
 

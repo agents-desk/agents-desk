@@ -9,7 +9,7 @@ export type Badge = number | string | boolean
 type Badges = Store<ReadonlyMap<string, Badge>>
 
 /** 应用的徽标，键是路由的 id。 */
-export const badgesOf = perOwner<Badges>(() => createStore<ReadonlyMap<string, Badge>>(new Map()))
+const badgesOf = perOwner<Badges>(() => createStore<ReadonlyMap<string, Badge>>(new Map()))
 
 /** 读取应用的全部徽标。 */
 export function useBadges(owner: object): ReadonlyMap<string, Badge> {

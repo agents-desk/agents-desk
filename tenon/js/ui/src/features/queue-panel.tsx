@@ -21,19 +21,21 @@ import {
   SimpleGrid,
   Stack,
   Text,
-  Tooltip,
 } from "@mantine/core"
 import { IconDots, IconPlayerPause, IconPlayerPlay, IconRotateClockwise, IconTrash } from "@tabler/icons-react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { CellLink, type Column, DataTable } from "../components/data-table/data-table"
-import { useSelection } from "../components/data-table/list"
+import { localListState, useSelection } from "../components/data-table/list"
 import { DescriptionList } from "../components/description-list"
-import { confirm, notifyError, notifySuccess } from "../components/feedback"
+import { confirm, formatErrorMessage, notifyError, notifySuccess } from "../components/feedback"
 import { useSmoothTransition } from "../components/loading"
 import { Page } from "../components/page"
+import { RowActions } from "../components/row-actions"
 import { StatusDot } from "../components/status-dot"
+import { TechLabel } from "../components/tech-label"
 import { type UiMessageId, useText } from "../i18n/i18n"
+import { formatFileSize } from "../theme/file-size"
 import { inTimeZone, useFormatDateTime, useTimeZone } from "../theme/format"
 
 // ———————————————————————————— 接口 ————————————————————————————
@@ -130,18 +132,6 @@ const stateText: Record<string, { label?: UiMessageId; color: string; hint?: UiM
   absent: { color: "gray" },
 }
 
-/** 字节数的显示，例如 12.4 KiB。 */
-export function formatBytes(n: number): string {
-  const units = ["B", "KiB", "MiB", "GiB", "TiB"]
-  let v = n
-  let i = 0
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024
-    i++
-  }
-  return `${i === 0 ? v : v.toFixed(1)} ${units[i]}`
-}
-
 const statusKey = ["tenon", "queue", "status"]
 
 /**
@@ -162,7 +152,7 @@ export function QueuePanel({ api, title }: QueuePanelProps): ReactNode {
       render(s)
     ) : status.isError ? (
       <Alert color="red" variant="light" title={tr("tenon.queue.status_failed")} role="alert">
-        {String((status.error as { detail?: string })?.detail ?? status.error)}
+        {formatErrorMessage(status.error)}
       </Alert>
     ) : (
       <Group justify="center" py="xl">
@@ -290,7 +280,7 @@ function SystemStatus({ status }: { status: QueueStatusData }): ReactNode {
           { label: tr("tenon.queue.name"), value: js.stream, mono: true },
           {
             label: tr("tenon.queue.messages"),
-            value: tr("tenon.queue.messages_value", { count: js.messages, size: formatBytes(js.bytes) }),
+            value: tr("tenon.queue.messages_value", { count: js.messages, size: formatFileSize(js.bytes) }),
           },
           { label: tr("tenon.queue.replicas"), value: js.replicas },
           { label: "Leader", value: js.leader, mono: true },
@@ -345,7 +335,7 @@ function Topics({ status, api }: { status: QueueStatusData; api: QueueApi }): Re
       title: tr("tenon.queue.tab_topics"),
       render: (t) => (
         <Stack gap={2} align="flex-start">
-          <TopicLabel topic={t.topic} label={t.label} fw={500} />
+          <TechLabel name={t.topic} label={t.label} fw={500} />
           {t.description && (
             <Text size="xs" c="dimmed">
               {t.description}
@@ -478,6 +468,8 @@ function FailedJobs({
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(20)
   const [open, setOpen] = useState<string>()
+  const [acting, setActing] = useState(false)
+  const actingRef = useRef(false)
   const queryClient = useQueryClient()
   const formatDateTime = useFormatDateTime()
   const tr = useText()
@@ -494,92 +486,109 @@ function FailedJobs({
   const data = transition.data
   // 筛选项和条数只看概览：只列出有失败任务的类型。选中的类型没有失败的任务了（例如刚重试完），回到“全部”。
   const topics = counts ?? []
-  if (topic && counts && !counts.some((t) => t.topic === topic)) {
-    setTopic(undefined)
-    setPage(1)
-  }
+  useEffect(() => {
+    if (topic && counts && !counts.some((t) => t.topic === topic)) {
+      setTopic(undefined)
+      setPage(1)
+    }
+  }, [topic, counts])
   const all = topics.reduce((n, t) => n + t.count, 0)
   const count = topic ? (topics.find((t) => t.topic === topic)?.count ?? 0) : all
   const labelOf = (name: string, explicit?: string) => explicit || topics.find((t) => t.topic === name)?.label || name
 
-  const single = async (action: "retry" | "delete", id: string) => {
-    const retry = action === "retry"
-    if (
-      !(await confirm({
-        title: retry ? tr("tenon.queue.retry_one") : tr("tenon.queue.delete_one"),
-        message: retry ? tr("tenon.queue.retry_message") : tr("tenon.resource.delete_message"),
-        confirmLabel: retry ? tr("tenon.queue.retry") : tr("tenon.common.delete"),
-        danger: !retry,
-      }))
-    )
-      return false
+  const runGuarded = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    if (actingRef.current) return undefined
+    actingRef.current = true
+    setActing(true)
     try {
-      await (retry ? api.failedRetry(id) : api.failedDelete(id))
-      notifySuccess(retry ? tr("tenon.queue.republished") : tr("tenon.queue.deleted"))
-      await refresh()
-      return true
-    } catch (err) {
-      notifyError(err)
-      return false
+      return await fn()
+    } finally {
+      actingRef.current = false
+      setActing(false)
     }
   }
-  // 勾选的几条：接口没有批量的版本，逐条处理。
-  const selected = async (action: "retry" | "delete", ids: string[]) => {
-    const retry = action === "retry"
-    if (
-      !(await confirm({
-        title: tr(retry ? "tenon.queue.retry_selected" : "tenon.queue.delete_selected", { count: ids.length }),
-        message: retry ? tr("tenon.queue.retry_message") : tr("tenon.resource.delete_message"),
-        confirmLabel: retry ? tr("tenon.queue.retry") : tr("tenon.common.delete"),
-        danger: !retry,
-      }))
-    )
-      return
-    const results = await Promise.allSettled(ids.map((id) => (retry ? api.failedRetry(id) : api.failedDelete(id))))
-    const failed = results.filter((r) => r.status === "rejected")
-    const done = ids.length - failed.length
-    if (done > 0)
-      notifySuccess(tr(retry ? "tenon.queue.republished_count" : "tenon.queue.deleted_count", { count: done }))
-    if (failed.length > 0)
-      notifyError(
-        (failed[0] as PromiseRejectedResult).reason,
-        tr("tenon.queue.not_done_count", { count: failed.length }),
+
+  const single = async (action: "retry" | "delete", id: string) =>
+    (await runGuarded(async () => {
+      const retry = action === "retry"
+      if (
+        !(await confirm({
+          title: retry ? tr("tenon.queue.retry_one") : tr("tenon.queue.delete_one"),
+          message: retry ? tr("tenon.queue.retry_message") : tr("tenon.resource.delete_message"),
+          confirmLabel: retry ? tr("tenon.queue.retry") : tr("tenon.common.delete"),
+          danger: !retry,
+        }))
       )
-    selection.clear()
-    await refresh()
-  }
-  // 当前筛选的全部：接口一次处理。
-  const everything = async (action: "retry" | "delete") => {
-    const retry = action === "retry"
-    const topicLabel = topic ? labelOf(topic) : undefined
-    if (
-      !(await confirm({
-        title: retry
-          ? tr(topic ? "tenon.queue.retry_topic_all" : "tenon.queue.retry_all", { topic: topicLabel, count })
-          : tr(topic ? "tenon.queue.delete_topic_all" : "tenon.queue.delete_all", { topic: topicLabel, count }),
-        message: retry ? tr("tenon.queue.retry_all_message") : tr("tenon.resource.delete_message"),
-        confirmLabel: retry ? tr("tenon.queue.retry") : tr("tenon.common.delete"),
-        danger: !retry,
-      }))
-    )
-      return
-    try {
-      const r = await (retry ? api.failedRetryAll({ topic }) : api.failedDeleteAll({ topic }))
-      notifySuccess(tr(retry ? "tenon.queue.republished_count" : "tenon.queue.deleted_count", { count: r.count }))
-      setTopic(undefined) // 这一类（或全部）已经处理完，回到“全部”
-      setPage(1)
+        return false
+      try {
+        await (retry ? api.failedRetry(id) : api.failedDelete(id))
+        notifySuccess(retry ? tr("tenon.queue.republished") : tr("tenon.queue.deleted"))
+        await refresh()
+        return true
+      } catch (err) {
+        notifyError(err)
+        return false
+      }
+    })) ?? false
+  // 勾选的几条：接口没有批量的版本，逐条处理。
+  const selected = (action: "retry" | "delete", ids: string[]) =>
+    runGuarded(async () => {
+      const retry = action === "retry"
+      if (
+        !(await confirm({
+          title: tr(retry ? "tenon.queue.retry_selected" : "tenon.queue.delete_selected", { count: ids.length }),
+          message: retry ? tr("tenon.queue.retry_message") : tr("tenon.resource.delete_message"),
+          confirmLabel: retry ? tr("tenon.queue.retry") : tr("tenon.common.delete"),
+          danger: !retry,
+        }))
+      )
+        return
+      const results = await Promise.allSettled(ids.map((id) => (retry ? api.failedRetry(id) : api.failedDelete(id))))
+      const failed = results.filter((r) => r.status === "rejected")
+      const done = ids.length - failed.length
+      if (done > 0)
+        notifySuccess(tr(retry ? "tenon.queue.republished_count" : "tenon.queue.deleted_count", { count: done }))
+      if (failed.length > 0)
+        notifyError(
+          (failed[0] as PromiseRejectedResult).reason,
+          tr("tenon.queue.not_done_count", { count: failed.length }),
+        )
+      selection.clear()
       await refresh()
-    } catch (err) {
-      notifyError(err)
-    }
-  }
+    })
+  // 当前筛选的全部：接口一次处理。
+  const everything = (action: "retry" | "delete") =>
+    runGuarded(async () => {
+      const retry = action === "retry"
+      const topicLabel = topic ? labelOf(topic) : undefined
+      if (
+        !(await confirm({
+          title: retry
+            ? tr(topic ? "tenon.queue.retry_topic_all" : "tenon.queue.retry_all", { topic: topicLabel, count })
+            : tr(topic ? "tenon.queue.delete_topic_all" : "tenon.queue.delete_all", { topic: topicLabel, count }),
+          message: retry ? tr("tenon.queue.retry_all_message") : tr("tenon.resource.delete_message"),
+          confirmLabel: retry ? tr("tenon.queue.retry") : tr("tenon.common.delete"),
+          danger: !retry,
+        }))
+      )
+        return
+      try {
+        const r = await (retry ? api.failedRetryAll({ topic }) : api.failedDeleteAll({ topic }))
+        notifySuccess(tr(retry ? "tenon.queue.republished_count" : "tenon.queue.deleted_count", { count: r.count }))
+        setTopic(undefined) // 这一类（或全部）已经处理完，回到“全部”
+        setPage(1)
+        await refresh()
+      } catch (err) {
+        notifyError(err)
+      }
+    })
 
   const columns: Column<QueueFailedJobData>[] = [
     {
       accessor: "topic",
       title: tr("tenon.queue.tab_topics"),
       noWrap: true,
-      render: (j) => <TopicLabel topic={j.topic} label={j.topic_label || labelOf(j.topic)} />,
+      render: (j) => <TechLabel name={j.topic} label={j.topic_label || labelOf(j.topic)} />,
     },
     {
       accessor: "error",
@@ -606,23 +615,21 @@ function FailedJobs({
       noWrap: true,
       width: 110,
       render: (j) => (
-        <Group gap={2} justify="flex-end" wrap="nowrap" onClick={(e) => e.stopPropagation()}>
-          <Button size="compact-sm" variant="subtle" onClick={() => void single("retry", j.id)}>
+        <RowActions
+          menuWidth={140}
+          actions={[
+            {
+              label: tr("tenon.common.delete"),
+              danger: true,
+              disabled: acting,
+              onClick: () => void single("delete", j.id),
+            },
+          ]}
+        >
+          <Button size="compact-sm" variant="subtle" disabled={acting} onClick={() => void single("retry", j.id)}>
             {tr("tenon.queue.retry")}
           </Button>
-          <Menu position="bottom-end" width={140}>
-            <Menu.Target>
-              <ActionIcon aria-label={tr("tenon.resource.more")}>
-                <IconDots size={16} stroke={1.6} />
-              </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item color="red" onClick={() => void single("delete", j.id)}>
-                {tr("tenon.common.delete")}
-              </Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-        </Group>
+        </RowActions>
       ),
     },
   ]
@@ -667,7 +674,7 @@ function FailedJobs({
               <Button
                 variant="default"
                 leftSection={<IconRotateClockwise size={16} />}
-                disabled={count === 0}
+                disabled={count === 0 || acting}
                 onClick={() => void everything("retry")}
               >
                 {tr(topic ? "tenon.queue.retry_these" : "tenon.queue.retry_every", { count })}
@@ -678,13 +685,13 @@ function FailedJobs({
                     variant="default"
                     size={32}
                     aria-label={tr("tenon.queue.more_bulk")}
-                    disabled={count === 0}
+                    disabled={count === 0 || acting}
                   >
                     <IconDots size={16} stroke={1.6} />
                   </ActionIcon>
                 </Menu.Target>
                 <Menu.Dropdown>
-                  <Menu.Item color="red" onClick={() => void everything("delete")}>
+                  <Menu.Item color="red" disabled={acting} onClick={() => void everything("delete")}>
                     {tr(topic ? "tenon.queue.delete_these" : "tenon.queue.delete_every", { count })}
                   </Menu.Item>
                 </Menu.Dropdown>
@@ -695,25 +702,21 @@ function FailedJobs({
         records={data?.items ?? []}
         total={data?.total}
         loading={(list.isPending && !data) || transition.busy}
-        list={{
-          page,
-          perPage,
-          setPage,
-          setPerPage: (n) => {
-            setPerPage(n)
-            setPage(1)
-          },
-          sort: undefined,
-          setSort: () => {},
-        }}
+        list={localListState(page, perPage, setPage, setPerPage)}
         columns={columns}
         selection={selection}
         bulkActions={(ids) => (
           <>
-            <Button size="compact-sm" variant="default" onClick={() => void selected("retry", ids)}>
+            <Button size="compact-sm" variant="default" disabled={acting} onClick={() => void selected("retry", ids)}>
               {tr("tenon.queue.retry")}
             </Button>
-            <Button size="compact-sm" variant="default" color="red" onClick={() => void selected("delete", ids)}>
+            <Button
+              size="compact-sm"
+              variant="default"
+              color="red"
+              disabled={acting}
+              onClick={() => void selected("delete", ids)}
+            >
               {tr("tenon.common.delete")}
             </Button>
           </>
@@ -770,7 +773,7 @@ function FailedJobDetail({
           <Stack gap="lg">
             <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
               <Field label={tr("tenon.queue.tab_topics")}>
-                <TopicLabel topic={j.topic} label={labelOf(j.topic, j.topic_label)} inherit />
+                <TechLabel name={j.topic} label={labelOf(j.topic, j.topic_label)} inherit />
               </Field>
               <Field label={tr("tenon.queue.attempts")}>{j.attempts}</Field>
               <Field label={tr("tenon.queue.failed_at")}>{formatDateTime(j.failed_at)}</Field>
@@ -816,34 +819,6 @@ function FailedJobDetail({
         )}
       </Box>
     </Modal>
-  )
-}
-
-/** 优先展示显示名称，悬停时提示内部 topic 技术名；未配置显示名称时用等宽字体展示 topic。 */
-function TopicLabel({
-  topic,
-  label,
-  fw,
-  inherit,
-}: {
-  topic: string
-  label?: string
-  fw?: number
-  inherit?: boolean
-}): ReactNode {
-  if (!label || label === topic) {
-    return (
-      <Text span size={inherit ? undefined : "sm"} ff="monospace" fw={fw} inherit={inherit}>
-        {topic}
-      </Text>
-    )
-  }
-  return (
-    <Tooltip label={topic} openDelay={200} withArrow>
-      <Text span size={inherit ? undefined : "sm"} fw={fw} inherit={inherit}>
-        {label}
-      </Text>
-    </Tooltip>
   )
 }
 

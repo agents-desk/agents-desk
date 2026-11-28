@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/config"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/config"
+	"github.com/go-tenon/tenon/v2/identity"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/llm"

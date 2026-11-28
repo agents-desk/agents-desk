@@ -5,7 +5,8 @@ import type { ErrorInfo } from "@go-tenon/client"
 import { Alert, Box, Button, Card, Group, Skeleton, Stack, Text, Title } from "@mantine/core"
 import { IconCheck } from "@tabler/icons-react"
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react"
-import { notifySuccess } from "../../components/feedback"
+import { noopSubscribe } from "../../app/app"
+import { confirm, notifySuccess } from "../../components/feedback"
 import { type AutoSaveStatus, createAutoSaver } from "../../components/form/autosave"
 import { applyServerErrors, FormError, useSchemaForm } from "../../components/form/form"
 import { formValidator, useUnsavedChanges } from "../../components/form/rules"
@@ -110,13 +111,14 @@ function Loaded({
   }
   const saveRef = useLatest(save)
 
+  const validateRef = useLatest(formValidator(model.formSchema(), model.ruleOptions))
+
   // 自动保存：值变化后等用户停下再保存，校验不通过时不保存，离开页面时保存还在等待的修改。
   const [saver] = useState(() => {
     if (!autoSave) return undefined
-    const validate = formValidator(model.formSchema(), model.ruleOptions)
     return createAutoSaver<Record<string, unknown>>(values, {
       save: (v) => saveRef.current(v),
-      validate: (v) => Object.keys(validate(v)).length === 0,
+      validate: (v) => Object.keys(validateRef.current(v)).length === 0,
     })
   })
   useEffect(() => {
@@ -128,7 +130,14 @@ function Loaded({
     () => saver?.status() ?? "idle",
     () => "idle" as const,
   )
-  const unsaved = useUnsavedChanges(!saver && form.isDirty())
+  const unsaved = useUnsavedChanges(!saver && form.isDirty(), {
+    confirm: () =>
+      confirm({
+        title: t("tenon.unsaved.discard_title"),
+        danger: true,
+        confirmLabel: t("tenon.unsaved.discard_confirm"),
+      }),
+  })
 
   return (
     <form
@@ -185,8 +194,6 @@ function Loaded({
     </form>
   )
 }
-
-const noopSubscribe = () => () => {}
 
 /** 总是最新的值，给只创建一次的回调使用。 */
 function useLatest<T>(value: T): { readonly current: T } {

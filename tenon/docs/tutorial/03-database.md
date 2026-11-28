@@ -26,11 +26,11 @@ var FS embed.FS
 package main
 
 import (
-    "github.com/go-tenon/tenon/command"
-    "github.com/go-tenon/tenon/command/httpcmd"
-    "github.com/go-tenon/tenon/command/migratecmd"
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/httpx"
+    "github.com/go-tenon/tenon/v2/command"
+    "github.com/go-tenon/tenon/v2/command/httpcmd"
+    "github.com/go-tenon/tenon/v2/command/migratecmd"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/httpx"
 
     "example.com/blog/internal/bootstrap"
     "example.com/blog/migrations"

@@ -3,6 +3,7 @@
 // 独立纵向滚动的正文区（PaneBody）以及支持鼠标拖拽、键盘微调和按账号持久化的栏宽调节（resizable）。
 
 import { ActionIcon, Box, Drawer, Group, Skeleton, Stack, Text, Tooltip } from "@mantine/core"
+import { useMediaQuery } from "@mantine/hooks"
 import { IconChevronLeft, IconLayoutSidebarLeftExpand, IconX } from "@tabler/icons-react"
 import {
   type CSSProperties,
@@ -13,15 +14,11 @@ import {
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react"
-import { useOptionalApp } from "../app/app"
-import { useCollapseNav, useNarrow, useNavControl } from "../app/layout"
-import { noAccount } from "../app/snapshot"
+import { useOptionalApp, useSessionAccount } from "../app/app"
+import { useCollapseNav, useNavControl } from "../app/layout"
 import { LoadingOverlay } from "../components/loading"
 import { useText } from "../i18n/i18n"
-
-const noopSubscribe = () => () => {}
 
 /** 可拖拽调节栏宽的配置。 */
 export interface PaneResizeOptions {
@@ -54,11 +51,7 @@ export interface ResizableWidth {
  */
 export function useResizableWidth({ storageKey, defaultWidth, min, max, side }: PaneResizeOptions): ResizableWidth {
   const app = useOptionalApp()
-  const account = useSyncExternalStore(
-    app ? app.session.subscribe : noopSubscribe,
-    () => app?.session.identity()?.account ?? "",
-    noAccount,
-  )
+  const account = useSessionAccount()
   const fullKey = app && storageKey ? `pane-width:${account}:${storageKey}` : undefined
   const clamp = useCallback((v: number) => Math.min(max, Math.max(min, Math.round(v))), [min, max])
 
@@ -72,6 +65,7 @@ export function useResizableWidth({ storageKey, defaultWidth, min, max, side }: 
   const [dragging, setDragging] = useState(false)
   const latest = useRef(width)
   latest.current = width
+  const dragCleanup = useRef<(() => void) | null>(null)
 
   // 账号或 storageKey 变化时重新读取对应宽度。
   useEffect(() => {
@@ -89,6 +83,7 @@ export function useResizableWidth({ storageKey, defaultWidth, min, max, side }: 
     (e: ReactPointerEvent<HTMLDivElement>) => {
       if (e.button !== 0) return
       e.preventDefault()
+      dragCleanup.current?.()
       const startX = e.clientX
       const startW = latest.current
       setDragging(true)
@@ -99,14 +94,19 @@ export function useResizableWidth({ storageKey, defaultWidth, min, max, side }: 
         const delta = side === "right" ? ev.clientX - startX : startX - ev.clientX
         setWidth(clamp(startW + delta))
       }
-      const onUp = () => {
-        setDragging(false)
+      const teardown = () => {
         document.body.style.cursor = ""
         document.body.style.userSelect = ""
         window.removeEventListener("pointermove", onMove)
         window.removeEventListener("pointerup", onUp)
+        dragCleanup.current = null
+      }
+      const onUp = () => {
+        setDragging(false)
+        teardown()
         persist(latest.current)
       }
+      dragCleanup.current = teardown
       window.addEventListener("pointermove", onMove)
       window.addEventListener("pointerup", onUp)
     },
@@ -137,14 +137,8 @@ export function useResizableWidth({ storageKey, defaultWidth, min, max, side }: 
     [clamp, onDoubleClick, persist, side],
   )
 
-  // 组件卸载时恢复全局指针样式。
-  useEffect(
-    () => () => {
-      document.body.style.cursor = ""
-      document.body.style.userSelect = ""
-    },
-    [],
-  )
+  // 组件卸载时解绑拖拽监听并恢复全局指针样式。
+  useEffect(() => () => dragCleanup.current?.(), [])
 
   return { width, min, max, dragging, onPointerDown, onDoubleClick, onKeyDown }
 }
@@ -389,12 +383,8 @@ export function useAsidePaneState(
   { defaultOpen = false, compactQuery = "(max-width: 47.99em)" }: AsidePaneStateOptions = {},
 ): AsidePaneState {
   const app = useOptionalApp()
-  const compact = useNarrow(compactQuery)
-  const account = useSyncExternalStore(
-    app ? app.session.subscribe : noopSubscribe,
-    () => app?.session.identity()?.account ?? "",
-    noAccount,
-  )
+  const compact = useMediaQuery(compactQuery, false)
+  const account = useSessionAccount()
   const fullKey = app && storageKey ? `aside-open:${account}:${storageKey}` : undefined
 
   const readSaved = useCallback((): boolean => {
@@ -470,9 +460,9 @@ export function AsidePane({
   className,
   children,
 }: AsidePaneProps): ReactNode {
-  const compact = useNarrow(compactQuery)
-  const canInline = useNarrow(inlineQuery)
-  const wide = useNarrow(keepNavQuery)
+  const compact = useMediaQuery(compactQuery, false)
+  const canInline = useMediaQuery(inlineQuery, false)
+  const wide = useMediaQuery(keepNavQuery, false)
   const inline = opened && !compact && canInline
 
   useCollapseNav(inline && !wide)

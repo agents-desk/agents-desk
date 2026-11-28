@@ -6,7 +6,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // ListItem 是工作区渠道列表中的一项轻量概要（不含敏感配置与密钥），供收件箱筛选、视图、报表与商务沟通筛选使用。

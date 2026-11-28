@@ -12,13 +12,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/authz"
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/enum"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/login"
+	"github.com/go-tenon/tenon/v2/authz"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/enum"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/login"
 )
 
 // Type 是平台管理员这套账号体系，登录凭据中的主体都是这个类型。

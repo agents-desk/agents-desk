@@ -52,19 +52,36 @@ export interface ObserveBridge {
   enable: (sink: ObserveSink) => void
   reportError: (error: unknown, report: ObserveReport) => void
   bind: (app: ObservableApp) => void
+  /** 停止当前已绑定的路由与身份订阅并清除待绑定应用。 */
+  dispose: () => void
+}
+
+function toCleanup(sub: unknown): (() => void) | undefined {
+  if (typeof sub === "function") return sub as () => void
+  if (sub && typeof (sub as { unsubscribe?: unknown }).unsubscribe === "function") {
+    return () => (sub as { unsubscribe: () => void }).unsubscribe()
+  }
+  return undefined
 }
 
 /** 创建独立的观测桥接实例，便于按前端或测试隔离状态。 */
 export function createObserveBridge(): ObserveBridge {
   let sink: ObserveSink | null = null
   let pendingApp: ObservableApp | null = null
+  const cleanups: (() => void)[] = []
+
+  const release = () => {
+    for (const unsub of cleanups.splice(0)) unsub()
+  }
 
   const attach = (app: ObservableApp, current: ObserveSink): void => {
+    release()
     const syncRoute = () => {
       const match = app.router.state.matches.at(-1)
       if (match) current.setViewName(match.routeId)
     }
-    app.router.subscribe("onResolved", syncRoute)
+    const unsubRoute = toCleanup(app.router.subscribe("onResolved", syncRoute))
+    if (unsubRoute) cleanups.push(unsubRoute)
     syncRoute()
 
     if (!app.session) return
@@ -77,7 +94,8 @@ export function createObserveBridge(): ObserveBridge {
         current.clearUser()
       }
     }
-    session.subscribe(syncUser)
+    const unsubUser = toCleanup(session.subscribe(syncUser))
+    if (unsubUser) cleanups.push(unsubUser)
     syncUser()
   }
 
@@ -99,6 +117,10 @@ export function createObserveBridge(): ObserveBridge {
         return
       }
       attach(app, sink)
+    },
+    dispose() {
+      pendingApp = null
+      release()
     },
   }
 }

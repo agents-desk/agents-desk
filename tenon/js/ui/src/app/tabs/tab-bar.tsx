@@ -24,6 +24,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { useText } from "../../i18n/i18n"
 import { Icon } from "../../theme/icons"
+import { useOptionalApp } from "../app"
 import { reloadWithProgress, useContentTransition } from "./progress"
 import { type Tabs, type TabView, useTabs } from "./tabs"
 
@@ -36,9 +37,10 @@ export function TabBar(): ReactNode {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
   const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null)
   const queryClient = useQueryClient()
+  const app = useOptionalApp()
   const transition = useContentTransition()
   // 重新加载（刷新按钮、右键菜单）：页面顶部的进度条走起来，主内容区进入轻磨砂加载态，请求完成后收起。
-  const reload = (key: string) => void reloadWithProgress(() => tabs.refresh(key), queryClient, transition)
+  const reload = (key: string) => void reloadWithProgress(() => tabs.refresh(key), queryClient, transition, app)
   const activeKey = tabs.active?.key
 
   useEffect(() => {

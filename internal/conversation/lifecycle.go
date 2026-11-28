@@ -9,7 +9,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/database"
+	"github.com/go-tenon/tenon/v2/database"
 )
 
 // tenantLifecycleRule 保存某个启用中工作区的会话生命周期阈值配置。

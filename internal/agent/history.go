@@ -12,8 +12,8 @@ import (
 	"github.com/uptrace/bun"
 	"trpc.group/trpc-go/trpc-agent-go/model"
 
-	"github.com/go-tenon/tenon/ai/chat"
-	"github.com/go-tenon/tenon/database"
+	"github.com/go-tenon/tenon/v2/ai/chat"
+	"github.com/go-tenon/tenon/v2/database"
 
 	"agents-desk/internal/conversation"
 )

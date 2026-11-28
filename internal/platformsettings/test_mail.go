@@ -5,11 +5,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/login"
-	"github.com/go-tenon/tenon/mail"
-	"github.com/go-tenon/tenon/settings"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/login"
+	"github.com/go-tenon/tenon/v2/mail"
+	"github.com/go-tenon/tenon/v2/settings"
 
 	"agents-desk/internal/emails"
 )

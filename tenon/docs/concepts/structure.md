@@ -149,7 +149,7 @@ SQL 迁移文件，由 `embed.go` 嵌入程序，部署时用 `migrate up` 执�
 基础        errorx  identity  config  cleanup  logging  telemetry  health  doctor  i18n  enum  page  period  hashing  crypt  acquire
 ```
 
-名字以 `test` 结尾的子包（`dbtest`、`queuetest`、`mailtest` 等）是测试用的替身和工具。函数的签名和说明用 `go doc github.com/go-tenon/tenon/<包>` 查。
+名字以 `test` 结尾的子包（`dbtest`、`queuetest`、`mailtest` 等）是测试用的替身和工具。函数的签名和说明用 `go doc github.com/go-tenon/tenon/v2/<包>` 查。
 
 <a id="foundation"></a>
 ### 基础

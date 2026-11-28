@@ -3,7 +3,7 @@
 
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useMemo, useState } from "react"
-import { useApp } from "../../app/app"
+import { useSessionScopeKey } from "../../app/app"
 import { useSmoothTransition } from "../../components/loading"
 
 /** 一条操作记录。文字由服务端按语言翻译好，例如“发布了文章《你好》”。 */
@@ -53,7 +53,7 @@ export interface Activity {
 
 /** 操作日志的模型：固定分页读取，从新到旧。缓存按当前身份区分，切换账号后不会看到上一个人的数据。 */
 export function useActivity(source: ActivitySource): Activity {
-  const app = useApp()
+  const scopeKey = useSessionScopeKey()
   const queryClient = useQueryClient()
   const extra = source.key ?? []
   const keySig = JSON.stringify(extra)
@@ -68,8 +68,8 @@ export function useActivity(source: ActivitySource): Activity {
     },
     [keySig],
   )
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 按 key 的内容比较，调用方每次渲染都可以传入新的数组
-  const baseKey = useMemo(() => ["tenon", "activity", ...app.session.scope(), ...extra], [app, keySig])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 按 key 与当前身份作用域重新计算
+  const baseKey = useMemo(() => ["tenon", "activity", scopeKey, ...extra], [scopeKey, keySig])
   const query = useQuery({
     queryKey: [...baseKey, page, perPage],
     queryFn: () => source.list({ page, per_page: perPage }),

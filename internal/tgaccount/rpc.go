@@ -15,10 +15,10 @@ import (
 	"github.com/gotd/td/tgerr"
 	"github.com/nats-io/nats.go"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/queue"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/queue"
 
 	"agents-desk/internal/channel"
 )

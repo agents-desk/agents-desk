@@ -19,7 +19,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/errorx"
 
 	"agents-desk/internal/channel"
 	"agents-desk/internal/team"

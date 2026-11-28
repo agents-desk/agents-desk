@@ -1,8 +1,11 @@
-# 生产环境独立配置模板：复制为 config/prod.yaml 后填写真实值（config/prod.yaml 已在 .gitignore 中，不提交仓库）。
+# 生产环境独立配置模板：复制为 deploy/targets/<target>/config.yaml 或 config/prod.yaml 后填写真实值（两者均在 .gitignore 中，不提交仓库）。
 # 未显式填写的超时、健康探针过滤等均由框架默认值补全。
 http:
   addr: "127.0.0.1:8081"                # 仅监听本机回环，由同机 Nginx 反向代理转发
   public_url: "https://example.com"     # 应用对外的访问地址
+  drain_delay: 8s
+  read_timeout: 120s
+  write_timeout: 60s
   client_ip:
     trusted_proxies:
       - "127.0.0.1/32"                  # 同机 Nginx 反代网段，用于还原客户端真实 IP
@@ -28,6 +31,11 @@ telemetry:
 # 生产 PostgreSQL 连接串（密码含 @ 等特殊字符需 URL 编码；未启用 TLS 时设为 sslmode=disable）。
 database:
   dsn: postgres://agents_desk:change-me@127.0.0.1:5432/agents_desk?sslmode=disable
+  max_conns: 25
+  slow_query: 500ms
+
+# 可选：只读排障数据库连接串（建议使用 pg_read_all_data 角色），供 /ops/mcp 只读排障查询。
+ops_dsn: postgres://agents_desk_ro:change-me@127.0.0.1:5432/agents_desk?sslmode=disable
 
 # 生产 NATS JetStream 地址（要求 NATS 2.15+ 且启用 -js）。
 nats:
@@ -40,11 +48,15 @@ queue:
 crypt:
   key: "replace-with-openssl-rand-base64-32"
 
-# 上传文件存储：单机使用本地绝对路径（归属服务用户），多机改用 S3。
+# 上传文件存储：单机使用本地绝对路径（归属服务用户），多机改用 S3；私有盘专用于会话附件和导出文件。
 filesystem:
   default_disk: local
+  private_disk: local_private
   max_upload_size: 50MiB
   disks:
     local:
       root: /opt/agents-desk/storage/files
       public_url: /storage
+    local_private:
+      root: /opt/agents-desk/storage/private
+      private: true

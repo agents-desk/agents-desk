@@ -2,6 +2,7 @@
 // 同样的位置（location）、错误码（validation.*）和翻译后的提示。规则的顺序与 Huma 相同。
 
 import type { FieldError } from "./errors"
+import { interpolate, matchLanguage } from "./i18n"
 
 /** JSON Schema 的子集：schemas.ts 中保留的关键字。 */
 export type Schema = { readonly [key: string]: unknown }
@@ -44,7 +45,7 @@ export function validate(schema: Schema, value: unknown, options: ValidateOption
   return issues.map((i) => ({
     location: i.location,
     code: i.code,
-    message: render(templates?.[i.code] ?? i.code, i.data),
+    message: interpolate(templates?.[i.code] ?? i.code, i.data),
     value: i.value,
   }))
 }
@@ -287,17 +288,8 @@ export function pickLanguage<T>(
   language?: string,
 ): T | undefined {
   if (!byLanguage) return undefined
-  if (language) {
-    if (byLanguage[language]) return byLanguage[language]
-    const primary = language.split("-")[0]
-    const match = Object.keys(byLanguage).find((l) => l === primary || l.split("-")[0] === primary)
-    if (match) return byLanguage[match]
-  }
-  const first = Object.keys(byLanguage)[0]
-  return first ? byLanguage[first] : undefined
-}
-
-/** 替换模板中的 {{.名称}}。 */
-function render(template: string, data?: Record<string, string>): string {
-  return template.replace(/\{\{\s*\.(\w+)\s*\}\}/g, (_, key: string) => data?.[key] ?? "")
+  const keys = Object.keys(byLanguage)
+  if (keys.length === 0) return undefined
+  const chosen = (language ? matchLanguage([language], keys) : undefined) ?? keys[0]
+  return byLanguage[chosen]
 }

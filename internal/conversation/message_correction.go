@@ -8,8 +8,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // ErrMessageNotCorrectable 是这条消息不能更正（例如对方发来的消息、内部备注、系统事件、已撤回的消息，或试图用内部备注作为更正）。

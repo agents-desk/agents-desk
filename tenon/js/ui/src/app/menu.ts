@@ -145,17 +145,6 @@ export function firstPage(items: readonly MenuItem[]): string | undefined {
   return undefined
 }
 
-/** 菜单中 path 对应的项（例如点击了面包屑中的分组）下第一个可以进入的页面。 */
-export function pageUnder(items: readonly MenuItem[], path: string): string | undefined {
-  const want = normalizePath(path)
-  for (const item of items) {
-    if (item.path === want) return item.children ? firstPage(item.children) : item.path
-    const found = item.children && pageUnder(item.children, path)
-    if (found) return found
-  }
-  return undefined
-}
-
 /** 由当前匹配到的路由生成面包屑：带 title 的路由，去掉相邻的重复。 */
 export function breadcrumbs(matches: readonly { pathname: string; staticData?: StaticDataRouteOption }[]): Crumb[] {
   const out: Crumb[] = []

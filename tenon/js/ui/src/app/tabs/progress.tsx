@@ -5,11 +5,20 @@
 import { createNprogress, NavigationProgress } from "@mantine/nprogress"
 import type { QueryClient } from "@tanstack/react-query"
 import { createContext, type ReactNode, useContext } from "react"
+import { useOptionalApp } from "../app"
+import { perOwner } from "../store"
 
-const [store, progress] = createNprogress()
+const progressOf = perOwner(() => createNprogress())
+const fallbackProgress = createNprogress()
 
-/** 页面顶部的进度条：放在布局中一次。 */
-export function PageProgress(): ReactNode {
+function entryOf(owner?: object) {
+  return owner ? progressOf(owner) : fallbackProgress
+}
+
+/** 页面顶部的进度条：放在布局中一次，按当前应用实例隔离进度条状态。 */
+export function PageProgress({ owner }: { owner?: object } = {}): ReactNode {
+  const app = useOptionalApp()
+  const [store] = entryOf(owner ?? app)
   return <NavigationProgress store={store} size={2} />
 }
 
@@ -44,7 +53,9 @@ export async function reloadWithProgress(
   reload: () => Promise<boolean>,
   queryClient: QueryClient,
   transition: ContentTransition,
+  owner?: object,
 ): Promise<void> {
+  const [, progress] = entryOf(owner)
   progress.start()
   if (!(await reload())) {
     progress.reset()

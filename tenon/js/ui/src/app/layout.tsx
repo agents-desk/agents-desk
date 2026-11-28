@@ -13,10 +13,9 @@ import {
   useSyncExternalStore,
 } from "react"
 import { createPortal } from "react-dom"
-import { useApp, useBreadcrumbs, useMenu, useOptionalApp } from "./app"
+import { useApp, useBreadcrumbs, useMenu, useOptionalApp, useSessionAccount } from "./app"
 import { type Badge, useBadgeOf } from "./badges"
 import type { Crumb, MenuItem } from "./menu"
-import { noAccount } from "./snapshot"
 import { createStore, perOwner, type Store } from "./store"
 
 // ———————————————————————————— 导航模型 ————————————————————————————
@@ -180,50 +179,51 @@ const defaultLayout: LayoutState = { collapsed: false, tabs: true, navOpen: fals
 const layoutOf = perOwner(() => createStore<{ key: string; state: LayoutState }>({ key: "", state: defaultLayout }))
 const sectionsOf = perOwner(() => createStore<Record<string, boolean>>({}))
 const emptySectionStore = createStore<Record<string, boolean>>({})
-const noopSubscribe = () => () => {}
 
 /** 布局状态和修改它的函数。保存在 app.storage 中，按账号区分：换个账号登录各是各的。 */
 export function useLayoutState(): [LayoutState, (changes: Partial<LayoutState>) => void] {
   const app = useApp()
   const store = layoutOf(app)
-  const account = useSyncExternalStore(app.session.subscribe, () => app.session.identity()?.account ?? "", noAccount)
+  const account = useSessionAccount()
   const key = `layout:${account}`
+  const readSaved = useCallback((): LayoutState => {
+    const { navOpen: _, ...saved } = app.storage.get<Partial<LayoutState>>(key) ?? {}
+    return { ...defaultLayout, ...saved }
+  }, [app.storage, key])
   const current = useSyncExternalStore(store.subscribe, store.get, store.get)
   const state = useMemo<LayoutState>(() => {
     if (current.key === key) return current.state
-    const { navOpen: _, ...saved } = app.storage.get<Partial<LayoutState>>(key) ?? {}
-    return { ...defaultLayout, ...saved }
-  }, [current, key, app.storage])
-  const set = useMemo(
-    () => (changes: Partial<LayoutState>) => {
-      const next = { ...state, ...changes }
+    return readSaved()
+  }, [current, key, readSaved])
+  const set = useCallback(
+    (changes: Partial<LayoutState>) => {
+      const latest = store.get()
+      const base = latest.key === key ? latest.state : readSaved()
+      const next = { ...base, ...changes }
       const { navOpen: _, ...saved } = next
       app.storage.set(key, saved)
       store.set({ key, state: next })
     },
-    [state, key, app.storage, store],
+    [key, readSaved, app.storage, store],
   )
   return [state, set]
 }
 
 /**
- * 二级导航分组的展开/收起状态。传入 storeKey 时按账号保存在 app.storage 中，换账号或跨页面各自独立；
+ * 二级导航或检查器分组的展开/收起状态。传入 storeKey 时按账号与 prefix 保存在 app.storage 中，换账号、跨页面或不同面板各自独立；
  * 不传 storeKey 或不在 AppRoot 内时使用组件内临时状态。
  */
 export function useRailSectionState(
   storeKey: string | undefined,
   defaultOpened: boolean,
+  prefix = "rail-section",
 ): [boolean, (opened: boolean) => void] {
   const app = useOptionalApp()
   const [local, setLocal] = useState(defaultOpened)
-  const account = useSyncExternalStore(
-    app ? app.session.subscribe : noopSubscribe,
-    () => app?.session.identity()?.account ?? "",
-    noAccount,
-  )
+  const account = useSessionAccount()
   const store = app ? sectionsOf(app) : emptySectionStore
   const map = useSyncExternalStore(store.subscribe, store.get, store.get)
-  const fullKey = app && storeKey ? `rail-section:${account}:${storeKey}` : undefined
+  const fullKey = app && storeKey ? `${prefix}:${account}:${storeKey}` : undefined
 
   const opened = useMemo(() => {
     if (!fullKey || !app) return local

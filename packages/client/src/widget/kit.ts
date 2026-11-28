@@ -60,19 +60,25 @@ export function createKit(client: Client, options: KitOptions = {}) {
 
 /** 浏览器的语言；服务端渲染时没有。 */
 function browserLanguage(): string | undefined {
-  return typeof navigator === "undefined" ? undefined : navigator.language
+  return typeof window === "undefined" ? undefined : globalThis.navigator?.language
 }
 
-/** 按 language 选择一种语言的值：language 本身，没有时它的主语言，再没有时第一种语言。 */
+/** 按 language 选择一种语言的值：忽略大小写按精确匹配 → 主语言 → 同主语言其他地区依次查找，都不匹配时取第一种语言。 */
 function pickLanguage<T>(byLanguage: { readonly [language: string]: T }, language?: string): T | undefined {
+  const keys = Object.keys(byLanguage)
+  if (keys.length === 0) return undefined
   if (language) {
-    if (byLanguage[language]) return byLanguage[language]
-    const primary = language.split("-")[0]
-    const match = Object.keys(byLanguage).find((l) => l === primary || l.split("-")[0] === primary)
-    if (match) return byLanguage[match]
+    const lowered = keys.map((k) => k.toLowerCase())
+    const want = language.toLowerCase()
+    const exact = lowered.indexOf(want)
+    if (exact >= 0) return byLanguage[keys[exact]]
+    const primary = want.split("-")[0]
+    const same = lowered.indexOf(primary)
+    if (same >= 0) return byLanguage[keys[same]]
+    const sibling = lowered.findIndex((k) => k.split("-")[0] === primary)
+    if (sibling >= 0) return byLanguage[keys[sibling]]
   }
-  const first = Object.keys(byLanguage)[0]
-  return first ? byLanguage[first] : undefined
+  return byLanguage[keys[0]]
 }
 
 export type Kit = ReturnType<typeof createKit>

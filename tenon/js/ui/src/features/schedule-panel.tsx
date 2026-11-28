@@ -4,14 +4,12 @@
 // 有任务错过了触发时，标签上面显示提示。数据来自应用生成的客户端分组 api.schedule。
 // 和其他列表一样按需读取：打开页面、切换标签和筛选、做完操作、切回浏览器窗口时读取，没有定时刷新。
 import {
-  ActionIcon,
   Alert,
   Anchor,
   Badge,
   Button,
   Code,
   Group,
-  Menu,
   Modal,
   ScrollArea,
   SegmentedControl,
@@ -20,16 +18,18 @@ import {
   Text,
   Tooltip,
 } from "@mantine/core"
-import { IconDots } from "@tabler/icons-react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { type ReactNode, useState } from "react"
 import { CellLink, type Column, DataTable } from "../components/data-table/data-table"
-import { confirm, notifyError, notifySuccess } from "../components/feedback"
+import { localListState } from "../components/data-table/list"
+import { confirm, formatErrorMessage, notifyError, notifySuccess } from "../components/feedback"
 import { useSmoothTransition } from "../components/loading"
 import { Page } from "../components/page"
-import { type UiMessageId, text as uiText, useLanguage, useText } from "../i18n/i18n"
-import { useFormatDateTime } from "../theme/format"
+import { RowActions } from "../components/row-actions"
+import { TechLabel } from "../components/tech-label"
+import { type UiMessageId, useLanguage, useText } from "../i18n/i18n"
+import { useFormatDateTime, useFormatDuration } from "../theme/format"
 import { describeScheduleExpr } from "./schedule-expr"
 
 // ———————————————————————————— 接口 ————————————————————————————
@@ -101,17 +101,13 @@ const skipText: Record<string, UiMessageId> = {
 }
 
 /** 执行记录中错误的显示：跳过的原因换成说明，其他错误原样返回。 */
-function errorText(status: ScheduleStatus | undefined, error: string | undefined): string {
+function errorText(
+  tr: (id: UiMessageId) => string,
+  status: ScheduleStatus | undefined,
+  error: string | undefined,
+): string {
   if (!error) return ""
-  return status === "skipped" && skipText[error] ? uiText(skipText[error]) : error
-}
-
-/** 耗时的显示，例如 320 ms、4.2 秒、3 分 12 秒。 */
-function formatDuration(ms: number): string {
-  if (ms < 1000) return `${ms} ms`
-  if (ms < 60_000) return uiText("tenon.schedule.seconds", { value: (ms / 1000).toFixed(1) })
-  const s = Math.round(ms / 1000)
-  return uiText("tenon.schedule.minutes_seconds", { minutes: Math.floor(s / 60), seconds: s % 60 })
+  return status === "skipped" && skipText[error] ? tr(skipText[error]) : error
 }
 
 /** 执行结果的标签，手动执行的另加“手动”。 */
@@ -207,6 +203,7 @@ function Tasks({
 }): ReactNode {
   const queryClient = useQueryClient()
   const formatDateTime = useFormatDateTime()
+  const formatDuration = useFormatDuration()
   const language = useLanguage()
   const tr = useText()
   const runNow = useMutation({
@@ -295,7 +292,7 @@ function Tasks({
           <Stack gap={2} align="flex-start">
             <StatusBadge status={t.last_status} manual={t.last_manual} />
             <Text size="xs" c="dimmed">
-              {t.last_run_at && formatDateTime(t.last_run_at)} · {formatDuration(t.last_duration_ms ?? 0)}
+              {t.last_run_at && formatDateTime(t.last_run_at)} · {formatDuration(t.last_duration_ms, { unit: "ms" })}
             </Text>
           </Stack>
         )
@@ -307,7 +304,7 @@ function Tasks({
       ellipsis: true,
       render: (t) => (
         <Text span size="sm" c={t.last_status === "failed" ? "red" : "dimmed"}>
-          {errorText(t.last_status, t.last_error) || "—"}
+          {errorText(tr, t.last_status, t.last_error) || "—"}
         </Text>
       ),
     },
@@ -317,7 +314,10 @@ function Tasks({
       textAlign: "right",
       noWrap: true,
       render: (t) => (
-        <Group gap={2} justify="flex-end" wrap="nowrap" onClick={(e) => e.stopPropagation()}>
+        <RowActions
+          menuWidth={140}
+          actions={[{ label: tr("tenon.schedule.tab_runs"), onClick: () => showRuns(t.name) }]}
+        >
           <Button
             size="compact-sm"
             variant="subtle"
@@ -337,24 +337,14 @@ function Tasks({
           >
             {tr("tenon.schedule.run_now")}
           </Button>
-          <Menu position="bottom-end" width={140}>
-            <Menu.Target>
-              <ActionIcon aria-label={tr("tenon.resource.more")}>
-                <IconDots size={16} stroke={1.6} />
-              </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item onClick={() => showRuns(t.name)}>{tr("tenon.schedule.tab_runs")}</Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-        </Group>
+        </RowActions>
       ),
     },
   ]
   if (query.isError)
     return (
       <Alert color="red" variant="light" title={tr("tenon.schedule.load_failed")} role="alert">
-        {String((query.error as { detail?: string })?.detail ?? query.error)}
+        {formatErrorMessage(query.error)}
       </Alert>
     )
   return (
@@ -387,6 +377,7 @@ function Runs({
   const [perPage, setPerPage] = useState(20)
   const [open, setOpen] = useState<ScheduleRunData>()
   const formatDateTime = useFormatDateTime()
+  const formatDuration = useFormatDuration()
   const tr = useText()
   const list = useQuery({
     queryKey: ["tenon", "schedule", "runs", task, status, page, perPage],
@@ -422,23 +413,7 @@ function Runs({
       accessor: "task",
       title: tr("tenon.schedule.tab_tasks"),
       noWrap: true,
-      render: (r) => {
-        const label = labelOf(r.task, r.task_label)
-        if (label === r.task) {
-          return (
-            <Text size="sm" ff="monospace">
-              {r.task}
-            </Text>
-          )
-        }
-        return (
-          <Tooltip label={r.task} openDelay={200} withArrow>
-            <Text span size="sm">
-              {label}
-            </Text>
-          </Tooltip>
-        )
-      },
+      render: (r) => <TechLabel name={r.task} label={labelOf(r.task, r.task_label)} />,
     },
     {
       accessor: "status",
@@ -450,7 +425,7 @@ function Runs({
       accessor: "duration_ms",
       title: tr("tenon.schedule.duration"),
       noWrap: true,
-      render: (r) => (r.status === "skipped" ? "—" : formatDuration(r.duration_ms)),
+      render: (r) => (r.status === "skipped" ? "—" : formatDuration(r.duration_ms, { unit: "ms" })),
     },
     {
       accessor: "error",
@@ -462,7 +437,7 @@ function Runs({
           <CellLink onClick={() => setOpen(r)}>{r.error}</CellLink>
         ) : (
           <Text span size="sm" c="dimmed">
-            {errorText(r.status, r.error) || "—"}
+            {errorText(tr, r.status, r.error) || "—"}
           </Text>
         ),
     },
@@ -512,39 +487,14 @@ function Runs({
         records={data?.items ?? []}
         total={data?.total}
         loading={(list.isPending && !data) || transition.busy}
-        list={{
-          page,
-          perPage,
-          setPage,
-          setPerPage: (n) => {
-            setPerPage(n)
-            setPage(1)
-          },
-          sort: undefined,
-          setSort: () => {},
-        }}
+        list={localListState(page, perPage, setPage, setPerPage)}
         columns={columns}
         empty={task || status ? tr("tenon.schedule.no_matching_runs") : tr("tenon.schedule.no_runs")}
       />
       <Modal
         opened={!!open}
         onClose={() => setOpen(undefined)}
-        title={
-          open
-            ? (() => {
-                const label = labelOf(open.task, open.task_label)
-                return label !== open.task ? (
-                  <Tooltip label={open.task} openDelay={200} withArrow>
-                    <Text span inherit>
-                      {label}
-                    </Text>
-                  </Tooltip>
-                ) : (
-                  open.task
-                )
-              })()
-            : undefined
-        }
+        title={open ? <TechLabel name={open.task} label={labelOf(open.task, open.task_label)} inherit /> : undefined}
         size="lg"
       >
         {open && (
@@ -553,12 +503,12 @@ function Runs({
               <StatusBadge status={open.status} manual={open.manual} />
               <Text size="sm" c="dimmed">
                 {formatDateTime(open.started_at)}
-                {open.status !== "skipped" && ` · ${formatDuration(open.duration_ms)}`}
+                {open.status !== "skipped" && ` · ${formatDuration(open.duration_ms, { unit: "ms" })}`}
               </Text>
             </Group>
             {open.error ? (
               <Code block style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-                {errorText(open.status, open.error)}
+                {errorText(tr, open.status, open.error)}
               </Code>
             ) : (
               <Text size="sm" c="dimmed">

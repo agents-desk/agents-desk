@@ -202,7 +202,7 @@ FROM queue_outbox;
 业务项目升级 Tenon 版本按以下顺序执行：
 
 ```bash
-go get github.com/go-tenon/tenon@vX.Y.Z && go mod tidy
+go get github.com/go-tenon/tenon/v2@vX.Y.Z && go mod tidy
 go run ./cmd/blog migrate publish   # 复制框架新增的迁移
 go run ./cmd/blog migrate verify    # 确认框架迁移无漏发、无漂移
 bun run agents                      # 同步 tenon/docs、AGENTS.md 托管区块、技能和 MCP 配置

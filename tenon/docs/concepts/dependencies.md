@@ -48,11 +48,11 @@ import (
     "github.com/go-chi/chi/v5"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/cleanup"
-    "github.com/go-tenon/tenon/command"
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/httpx"
-    "github.com/go-tenon/tenon/httpx/rest"
+    "github.com/go-tenon/tenon/v2/cleanup"
+    "github.com/go-tenon/tenon/v2/command"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/httpx"
+    "github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 type Config struct {

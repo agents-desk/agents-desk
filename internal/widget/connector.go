@@ -5,7 +5,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/broadcast"
+	"github.com/go-tenon/tenon/v2/broadcast"
 
 	"agents-desk/internal/channel"
 	"agents-desk/internal/conversation"

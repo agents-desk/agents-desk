@@ -7,8 +7,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/page"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/page"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/attribute"

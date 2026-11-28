@@ -227,7 +227,7 @@ export class Runtime {
     for (const [name, value] of Object.entries({ ...this.options.headers?.(), ...req.headers })) {
       if (value !== undefined && value !== null && value !== "") headers.set(name, String(value))
     }
-    const language = this.options.language ? this.options.language() : globalThis.navigator?.language
+    const language = this.options.language ? this.options.language() : typeof window !== "undefined" ? globalThis.navigator?.language : undefined
     if (language && !headers.has("Accept-Language")) headers.set("Accept-Language", language)
     if (this.options.appVersion) headers.set("X-App-Version", this.options.appVersion)
     let body: BodyInit | undefined

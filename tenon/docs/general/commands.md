@@ -14,7 +14,7 @@ import (
     "context"
     "fmt"
 
-    "github.com/go-tenon/tenon/command"
+    "github.com/go-tenon/tenon/v2/command"
 )
 
 type Config struct {

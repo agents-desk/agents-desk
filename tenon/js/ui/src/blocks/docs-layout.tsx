@@ -174,6 +174,12 @@ export function useToc(ref: { current: HTMLElement | null }, key: unknown): { it
   useEffect(() => {
     const root = ref.current
     if (!root) return
+    let io: IntersectionObserver | undefined
+    const observeHeadings = () => {
+      if (!io) return
+      io.disconnect()
+      for (const h of root.querySelectorAll("h2, h3")) io.observe(h)
+    }
     const scan = () => {
       const used = new Set<string>()
       const found: TocItem[] = []
@@ -185,11 +191,8 @@ export function useToc(ref: { current: HTMLElement | null }, key: unknown): { it
         found.push({ id, title: h.textContent ?? "", depth: h.tagName === "H3" ? 3 : 2 })
       }
       setItems((prev) => (JSON.stringify(prev) === JSON.stringify(found) ? prev : found))
+      observeHeadings()
     }
-    scan()
-    const mo = new MutationObserver(scan)
-    mo.observe(root, { childList: true, subtree: true })
-    let io: IntersectionObserver | undefined
     if (typeof IntersectionObserver !== "undefined") {
       io = new IntersectionObserver(
         (entries) => {
@@ -200,8 +203,10 @@ export function useToc(ref: { current: HTMLElement | null }, key: unknown): { it
         },
         { rootMargin: "0px 0px -70% 0px" },
       )
-      for (const h of root.querySelectorAll("h2, h3")) io.observe(h)
     }
+    scan()
+    const mo = new MutationObserver(scan)
+    mo.observe(root, { childList: true, subtree: true })
     return () => {
       mo.disconnect()
       io?.disconnect()

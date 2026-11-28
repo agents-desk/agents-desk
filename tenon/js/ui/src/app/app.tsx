@@ -36,6 +36,7 @@ import { breadcrumbs, buildMenu, type Crumb, firstPage, type MenuItem, routeInfo
 import { safeRedirect } from "./redirect"
 import { signedOut } from "./snapshot"
 import { type AppStorage, appStorage } from "./storage"
+import { perOwner } from "./store"
 
 /** 路由上下文：根路由用 createRootRouteWithContext<RouterContext>() 创建，beforeLoad 中通过 context.app 使用。 */
 export interface RouterContext {
@@ -196,6 +197,16 @@ function defaultQueryClient(): QueryClient {
 }
 
 const AppContext = createContext<App | null>(null)
+const ErrorReportedContext = createContext(false)
+const disposersOf = perOwner<(() => void)[]>(() => [])
+
+/** 登记应用销毁时需要一并清理的回调，在 app.dispose() 时调用。 */
+export function onAppDispose(app: App, cleanup: () => void): void {
+  disposersOf(app).push(cleanup)
+}
+
+/** 不触发任何外部更新的空订阅函数，给可选上下文回退用。 */
+export const noopSubscribe = (): (() => void) => () => {}
 
 /**
  * 在错误组件中报告错误，交给 AppOptions.onError。默认的错误组件已经调用了它；路由自己写了 errorComponent 时，
@@ -203,20 +214,26 @@ const AppContext = createContext<App | null>(null)
  */
 export function useReportError(error: unknown): void {
   const app = useContext(AppContext)
+  const alreadyReported = useContext(ErrorReportedContext)
   // shell 不知道应用的路由树，match 的类型中没有具体的 routeId，这里只读取它。
   const match = useMatch({ strict: false }) as { routeId?: string } | undefined
   const routeId = match?.routeId
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   useEffect(() => {
+    if (alreadyReported) return
     app?.reportError(error, { routeId: routeId ?? "", pathname })
-  }, [app, error, routeId, pathname])
+  }, [alreadyReported, app, error, routeId, pathname])
 }
 
 /** 包装错误组件：先报告错误，再显示原来的组件。 */
 function reporting(Component: ErrorRouteComponent): ErrorRouteComponent {
   return function ReportingError(props: ErrorComponentProps) {
     useReportError(props.error)
-    return <Component {...props} />
+    return (
+      <ErrorReportedContext.Provider value={true}>
+        <Component {...props} />
+      </ErrorReportedContext.Provider>
+    )
   }
 }
 
@@ -299,6 +316,7 @@ export function createApp<TRouteTree extends AnyRoute>(options: AppOptions<TRout
     reportError,
     dispose() {
       for (const unsub of unsubscribes.splice(0)) unsub()
+      for (const unsub of disposersOf(app as unknown as App).splice(0)) unsub()
     },
     ready: () => {
       if (!restoring) restoring = session.restore().catch(() => false)
@@ -435,7 +453,9 @@ export function useOptionalApp(): App | undefined {
 /** 当前身份的权限：返回 can(permission)，按 grants 匹配，权限中的 *、articles:* 这类通配符有效。权限读取完成之前都返回 false。 */
 export function useCan(): (permission: string) => boolean {
   const app = useApp()
-  const { data } = useQuery({ ...app.permissionsQuery(), enabled: app.signedIn() })
+  const signedIn = useSignedIn()
+  useSessionScopeKey()
+  const { data } = useQuery({ ...app.permissionsQuery(), enabled: signedIn })
   return useMemo(() => (permission: string) => (data ? grants(data, permission) : false), [data])
 }
 
@@ -443,6 +463,23 @@ export function useCan(): (permission: string) => boolean {
 export function useSignedIn(): boolean {
   const { session } = useApp()
   return useSyncExternalStore(session.subscribe, () => session.signedIn(), signedOut)
+}
+
+/** 当前登录账号标识：处于 AppRoot 内时随会话变化自动更新，在外部返回空串。 */
+export function useSessionAccount(): string {
+  const app = useOptionalApp()
+  return useSyncExternalStore(
+    app ? app.session.subscribe : noopSubscribe,
+    () => app?.session.identity()?.account ?? "",
+    () => "",
+  )
+}
+
+/** 当前会话的作用域签名键：代次与 scope 变化时触发订阅组件重新求值。 */
+export function useSessionScopeKey(): string {
+  const { session } = useApp()
+  const snap = () => `${session.generation()}\0${session.scope().join("\0")}`
+  return useSyncExternalStore(session.subscribe, snap, snap)
 }
 
 /**

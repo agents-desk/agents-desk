@@ -19,7 +19,7 @@ docker --version
 ## 生成项目
 
 ```bash
-go run github.com/go-tenon/tenon/cmd/tenon@latest init blog --module example.com/blog
+go run github.com/go-tenon/tenon/v2/cmd/tenon@latest init blog --module example.com/blog
 ```
 
 命令在 `blog` 目录中生成 Go 后端和 React 前端，下载依赖，生成前端调用接口的代码。教程中的代码都用 `example.com/blog` 作为 module 路径，照样使用它，代码才能直接复制。

@@ -4,6 +4,7 @@
 // 设置（rest.API.Settings、settings.ts）是只有一组值的表单，用同样的字段模型，见 settingsModel。
 
 import {
+  browserLanguage,
   type FetchAllPagesOptions,
   fetchAllPages,
   type OffsetPage,
@@ -223,10 +224,6 @@ function matchesWhen(when: { readonly [field: string]: readonly string[] } | und
   return Object.entries(when ?? {}).every(([field, values]) => values.includes(String(row[field] ?? "")))
 }
 
-function browserLanguage(): string | undefined {
-  return typeof navigator === "undefined" ? undefined : navigator.language
-}
-
 /** 返回读取当前显示语言的函数：kit.language 是函数时每次调用它，是文字时用它，没有时用浏览器的语言。 */
 function languageOf(kit: Pick<ResourceKit, "language">): () => string | undefined {
   const l = kit.language
@@ -353,6 +350,9 @@ function displayValue(f: ResourceField, value: unknown): unknown {
  *
  * queryClient 用来在修改后让查询失效。
  */
+// 记录构造时已传入 queryClient 的模型，避免 hook 层再次重复 invalidateQueries。
+const autoInvalidating = new WeakSet<object>()
+
 export function resourceModel(def: ResourceDef, kit: ResourceKit, queryClient?: QueryClient): ResourceModel {
   const language = languageOf(kit)
   const labels = () => pickLanguage(def.labels, language())
@@ -464,6 +464,7 @@ export function resourceModel(def: ResourceDef, kit: ResourceKit, queryClient?: 
       return queryKey()
     },
   }
+  if (queryClient) autoInvalidating.add(model)
   if (kit.resources?.[def.name] === def) {
     let cache = refModels.get(kit)
     if (!cache) {
@@ -565,15 +566,16 @@ export function useResourceMutations(model: ResourceModel) {
   // invalidate 让这个资源所在分组的查询失效：列表和详情重新读取。自己调用接口修改了数据时（不经过 save、remove、run）
   // 调用它，例如 await api.tenant.changeOwner(id, body); await invalidate()。
   const done = useCallback(() => queryClient.invalidateQueries({ queryKey: [...model.queryKey] }), [queryClient, model])
+  const afterMutation = autoInvalidating.has(model) ? undefined : done
   const save = useMutation({
     mutationFn: ({ key, values }: { key?: string; values: RequestValues }) =>
       key ? model.update(key, values) : model.create(values),
-    onSuccess: done,
+    onSuccess: afterMutation,
   })
-  const remove = useMutation({ mutationFn: (key: string) => model.remove(key), onSuccess: done })
+  const remove = useMutation({ mutationFn: (key: string) => model.remove(key), onSuccess: afterMutation })
   const run = useMutation({
     mutationFn: ({ action, key }: { action: string; key: string }) => model.run(action, key),
-    onSuccess: done,
+    onSuccess: afterMutation,
   })
   return useMemo(() => ({ save, remove, run, invalidate: done }), [save, remove, run, done])
 }
@@ -643,7 +645,7 @@ export function settingsModel(def: SettingsDef, kit: ResourceKit, queryClient?: 
       ? (q() as ReturnType<SettingsModel["query"]>)
       : { queryKey: ["settings", def.name], queryFn: () => call(kit.client, ops.get, []) as Promise<unknown> }
   }
-  return {
+  const model: SettingsModel = {
     name: def.name,
     get title() {
       return labels()?.title ?? def.name
@@ -662,6 +664,8 @@ export function settingsModel(def: SettingsDef, kit: ResourceKit, queryClient?: 
     },
     display: displayValue,
   }
+  if (queryClient) autoInvalidating.add(model)
+  return model
 }
 
 /** useSettings 的返回值。 */
@@ -694,7 +698,9 @@ export function useSettings(model: SettingsModel): Settings {
     canSave: model.allowed(can, "update"),
     async save(v) {
       const result = await model.save(v)
-      await queryClient.invalidateQueries({ queryKey: [...model.query().queryKey] })
+      if (!autoInvalidating.has(model)) {
+        await queryClient.invalidateQueries({ queryKey: [...model.query().queryKey] })
+      }
       return result
     },
     refetch: () => void query.refetch(),

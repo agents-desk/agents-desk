@@ -26,7 +26,7 @@ Tenon 只接入它自己的这些内容。Go、Mantine、TanStack 等依赖给 A
 
 ```bash
 rg 迁移 tenon/docs
-go doc github.com/go-tenon/tenon/cache.Cache.Remember   # 函数签名和说明以 go doc 为准
+go doc github.com/go-tenon/tenon/v2/cache.Cache.Remember   # 函数签名和说明以 go doc 为准
 ```
 
 <a id="mcp-servers"></a>

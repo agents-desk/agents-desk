@@ -69,8 +69,8 @@ database:
 package bootstrap
 
 import (
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/httpx"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/httpx"
 )
 
 // Config 是应用的配置：config/app.yaml。
@@ -98,10 +98,10 @@ import (
 
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/cleanup"
-    "github.com/go-tenon/tenon/command"
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/logging"
+    "github.com/go-tenon/tenon/v2/cleanup"
+    "github.com/go-tenon/tenon/v2/command"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/logging"
 )
 
 // App 是各个运行部分共用的资源，每个进程只装配一次。
@@ -148,13 +148,13 @@ import (
 
     "github.com/go-chi/chi/v5"
 
-    "github.com/go-tenon/tenon/command"
-    "github.com/go-tenon/tenon/command/httpcmd"
-    "github.com/go-tenon/tenon/config"
-    "github.com/go-tenon/tenon/frontend"
-    "github.com/go-tenon/tenon/health"
-    "github.com/go-tenon/tenon/httpx"
-    "github.com/go-tenon/tenon/httpx/rest"
+    "github.com/go-tenon/tenon/v2/command"
+    "github.com/go-tenon/tenon/v2/command/httpcmd"
+    "github.com/go-tenon/tenon/v2/config"
+    "github.com/go-tenon/tenon/v2/frontend"
+    "github.com/go-tenon/tenon/v2/health"
+    "github.com/go-tenon/tenon/v2/httpx"
+    "github.com/go-tenon/tenon/v2/httpx/rest"
 
     "example.com/blog/apps"
     "example.com/blog/internal/todo"
@@ -227,9 +227,9 @@ func DocRouter() chi.Routes {
 package main
 
 import (
-    "github.com/go-tenon/tenon/command"
-    "github.com/go-tenon/tenon/command/httpcmd"
-    "github.com/go-tenon/tenon/httpx"
+    "github.com/go-tenon/tenon/v2/command"
+    "github.com/go-tenon/tenon/v2/command/httpcmd"
+    "github.com/go-tenon/tenon/v2/httpx"
 
     "example.com/blog/internal/bootstrap"
 )

@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/broadcast/broadcasttest"
-	"github.com/go-tenon/tenon/feature"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/lock"
-	"github.com/go-tenon/tenon/lock/pglock"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/broadcast/broadcasttest"
+	"github.com/go-tenon/tenon/v2/feature"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/lock"
+	"github.com/go-tenon/tenon/v2/lock/pglock"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/auth"

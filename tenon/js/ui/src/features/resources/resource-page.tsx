@@ -6,7 +6,6 @@
 
 import { describeError, type ErrorInfo } from "@go-tenon/client"
 import {
-  ActionIcon,
   Alert,
   Box,
   Button,
@@ -16,7 +15,6 @@ import {
   Group,
   Loader,
   type MantineSize,
-  Menu,
   Modal,
   MultiSelect,
   Select,
@@ -25,7 +23,7 @@ import {
   TextInput,
   useMantineTheme,
 } from "@mantine/core"
-import { IconDots, IconPencil, IconPlus } from "@tabler/icons-react"
+import { IconPlus } from "@tabler/icons-react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   Outlet,
@@ -44,6 +42,7 @@ import { confirm, notifyError, notifySuccess } from "../../components/feedback"
 import { applyServerErrors, FormError, useSchemaForm } from "../../components/form/form"
 import { useUnsavedChanges } from "../../components/form/rules"
 import { Page, PageActions, useInPage } from "../../components/page"
+import { RowActions, type RowMenuAction } from "../../components/row-actions"
 import { TruncatedText } from "../../components/truncated-text"
 import { text as uiText, useText } from "../../i18n/i18n"
 import { layoutMetrics } from "../../theme/theme"
@@ -221,71 +220,59 @@ function ResourceList({
         const extra = rowActions?.(row) ?? []
         const shown = actions.filter((a) => a.appliesTo(row)) // 声明了 When 的操作只在满足条件的行上显示
         const deletable = rowDeletable(row)
-        const more = shown.length > 0 || extra.length > 0 || deletable
+        const menuActions: RowMenuAction[] = [
+          ...shown.map<RowMenuAction>((a) => ({
+            key: `action:${a.name}`,
+            label: a.label,
+            danger: a.danger,
+            onClick: async () => {
+              if (
+                a.confirm &&
+                !(await confirm({
+                  title: t("tenon.resource.action_confirm", { action: a.label }),
+                  danger: a.danger,
+                  confirmLabel: a.label,
+                }))
+              )
+                return
+              await act(a.label, () => run.mutateAsync({ action: a.name, key }))
+            },
+          })),
+          ...extra.map<RowMenuAction>((x, i) => ({
+            key: `extra:${i}`,
+            label: x.label,
+            icon: x.icon,
+            danger: x.danger,
+            onClick: x.onClick,
+          })),
+          ...(deletable
+            ? [
+                {
+                  key: "delete",
+                  label: t("tenon.common.delete"),
+                  danger: true,
+                  onClick: async () => {
+                    if (
+                      await confirm({
+                        title: t("tenon.resource.delete_confirm"),
+                        message: t("tenon.resource.delete_message"),
+                        danger: true,
+                        confirmLabel: t("tenon.common.delete"),
+                      })
+                    )
+                      await act(t("tenon.common.delete"), () => remove.mutateAsync(key))
+                  },
+                } satisfies RowMenuAction,
+              ]
+            : []),
+        ]
         return (
-          <Group gap={2} justify="flex-end" wrap="nowrap" onClick={(e) => e.stopPropagation()}>
-            {rowUpdatable(row) && (
-              <ActionIcon aria-label={t("tenon.resource.edit")} onClick={() => openEdit(row)}>
-                <IconPencil size={16} stroke={1.6} />
-              </ActionIcon>
-            )}
-            {more && (
-              <Menu position="bottom-end" width={160}>
-                <Menu.Target>
-                  <ActionIcon aria-label={t("tenon.resource.more")}>
-                    <IconDots size={16} stroke={1.6} />
-                  </ActionIcon>
-                </Menu.Target>
-                <Menu.Dropdown>
-                  {shown.map((a) => (
-                    <Menu.Item
-                      key={a.name}
-                      color={a.danger ? "red" : undefined}
-                      onClick={async () => {
-                        if (
-                          a.confirm &&
-                          !(await confirm({
-                            title: t("tenon.resource.action_confirm", { action: a.label }),
-                            danger: a.danger,
-                            confirmLabel: a.label,
-                          }))
-                        )
-                          return
-                        await act(a.label, () => run.mutateAsync({ action: a.name, key }))
-                      }}
-                    >
-                      {a.label}
-                    </Menu.Item>
-                  ))}
-                  {extra.map((x, i) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: 应用给出的固定列表
-                    <Menu.Item key={i} leftSection={x.icon} color={x.danger ? "red" : undefined} onClick={x.onClick}>
-                      {x.label}
-                    </Menu.Item>
-                  ))}
-                  {deletable && (shown.length > 0 || extra.length > 0) && <Menu.Divider />}
-                  {deletable && (
-                    <Menu.Item
-                      color="red"
-                      onClick={async () => {
-                        if (
-                          await confirm({
-                            title: t("tenon.resource.delete_confirm"),
-                            message: t("tenon.resource.delete_message"),
-                            danger: true,
-                            confirmLabel: t("tenon.common.delete"),
-                          })
-                        )
-                          await act(t("tenon.common.delete"), () => remove.mutateAsync(key))
-                      }}
-                    >
-                      {t("tenon.common.delete")}
-                    </Menu.Item>
-                  )}
-                </Menu.Dropdown>
-              </Menu>
-            )}
-          </Group>
+          <RowActions
+            onEdit={rowUpdatable(row) ? () => openEdit(row) : undefined}
+            editLabel={t("tenon.resource.edit")}
+            actions={menuActions}
+            menuWidth={160}
+          />
         )
       },
     })

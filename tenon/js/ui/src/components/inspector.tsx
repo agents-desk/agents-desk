@@ -56,7 +56,11 @@ export function InspectorSection({
   className,
   children,
 }: InspectorSectionProps): ReactNode {
-  const [opened, setOpened] = useRailSectionState(collapsible ? storeKey : undefined, defaultOpened)
+  const [opened, setOpened] = useRailSectionState(
+    collapsible ? storeKey : undefined,
+    defaultOpened,
+    "inspector-section",
+  )
   return (
     <Box
       className={className ? `tn-inspector-section ${className}` : "tn-inspector-section"}

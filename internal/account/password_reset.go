@@ -5,9 +5,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/login"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/login"
 )
 
 // ForgotPasswordInput 是请求发送密码重置验证码的 HTTP 请求。

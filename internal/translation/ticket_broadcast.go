@@ -10,9 +10,9 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/lock"
-	"github.com/go-tenon/tenon/queue"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/lock"
+	"github.com/go-tenon/tenon/v2/queue"
 
 	"agents-desk/internal/conversation"
 	"agents-desk/internal/lang"

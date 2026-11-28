@@ -5,9 +5,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/go-tenon/tenon/authz"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/page"
+	"github.com/go-tenon/tenon/v2/authz"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/page"
 )
 
 // ListInput 是角色列表的查询条件。

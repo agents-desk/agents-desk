@@ -5,8 +5,8 @@ import (
 
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/identity"
 
 	"agents-desk/internal/channel"
 )

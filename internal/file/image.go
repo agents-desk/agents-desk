@@ -1,6 +1,6 @@
 package file
 
-import "github.com/go-tenon/tenon/filesystem"
+import "github.com/go-tenon/tenon/v2/filesystem"
 
 // Logo 是平台与工作区 Logo 接受的图片规则：PNG、JPEG 或 WebP，不超过 2 MB，按文件内容识别真实类型。
 var Logo = filesystem.Accept{

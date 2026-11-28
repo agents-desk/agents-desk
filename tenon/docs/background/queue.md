@@ -57,8 +57,8 @@ migrationCmd.AddCommand(migratecmd.Publish(
 package mailjob
 
 import (
-    "github.com/go-tenon/tenon/mail"
-    "github.com/go-tenon/tenon/queue"
+    "github.com/go-tenon/tenon/v2/mail"
+    "github.com/go-tenon/tenon/v2/queue"
 )
 
 // Send 把邮件交给 worker 发送。

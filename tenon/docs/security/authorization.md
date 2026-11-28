@@ -86,7 +86,7 @@ roles := authz.NewStore(db, auth.Permissions)
 ```go
 package auth
 
-import "github.com/go-tenon/tenon/authz"
+import "github.com/go-tenon/tenon/v2/authz"
 
 const (
     ArticlesRead   = "articles:read"

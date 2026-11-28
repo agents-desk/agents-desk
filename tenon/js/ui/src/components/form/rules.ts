@@ -20,9 +20,48 @@ export type FormRulesOptions = Pick<ValidateOptions, "components" | "messages" |
 /** 字段路径（例如 items.0.name）到提示的映射；没有错误时为空对象。 */
 export type FieldMessages = Record<string, string>
 
+const INVALID_INPUT = Symbol("tenon.invalidInput")
+
+interface InvalidInputMarker {
+  readonly [INVALID_INPUT]: true
+  readonly message: string
+}
+
+/** 构造无法解析为合法值的表单字段占位标记，阻止提交旧值并展示对应错误。 */
+export function invalidValue(message: string): unknown {
+  return { [INVALID_INPUT]: true, message } satisfies InvalidInputMarker
+}
+
+/** 报告 v 是否为 invalidValue 构造的无效输入标记。 */
+export function isInvalidValue(v: unknown): v is InvalidInputMarker {
+  return typeof v === "object" && v !== null && INVALID_INPUT in v
+}
+
+function collectInvalidInputs(values: unknown, prefix: string, out: FieldMessages): void {
+  if (isInvalidValue(values)) {
+    if (prefix) out[prefix] = values.message
+    return
+  }
+  if (Array.isArray(values)) {
+    for (const [index, item] of values.entries()) {
+      collectInvalidInputs(item, prefix ? `${prefix}.${index}` : String(index), out)
+    }
+    return
+  }
+  if (typeof values === "object" && values !== null) {
+    for (const [key, val] of Object.entries(values)) {
+      collectInvalidInputs(val, prefix ? `${prefix}.${key}` : key, out)
+    }
+  }
+}
+
 /** 返回校验整个表单的函数：用 schema 校验 values，每个字段取第一条提示。 */
 export function formValidator(schema: Schema, options: FormRulesOptions = {}): (values: unknown) => FieldMessages {
-  return (values) => fieldErrors(validate(schema, values, { ...options, location: "body" }))
+  return (values) => {
+    const errors = fieldErrors(validate(schema, values, { ...options, location: "body" }))
+    collectInvalidInputs(values, "", errors)
+    return errors
+  }
 }
 
 /** 服务端错误拆分的结果。 */

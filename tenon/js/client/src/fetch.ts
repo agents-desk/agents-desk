@@ -1,6 +1,8 @@
 // fetch 的最小形状。@go-tenon/client 不依赖 DOM 的类型，浏览器、React Native、Node 中的 fetch、Response、File
 // 都符合这些形状，可以直接传入。
 
+import type { FieldError } from "./errors"
+
 /** 请求的选项：fetch 的 RequestInit 中用到的部分。 */
 export interface RequestInitLike {
   method?: string
@@ -46,19 +48,19 @@ export class HttpError extends Error {
   readonly status: number
   readonly code?: string
   readonly detail?: string
-  readonly fields: { location?: string; message: string; code?: string; value?: unknown }[]
+  readonly fields: FieldError[]
   readonly params: Record<string, unknown>
   readonly requestId?: string
   readonly retryAfter?: number
 
   constructor(status: number, body: Record<string, unknown> | undefined, headers?: ResponseLike["headers"]) {
     const detail = typeof body?.detail === "string" ? body.detail : undefined
-    super(detail ?? `HTTP ${status}`)
+    super(detail ?? (typeof body?.title === "string" ? body.title : `HTTP ${status}`))
     this.name = "HttpError"
     this.status = status
     this.code = typeof body?.code === "string" ? body.code : undefined
     this.detail = detail
-    this.fields = Array.isArray(body?.errors) ? (body.errors as HttpError["fields"]) : []
+    this.fields = Array.isArray(body?.errors) ? (body.errors as FieldError[]) : []
     const params = body?.params
     this.params =
       typeof params === "object" && params !== null && !Array.isArray(params) ? (params as Record<string, unknown>) : {}
@@ -80,18 +82,23 @@ export async function ensureOK(res: ResponseLike): Promise<ResponseLike> {
   throw new HttpError(res.status, body, res.headers)
 }
 
-/** 等待 ms 毫秒；signal 取消时提前结束。 */
+/** 等待 ms 毫秒；signal 取消时提前结束并移除监听。 */
 export function sleep(ms: number, signal?: AbortSignalLike): Promise<void> {
+  if (signal?.aborted) return Promise.resolve()
   const timers = globalThis as unknown as {
     setTimeout(cb: () => void, ms: number): unknown
     clearTimeout(id: unknown): void
   }
   return new Promise((resolve) => {
-    const id = timers.setTimeout(resolve, ms)
-    signal?.addEventListener?.("abort", () => {
+    const onAbort = () => {
       timers.clearTimeout(id)
       resolve()
-    })
+    }
+    const id = timers.setTimeout(() => {
+      signal?.removeEventListener?.("abort", onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener?.("abort", onAbort)
   })
 }
 
@@ -99,6 +106,7 @@ export function sleep(ms: number, signal?: AbortSignalLike): Promise<void> {
 export interface AbortSignalLike {
   readonly aborted: boolean
   addEventListener?(type: "abort", listener: () => void): void
+  removeEventListener?(type: "abort", listener: () => void): void
 }
 
 /** 取消时抛出的错误，name 是 AbortError，与 fetch 相同。 */

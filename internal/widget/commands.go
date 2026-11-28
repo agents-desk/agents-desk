@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/crypt"
+	"github.com/go-tenon/tenon/v2/crypt"
 
 	"agents-desk/internal/channel"
 )

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/config"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/config"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/auth"

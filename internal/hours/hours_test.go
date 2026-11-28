@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/errorx"
 
 	"agents-desk/internal/hours"
 )

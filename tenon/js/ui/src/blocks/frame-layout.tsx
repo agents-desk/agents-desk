@@ -113,8 +113,7 @@ export function FrameLayout({
   const routerPending = useRouterState({ select: (s) => s.status === "pending" })
   const tabsOn = Boolean(tabs) && state.tabs
   const pageTitle = usePageTitle(tabsOn)
-  const baseDocTitle = formatDocumentTitle(pageTitle, title)
-  const docTitle = baseDocTitle && titleBadge && titleBadge > 0 ? `(${titleBadge}) ${baseDocTitle}` : baseDocTitle
+  const docTitle = formatDocumentTitle(pageTitle, title, titleBadge)
   useDocumentTitle(documentTitle ? docTitle : undefined)
   const showTabBar = tabsOn && !narrow
 

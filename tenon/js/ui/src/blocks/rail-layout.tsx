@@ -172,12 +172,13 @@ function NavItems({ items, active, onNavigate }: { items: MenuItem[]; active: st
   )
 }
 
-/** filterItems 只保留标题含有 q 的页面；分组中没有剩下的页面时去掉分组。 */
+/** filterItems 只保留标题含有 q（忽略大小写）的页面；分组中没有剩下的页面时去掉分组。 */
 function filterItems(items: MenuItem[], q: string): MenuItem[] {
-  if (!q) return items
+  const query = q.toLowerCase()
+  if (!query) return items
   return items.flatMap((item) => {
-    if (!item.children) return item.title.includes(q) ? [item] : []
-    const children = filterItems(item.children, q)
+    if (!item.children) return item.title.toLowerCase().includes(query) ? [item] : []
+    const children = filterItems(item.children, query)
     return children.length > 0 ? [{ ...item, children }] : []
   })
 }
@@ -204,8 +205,7 @@ export function RailLayout({
   const { menu, active } = useNavigation()
   const t = useText()
   const pageTitle = usePageTitle(false)
-  const baseDocTitle = formatDocumentTitle(pageTitle, title)
-  const docTitle = baseDocTitle && titleBadge && titleBadge > 0 ? `(${titleBadge}) ${baseDocTitle}` : baseDocTitle
+  const docTitle = formatDocumentTitle(pageTitle, title, titleBadge)
   useDocumentTitle(documentTitle ? docTitle : undefined)
   const navigate = useNavigate()
   const href = useRouterState({ select: (s) => s.location.href })

@@ -30,11 +30,12 @@ import {
 } from "react"
 import "../meta"
 import { text, useI18n, useLanguage } from "../../i18n/i18n"
-import { type App, useApp, useMenu } from "../app"
+import { type App, useApp, useMenu, useSessionAccount } from "../app"
 import type { MenuItem } from "../menu"
-import { noAccount } from "../snapshot"
 import { createStore, perOwner } from "../store"
+import { confirmDiscard, registerDiscardConfirm, setActiveTabSnapshot } from "../tabs-bridge"
 import { type TabPane, TabPaneContext } from "./context"
+import { leafKeyOf, paneRouter, type RouteSnapshot, takeSnapshot } from "./router-proxy"
 import {
   type CloseResult,
   closeTab,
@@ -88,12 +89,27 @@ const configOf = perOwner<{ current: TabsConfig }>(() => ({
 
 const storageKey = (account: string) => `tabs:${account}`
 
+function syncActiveTabSnapshot(app: App, m: TabsModel): void {
+  const active = m.state.active ? m.state.tabs.find((t) => t.key === m.state.active) : undefined
+  if (!active) {
+    setActiveTabSnapshot(app, undefined)
+    return
+  }
+  setActiveTabSnapshot(app, {
+    key: active.key,
+    title: active.title,
+    customTitle: m.titles[active.key] ?? active.customTitle,
+    href: active.href,
+  })
+}
+
 function update(app: App, change: (model: TabsModel) => TabsModel): void {
   const store = tabsOf(app)
   const before = store.get()
   const next = change(before)
   if (next === before) return
   store.set(next)
+  syncActiveTabSnapshot(app, next)
   if (next.account !== null && (next.state.tabs !== before.state.tabs || next.titles !== before.titles)) {
     app.storage.set(
       storageKey(next.account),
@@ -135,64 +151,18 @@ async function confirmClose(app: App, keys: readonly string[]): Promise<boolean>
   )
 }
 
-/**
- * 有标签存在未保存的修改时询问是否放弃，返回 true 时继续。退出登录、切换租户之前调用；switchTenant 已经调用它。
- *
- *   if (await confirmDiscard(app)) { await api.auth.logout(); await session.signOut() }
- */
-export async function confirmDiscard(app: App, message = text("tenon.unsaved.discard")): Promise<boolean> {
+registerDiscardConfirm(async (app, message = text("tenon.unsaved.discard")) => {
   if (tabsOf(app).get().dirty.size === 0) return true
   return configOf(app).current.confirm(message)
-}
+})
 
-// ———————————————————————————— 标签自己的路由 ————————————————————————————
-
-type Readable = { get(): unknown; subscribe(listener: () => void): { unsubscribe(): void } }
-
-const storeNames = ["status", "location", "resolvedLocation", "ids", "matches", "__store"] as const
-
-type Snapshot = { values: Map<string, unknown>; matches: Map<string, unknown> }
-
-const leafKeyOf = (matches: readonly { routeId: string; params: Record<string, unknown> }[]) => {
-  const leaf = matches[matches.length - 1]
-  return leaf ? tabKey(leaf.routeId, leaf.params) : ""
-}
-
-/** 路由空闲、地址已经解析时，记下这一刻的状态。 */
-function takeSnapshot(router: AnyRouter): Snapshot | undefined {
-  const s = router.stores
-  if (s.status.get() !== "idle" || s.location.get().href !== s.resolvedLocation.get()?.href) return undefined
-  const values = new Map<string, unknown>(storeNames.map((name) => [name, s[name].get()]))
-  return { values, matches: new Map(s.matches.get().map((m) => [m.routeId as string, m as unknown])) }
-}
-
-/** 标签自己的路由：标签是当前显示的页面时读取真实的状态，否则读取快照；其他方法交给真实的路由。 */
-function paneRouter(router: AnyRouter, key: string, snapshot: () => Snapshot | undefined): AnyRouter {
-  const s = router.stores
-  const live = () => leafKeyOf(s.matches.get() as never) === key
-  const gate = (real: Readable, frozen: () => unknown): Readable => ({
-    get: () => (live() ? real.get() : frozen()),
-    subscribe: (listener) => real.subscribe(listener),
-  })
-  const stores: Record<string, unknown> = { ...s }
-  for (const name of storeNames) stores[name] = gate(s[name] as Readable, () => snapshot()?.values.get(name))
-  const byId = new Map<string, Readable>()
-  stores.getMatchStore = (id: string) => {
-    let store = byId.get(id)
-    if (!store) {
-      store = gate(s.getMatchStore(id) as Readable, () => snapshot()?.matches.get(id))
-      byId.set(id, store)
-    }
-    return store
-  }
-  return Object.assign(Object.create(router), { stores }) as AnyRouter
-}
+export { confirmDiscard }
 
 interface Pane {
   key: string
   childRouteId: string
   router: AnyRouter
-  snapshot?: Snapshot
+  snapshot?: RouteSnapshot
   contexts: Map<boolean, TabPane>
 }
 
@@ -217,10 +187,12 @@ export interface TabsOutletProps {
 export function TabsOutlet({ max = 10, confirm, home = false, transitioning = false }: TabsOutletProps): ReactNode {
   const app = useApp()
   const router = useRouter()
-  configOf(app).current = { max, confirm: confirm ?? ((message) => window.confirm(message)) }
+  useLayoutEffect(() => {
+    configOf(app).current = { max, confirm: confirm ?? ((message) => window.confirm(message)) }
+  }, [app, max, confirm])
   const store = tabsOf(app)
   const model = useSyncExternalStore(store.subscribe, store.get, store.get)
-  const account = useSyncExternalStore(app.session.subscribe, () => app.session.identity()?.account ?? "", noAccount)
+  const account = useSessionAccount()
   const parentId = useMatch({ strict: false, select: (m) => String(m.routeId) })
   const matches = useRouterState({ select: (s) => s.matches })
   // 跳转进行中时地址已经变了、匹配结果还是原来的页面：只在路由空闲时记下标签的地址，否则会记到原来的标签上。
@@ -238,7 +210,16 @@ export function TabsOutlet({ max = 10, confirm, home = false, transitioning = fa
     const saved = app.storage.get<TabRecord[]>(storageKey(account))
     const tabs = (saved ?? []).filter((t) => t && typeof t.key === "string")
     const titles = Object.fromEntries(tabs.filter((t) => t.customTitle).map((t) => [t.key, t.customTitle as string]))
-    store.set({ account, state: { tabs, active: "", used: [] }, dirty: new Set(), titles, refresh: {}, fresh: !saved })
+    const next: TabsModel = {
+      account,
+      state: { tabs, active: "", used: [] },
+      dirty: new Set(),
+      titles,
+      refresh: {},
+      fresh: !saved,
+    }
+    store.set(next)
+    syncActiveTabSnapshot(app, next)
   }, [app, store, account])
 
   // 第一次使用：菜单读到之后，把第一个页面固定在最前面。

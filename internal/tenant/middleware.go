@@ -12,8 +12,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/httpx"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/httpx"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // requestKey 是请求的 context 中由 Middleware 查出的租户。

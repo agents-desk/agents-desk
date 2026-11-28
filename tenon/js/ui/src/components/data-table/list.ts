@@ -1,7 +1,15 @@
 // 列表：查询条件、排序和分页同步到地址。刷新页面、分享链接、浏览器前进后退都回到同一个列表。
 // 地址中的参数名与接口相同（page、per_page、sort 和各筛选条件），解析结果可以直接交给生成的客户端。
 
-import { parseSort, type Schema, type Sort, type TableState, toTableState, validate } from "@go-tenon/client"
+import {
+  formatSort,
+  parseSort,
+  type Schema,
+  type Sort,
+  type TableState,
+  toTableState,
+  validate,
+} from "@go-tenon/client"
 import { useNavigate } from "@tanstack/react-router"
 import { useCallback, useMemo, useState } from "react"
 
@@ -19,11 +27,12 @@ export type ListSearch<T> = ((search: Record<string, unknown>) => Partial<T>) & 
 
 type Prop = { [key: string]: unknown }
 
-function resolve(schema: Prop, components: ListSearchOptions["components"]): Prop {
+function resolve(schema: Prop, components: ListSearchOptions["components"], depth = 0): Prop {
+  if (depth > 32) return schema
   const ref = schema.$ref
   if (typeof ref === "string") {
     const target = components?.[ref.slice(ref.lastIndexOf("/") + 1)]
-    return target ? resolve(target as Prop, components) : schema
+    return target ? resolve(target as Prop, components, depth + 1) : schema
   }
   return schema
 }
@@ -191,12 +200,30 @@ export function useList<T>(route: ListRoute<T>, searchParser?: ListSearch<T>): L
       },
       setPage: (p: number) => update({ page: p }, true),
       setPerPage: (n: number) => update({ per_page: n }),
-      setSort: (s: string | Sort | undefined) =>
-        update({ sort: typeof s === "object" ? `${s.desc ? "-" : ""}${s.field}` : s }),
+      setSort: (s: string | Sort | undefined) => update({ sort: typeof s === "object" ? formatSort(s) : s }),
       setFilters: (f: Partial<T>) => update(f as Record<string, unknown>),
       reset: () => update(Object.fromEntries(Object.keys(search).map((k) => [k, undefined]))),
     }
   }, [search, defaults, update])
+}
+
+export function localListState(
+  page: number,
+  perPage: number,
+  setPage: (p: number) => void,
+  setPerPage: (n: number) => void,
+) {
+  return {
+    page,
+    perPage,
+    setPage,
+    setPerPage: (n: number) => {
+      setPerPage(n)
+      setPage(1)
+    },
+    sort: undefined,
+    setSort: () => {},
+  }
 }
 
 /** useSelection 的返回值。 */

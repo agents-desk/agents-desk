@@ -4,9 +4,9 @@ package emails
 import (
 	"context"
 
-	"github.com/go-tenon/tenon/i18n"
-	"github.com/go-tenon/tenon/mail"
-	"github.com/go-tenon/tenon/queue"
+	"github.com/go-tenon/tenon/v2/i18n"
+	"github.com/go-tenon/tenon/v2/mail"
+	"github.com/go-tenon/tenon/v2/queue"
 
 	"agents-desk/internal/lang"
 	"agents-desk/locales"

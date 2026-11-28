@@ -20,10 +20,10 @@ import (
 	"github.com/gotd/td/tg"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/contract"
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/enum"
-	"github.com/go-tenon/tenon/errorx"
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/enum"
+	"github.com/go-tenon/tenon/v2/errorx"
 
 	"agents-desk/internal/channel"
 )

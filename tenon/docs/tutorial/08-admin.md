@@ -15,9 +15,9 @@ package auth
 import (
     "github.com/danielgtaylor/huma/v2"
 
-    "github.com/go-tenon/tenon/authz"
-    "github.com/go-tenon/tenon/contract"
-    "github.com/go-tenon/tenon/enum"
+    "github.com/go-tenon/tenon/v2/authz"
+    "github.com/go-tenon/tenon/v2/contract"
+    "github.com/go-tenon/tenon/v2/enum"
 )
 
 // Permission 是一个权限，例如 users:manage。
@@ -56,15 +56,15 @@ package main
 import (
     "github.com/spf13/cobra"
 
-    "github.com/go-tenon/tenon/apitoken"
-    "github.com/go-tenon/tenon/authz"
-    "github.com/go-tenon/tenon/command"
-    "github.com/go-tenon/tenon/command/httpcmd"
-    "github.com/go-tenon/tenon/command/migratecmd"
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/httpx"
-    "github.com/go-tenon/tenon/login"
-    "github.com/go-tenon/tenon/ratelimit/pglimit"
+    "github.com/go-tenon/tenon/v2/apitoken"
+    "github.com/go-tenon/tenon/v2/authz"
+    "github.com/go-tenon/tenon/v2/command"
+    "github.com/go-tenon/tenon/v2/command/httpcmd"
+    "github.com/go-tenon/tenon/v2/command/migratecmd"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/httpx"
+    "github.com/go-tenon/tenon/v2/login"
+    "github.com/go-tenon/tenon/v2/ratelimit/pglimit"
 
     "example.com/blog/internal/bootstrap"
     "example.com/blog/migrations"
@@ -119,9 +119,9 @@ import (
 
     "github.com/danielgtaylor/huma/v2"
 
-    "github.com/go-tenon/tenon/authz"
-    "github.com/go-tenon/tenon/httpx/rest"
-    "github.com/go-tenon/tenon/page"
+    "github.com/go-tenon/tenon/v2/authz"
+    "github.com/go-tenon/tenon/v2/httpx/rest"
+    "github.com/go-tenon/tenon/v2/page"
 
     "example.com/blog/internal/auth"
 )
@@ -265,8 +265,8 @@ import (
 
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/authz"
-    "github.com/go-tenon/tenon/page"
+    "github.com/go-tenon/tenon/v2/authz"
+    "github.com/go-tenon/tenon/v2/page"
 )
 
 // Author 是后台列表中的作者：Roles 是角色的 ID。
@@ -386,7 +386,7 @@ import (
 
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/identity"
+    "github.com/go-tenon/tenon/v2/identity"
 )
 
 // Me 返回当前登录的作者，以及他的权限：后台据此显示菜单和按钮。
@@ -426,8 +426,8 @@ import (
     "github.com/danielgtaylor/huma/v2"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/authz"
-    "github.com/go-tenon/tenon/httpx/rest"
+    "github.com/go-tenon/tenon/v2/authz"
+    "github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 // RegisterRoutes 注册作者的接口。requireUser 要求登录，requireManage 还要求 users:manage 权限。
@@ -464,8 +464,8 @@ import (
 
     "github.com/spf13/cobra"
 
-    "github.com/go-tenon/tenon/authz"
-    "github.com/go-tenon/tenon/login"
+    "github.com/go-tenon/tenon/v2/authz"
+    "github.com/go-tenon/tenon/v2/login"
 
     "example.com/blog/internal/auth"
 )
@@ -517,9 +517,9 @@ import (
     "github.com/spf13/cobra"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/authz"
-    "github.com/go-tenon/tenon/command"
-    "github.com/go-tenon/tenon/login"
+    "github.com/go-tenon/tenon/v2/authz"
+    "github.com/go-tenon/tenon/v2/command"
+    "github.com/go-tenon/tenon/v2/login"
 )
 
 // Commands 声明 user 模块的命令。
@@ -565,17 +565,17 @@ import (
 
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/apitoken"
-    "github.com/go-tenon/tenon/authz"
-    "github.com/go-tenon/tenon/cleanup"
-    "github.com/go-tenon/tenon/command"
-    "github.com/go-tenon/tenon/crypt"
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/hashing"
-    "github.com/go-tenon/tenon/logging"
-    "github.com/go-tenon/tenon/login"
-    "github.com/go-tenon/tenon/ratelimit"
-    "github.com/go-tenon/tenon/ratelimit/pglimit"
+    "github.com/go-tenon/tenon/v2/apitoken"
+    "github.com/go-tenon/tenon/v2/authz"
+    "github.com/go-tenon/tenon/v2/cleanup"
+    "github.com/go-tenon/tenon/v2/command"
+    "github.com/go-tenon/tenon/v2/crypt"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/hashing"
+    "github.com/go-tenon/tenon/v2/logging"
+    "github.com/go-tenon/tenon/v2/login"
+    "github.com/go-tenon/tenon/v2/ratelimit"
+    "github.com/go-tenon/tenon/v2/ratelimit/pglimit"
 
     "example.com/blog/internal/auth"
     "example.com/blog/internal/user"
@@ -636,7 +636,7 @@ package bootstrap
 import (
     "github.com/spf13/cobra"
 
-    "github.com/go-tenon/tenon/command"
+    "github.com/go-tenon/tenon/v2/command"
 
     "example.com/blog/internal/user"
 )
@@ -660,14 +660,14 @@ import (
 
     "github.com/go-chi/chi/v5"
 
-    "github.com/go-tenon/tenon/command"
-    "github.com/go-tenon/tenon/command/httpcmd"
-    "github.com/go-tenon/tenon/config"
-    "github.com/go-tenon/tenon/frontend"
-    "github.com/go-tenon/tenon/health"
-    "github.com/go-tenon/tenon/httpx"
-    "github.com/go-tenon/tenon/httpx/rest"
-    "github.com/go-tenon/tenon/identity"
+    "github.com/go-tenon/tenon/v2/command"
+    "github.com/go-tenon/tenon/v2/command/httpcmd"
+    "github.com/go-tenon/tenon/v2/config"
+    "github.com/go-tenon/tenon/v2/frontend"
+    "github.com/go-tenon/tenon/v2/health"
+    "github.com/go-tenon/tenon/v2/httpx"
+    "github.com/go-tenon/tenon/v2/httpx/rest"
+    "github.com/go-tenon/tenon/v2/identity"
 
     "example.com/blog/apps"
     "example.com/blog/internal/article"

@@ -24,11 +24,12 @@ export {
   useNavigation,
   useSlotFilled,
 } from "./app/layout"
-export { type Crumb, firstPage, type MenuItem, pageUnder } from "./app/menu"
+export { type Crumb, firstPage, type MenuItem } from "./app/menu"
 export * from "./app/redirect"
 export * from "./app/storage"
 export * from "./app/tenant"
 export * from "./app/version"
+export * from "./app/version-notice"
 // ———————————————————————————— blocks ————————————————————————————
 export * from "./blocks/auth-layout"
 export * from "./blocks/docs-layout"
@@ -51,16 +52,7 @@ export * from "./components/table-card"
 export * from "./components/truncated-text"
 export * from "./components/upload-queue"
 // ———————————————————————————— i18n ————————————————————————————
-export {
-  I18nProvider,
-  type I18nRegister,
-  type MessageId,
-  type UiMessageId,
-  uiMessages,
-  useI18n,
-  useLanguage,
-  useT,
-} from "./i18n/i18n"
+export * from "./i18n"
 // ———————————————————————————— theme ————————————————————————————
 export * from "./theme/color-scheme"
 export * from "./theme/core-provider"

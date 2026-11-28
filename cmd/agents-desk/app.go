@@ -12,45 +12,45 @@ import (
 	"github.com/uptrace/bun"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/go-tenon/tenon/activity"
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/authz"
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/broadcast/natsbroadcast"
-	"github.com/go-tenon/tenon/cleanup"
-	"github.com/go-tenon/tenon/command"
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/database/migrate"
-	"github.com/go-tenon/tenon/doctor"
-	"github.com/go-tenon/tenon/feature"
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/filesystem/local"
-	"github.com/go-tenon/tenon/filesystem/s3"
-	"github.com/go-tenon/tenon/hashing"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/imgproxy"
-	"github.com/go-tenon/tenon/lock"
-	"github.com/go-tenon/tenon/lock/pglock"
-	"github.com/go-tenon/tenon/logging"
-	"github.com/go-tenon/tenon/login"
-	"github.com/go-tenon/tenon/mail"
-	"github.com/go-tenon/tenon/mcpx/opsmcp"
-	"github.com/go-tenon/tenon/natsx"
-	"github.com/go-tenon/tenon/notification"
-	"github.com/go-tenon/tenon/operation"
-	"github.com/go-tenon/tenon/outbound"
-	"github.com/go-tenon/tenon/queue"
-	"github.com/go-tenon/tenon/ratelimit"
-	"github.com/go-tenon/tenon/ratelimit/pglimit"
-	"github.com/go-tenon/tenon/realtime"
-	"github.com/go-tenon/tenon/realtime/natspresence"
-	"github.com/go-tenon/tenon/schedule"
-	"github.com/go-tenon/tenon/schedule/pgschedule"
-	"github.com/go-tenon/tenon/schedule/scheduleapi"
-	"github.com/go-tenon/tenon/settings"
-	"github.com/go-tenon/tenon/sheet/exports"
-	"github.com/go-tenon/tenon/telemetry"
+	"github.com/go-tenon/tenon/v2/activity"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/authz"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/broadcast/natsbroadcast"
+	"github.com/go-tenon/tenon/v2/cleanup"
+	"github.com/go-tenon/tenon/v2/command"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/database/migrate"
+	"github.com/go-tenon/tenon/v2/doctor"
+	"github.com/go-tenon/tenon/v2/feature"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/filesystem/local"
+	"github.com/go-tenon/tenon/v2/filesystem/s3"
+	"github.com/go-tenon/tenon/v2/hashing"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/imgproxy"
+	"github.com/go-tenon/tenon/v2/lock"
+	"github.com/go-tenon/tenon/v2/lock/pglock"
+	"github.com/go-tenon/tenon/v2/logging"
+	"github.com/go-tenon/tenon/v2/login"
+	"github.com/go-tenon/tenon/v2/mail"
+	"github.com/go-tenon/tenon/v2/mcpx/opsmcp"
+	"github.com/go-tenon/tenon/v2/natsx"
+	"github.com/go-tenon/tenon/v2/notification"
+	"github.com/go-tenon/tenon/v2/operation"
+	"github.com/go-tenon/tenon/v2/outbound"
+	"github.com/go-tenon/tenon/v2/queue"
+	"github.com/go-tenon/tenon/v2/ratelimit"
+	"github.com/go-tenon/tenon/v2/ratelimit/pglimit"
+	"github.com/go-tenon/tenon/v2/realtime"
+	"github.com/go-tenon/tenon/v2/realtime/natspresence"
+	"github.com/go-tenon/tenon/v2/schedule"
+	"github.com/go-tenon/tenon/v2/schedule/pgschedule"
+	"github.com/go-tenon/tenon/v2/schedule/scheduleapi"
+	"github.com/go-tenon/tenon/v2/settings"
+	"github.com/go-tenon/tenon/v2/sheet/exports"
+	"github.com/go-tenon/tenon/v2/telemetry"
 
 	"agents-desk/internal/adminnotify"
 	"agents-desk/internal/agent"
@@ -115,6 +115,8 @@ type App struct {
 	ops         *operation.Service  // 后台长任务状态与进度
 	exporter    *exports.Service    // 后台表格导出服务
 	defaultDisk filesystem.Disk     // 默认文件存储磁盘，用于运行环境自检
+	privateDisk filesystem.Disk     // 私有文件存储磁盘，用于运行环境自检
+	s3Disk      *s3.Disk            // 公开 S3 磁盘，用于检查 public_url 可达性
 	localDisk   *local.Disk         // 本地磁盘，在 /storage/ 下提供访问；没有配置本地磁盘时为空
 	locker      *lock.Locker        // 多个实例之间的锁：协调翻译和自动化等任务的互斥执行
 
@@ -263,21 +265,72 @@ func sendResetCode(general *settings.Group[platformsettings.General], templates 
 	}
 }
 
-// open 安装可观测性与日志器，连接 PostgreSQL 和 NATS，确保预置的角色存在，创建账号、权限和设置的存储。serve 和需要资源的命令执行时调用它，
-// 登记到 stack 的资源在进程退出时按相反顺序关闭。
-func open(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
+// openBase 安装可观测性与日志器并打开主数据库连接，供完整装配与纯数据库运维命令共用。
+func openBase(ctx context.Context, cfg Config, stack *cleanup.Stack) (*telemetry.Providers, *bun.DB, error) {
 	tel, err := telemetry.Open(ctx, cfg.Telemetry)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	stack.MustAdd("telemetry", tel.Shutdown)
 	slog.SetDefault(logging.New(cfg.Logs, logging.Export(tel.Logs)))
 
 	db, err := database.Open(ctx, cfg.Database, database.WithTelemetry(tel.Meters, tel.Tracers))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	stack.MustAdd("database", func(context.Context) error { return db.Close() })
+	return tel, db, nil
+}
+
+// openDB 仅初始化数据库与平台管理员认证存储，不连 NATS，供创建平台管理员与签发排障令牌等命令使用。
+func openDB(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
+	tel, db, err := openBase(ctx, cfg, stack)
+	if err != nil {
+		return nil, err
+	}
+	keys := crypt.New(cfg.Crypt)
+	hasher := hashing.New(cfg.Hashing)
+	roles := authz.NewStore(db, auth.Catalog)
+	if err := auth.EnsureRoles(ctx, roles); err != nil {
+		return nil, err
+	}
+	every15 := ratelimit.Config{Rate: 5, Interval: 15 * time.Minute, Burst: 5}
+	adminLogins := login.New(db, login.Options{
+		Type:     platformadmin.Type,
+		Hasher:   hasher,
+		Crypt:    keys,
+		Policy:   login.Policy{PasswordKinds: []string{login.KindEmail}},
+		Resolve:  platformadmin.Resolve(db, roles),
+		Attempts: pglimit.New(db, "login:platform_admin:attempts", every15),
+		Sends:    pglimit.New(db, "login:platform_admin:sends", every15),
+	})
+	return &App{
+		cfg:         cfg,
+		db:          db,
+		tel:         tel,
+		roles:       roles,
+		adminLogins: adminLogins,
+		adminTokens: apitoken.NewStore(db, cfg.AdminToken),
+		crypt:       keys,
+	}, nil
+}
+
+// openChecked 打开全部运行资源后执行启动前自检，serve 命令用它，环境不满足要求时拒绝启动。
+func openChecked(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
+	app, err := open(ctx, cfg, stack)
+	if err != nil {
+		return nil, err
+	}
+	return app, doctor.Require(ctx, app.doctor()...)
+}
+
+// open 安装可观测性与日志器，连接 PostgreSQL 和 NATS，确保预置的角色存在，创建账号、权限和设置的存储。serve 和需要资源的命令执行时调用它，
+// 登记到 stack 的资源在进程退出时按相反顺序关闭。
+func open(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
+	tel, db, err := openBase(ctx, cfg, stack)
+	if err != nil {
+		return nil, err
+	}
 
 	opsDB := db
 	if cfg.OpsDSN != "" {
@@ -352,8 +405,10 @@ func open(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
 		stack.MustAdd("files:local", func(context.Context) error { return localDisk.Close() })
 		disks["local"] = localDisk
 	}
+	var s3Disk *s3.Disk
 	if cfg.Filesystem.Disks.S3.Bucket != "" {
-		s3Disk, err := s3.Open(ctx, cfg.Filesystem.Disks.S3)
+		var err error
+		s3Disk, err = s3.Open(ctx, cfg.Filesystem.Disks.S3)
 		if err != nil {
 			return nil, err
 		}
@@ -424,7 +479,7 @@ func open(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
 		alertNotifier:      adminnotify.NewAlertNotifier(db, hub, pglimit.New(db, "admin:alert", ratelimit.Config{Rate: 1, Interval: 15 * time.Minute, Burst: 1})),
 		ops:                ops, exporter: exporter,
 		translator: tr,
-		files:      files, images: images, defaultDisk: disks[cfg.Filesystem.DefaultDisk], localDisk: localDisk, locker: locker,
+		files:      files, images: images, defaultDisk: disks[cfg.Filesystem.DefaultDisk], privateDisk: disks[cfg.Filesystem.PrivateDisk], s3Disk: s3Disk, localDisk: localDisk, locker: locker,
 		channels:   registry(hub, keys, files, tgClient, tgMgr, wecomMgr),
 		runners:    []channel.Runner{tgMgr, wecomMgr},
 		telegram:   tgClient,
@@ -613,6 +668,14 @@ func (a *App) doctor() []doctor.Group {
 	}
 	if a.defaultDisk != nil {
 		groups = append(groups, filesystem.Doctor(a.defaultDisk))
+	}
+	if a.privateDisk != nil && a.cfg.Filesystem.PrivateDisk != a.cfg.Filesystem.DefaultDisk {
+		privGroup := filesystem.Doctor(a.privateDisk)
+		privGroup.Name = "storage_private"
+		groups = append(groups, privGroup)
+	}
+	if a.s3Disk != nil {
+		groups = append(groups, s3.Doctor(a.s3Disk))
 	}
 	opsDB := a.opsDB
 	if opsDB == nil {

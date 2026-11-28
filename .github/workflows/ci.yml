@@ -20,12 +20,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 数据库测试用 dbtest 为每个测试建一个临时库。队列经由逻辑复制转发任务，每个测试数据库一个复制槽；
-      # 通过 docker run 显式开启 wal_level=logical 并调高复制槽与连接数上限。
+      # 数据库测试用 dbtest 为每个测试建一个临时库，适当调高连接数上限。
       - name: Start PostgreSQL
         run: |
-          docker run -d --name postgres -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:18 \
-            -c wal_level=logical -c max_replication_slots=256 -c max_wal_senders=64 -c max_connections=500
+          docker run -d --name postgres -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:18 -c max_connections=500
           for i in $(seq 1 60); do docker exec postgres pg_isready -U postgres -h 127.0.0.1 && exit 0; sleep 1; done
           docker logs postgres
           exit 1

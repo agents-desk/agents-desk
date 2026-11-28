@@ -10,7 +10,7 @@
 `tenon init` 生成的项目已经装好。已有的项目把它加为 `go.mod` 中的工具，版本随框架固定：
 
 ```bash
-go get -tool github.com/go-tenon/tenon/cmd/tenon
+go get -tool github.com/go-tenon/tenon/v2/cmd/tenon
 go tool tenon dev
 ```
 
@@ -40,7 +40,7 @@ go tool tenon dev
 ## `tenon init`：生成项目
 
 ```bash
-go run github.com/go-tenon/tenon/cmd/tenon@latest init todo
+go run github.com/go-tenon/tenon/v2/cmd/tenon@latest init todo
 ```
 
 生成的内容见[安装与生成项目](installing.md#creating-a-project)。选项：

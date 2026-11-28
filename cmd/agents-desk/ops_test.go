@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/config"
-	"github.com/go-tenon/tenon/lock"
-	"github.com/go-tenon/tenon/lock/pglock"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/config"
+	"github.com/go-tenon/tenon/v2/lock"
+	"github.com/go-tenon/tenon/v2/lock/pglock"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/llm"

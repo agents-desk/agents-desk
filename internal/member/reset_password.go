@@ -7,13 +7,13 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/activity"
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/authz"
-	"github.com/go-tenon/tenon/database"
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/login"
+	"github.com/go-tenon/tenon/v2/activity"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/authz"
+	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/login"
 
 	"agents-desk/internal/auth"
 )
@@ -88,7 +88,7 @@ func (a *ResetMemberPassword) Handle(ctx context.Context, sub identity.Subject, 
 			return err
 		}
 		if body.SendResetEmail {
-			email, err = Email(ctx, a.logins.WithDB(tx), ref)
+			email, err = Email(ctx, a.logins, ref)
 			if err != nil {
 				return err
 			}

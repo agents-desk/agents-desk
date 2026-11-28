@@ -9,7 +9,7 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/danielgtaylor/huma/v2 v2.40.0
 	github.com/go-chi/chi/v5 v5.5.0
-	github.com/go-tenon/tenon v1.17.5
+	github.com/go-tenon/tenon/v2 v2.0.0
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/uuid v1.6.0
 	github.com/gotd/td v0.166.1
@@ -179,4 +179,4 @@ require (
 	trpc.group/trpc-go/trpc-agent-go/storage/postgres v1.12.0 // indirect
 )
 
-tool github.com/go-tenon/tenon/cmd/tenon
+tool github.com/go-tenon/tenon/v2/cmd/tenon

@@ -1,0 +1,64 @@
+-- +goose Up
+CREATE TABLE contacts (
+    id               uuid PRIMARY KEY,
+    created_at       timestamptz NOT NULL,
+    updated_at       timestamptz NOT NULL,
+    tenant_id        uuid NOT NULL REFERENCES tenants (id),
+    number           bigint NOT NULL,
+    kind             text NOT NULL,
+    member_id        uuid REFERENCES members (id) ON DELETE SET NULL,
+    organization_id  uuid REFERENCES organizations (id) ON DELETE SET NULL,
+    name             text NOT NULL DEFAULT '',
+    email            text NOT NULL DEFAULT '',
+    company          text NOT NULL DEFAULT '',
+    external_user_id text NOT NULL DEFAULT '',
+    language         text NOT NULL DEFAULT '',
+    language_manual  boolean NOT NULL DEFAULT false,
+    attributes       jsonb NOT NULL DEFAULT '{}',
+    notes            text NOT NULL DEFAULT '',
+    notes_derived    jsonb NOT NULL DEFAULT '{}'::jsonb,
+    location         text NOT NULL DEFAULT '',
+    time_zone        text NOT NULL DEFAULT '',
+    referrer         text NOT NULL DEFAULT '',
+    last_seen_at     timestamptz,
+    blocked_at       timestamptz,
+    blocked_reason   text NOT NULL DEFAULT '',
+    CONSTRAINT contacts_number_positive CHECK (number > 0)
+);
+
+CREATE INDEX contacts_tenant ON contacts (tenant_id, created_at);
+CREATE UNIQUE INDEX contacts_tenant_user ON contacts (tenant_id, external_user_id) WHERE external_user_id <> '';
+CREATE UNIQUE INDEX contacts_tenant_number ON contacts (tenant_id, number);
+CREATE INDEX contacts_tenant_kind ON contacts (tenant_id, kind, created_at DESC);
+CREATE INDEX contacts_tenant_last_seen ON contacts (tenant_id, COALESCE(last_seen_at, created_at) DESC, id DESC);
+CREATE UNIQUE INDEX contacts_tenant_member ON contacts (tenant_id, member_id) WHERE member_id IS NOT NULL;
+CREATE INDEX contacts_tenant_blocked_idx ON contacts (tenant_id, blocked_at DESC) WHERE blocked_at IS NOT NULL;
+CREATE INDEX contacts_tenant_org ON contacts (tenant_id, organization_id) WHERE organization_id IS NOT NULL;
+
+COMMENT ON TABLE contacts IS '联系人：与工作区沟通的外部客户或访客线索';
+COMMENT ON COLUMN contacts.id IS '主键';
+COMMENT ON COLUMN contacts.created_at IS '创建时间';
+COMMENT ON COLUMN contacts.updated_at IS '更新时间';
+COMMENT ON COLUMN contacts.tenant_id IS '所属工作区 ID';
+COMMENT ON COLUMN contacts.number IS '联系人在工作区内的递增编号，从 1 开始，创建后不变';
+COMMENT ON COLUMN contacts.kind IS '联系人类型：user（已识别客户）、lead（访客线索）或 internal（内部联系人）';
+COMMENT ON COLUMN contacts.member_id IS '可选：内部联系人关联的工作区成员 ID，同一工作区内唯一';
+COMMENT ON COLUMN contacts.organization_id IS '所属客户公司/组织 ID';
+COMMENT ON COLUMN contacts.name IS '联系人姓名或昵称';
+COMMENT ON COLUMN contacts.email IS '联系人邮箱';
+COMMENT ON COLUMN contacts.company IS '联系人所属公司或组织名称';
+COMMENT ON COLUMN contacts.external_user_id IS '业务产品传入的外部用户编号，同一工作区内非空时唯一';
+COMMENT ON COLUMN contacts.language IS '联系人的沟通语言（BCP 47 标签）；为空表示尚未识别';
+COMMENT ON COLUMN contacts.language_manual IS '语言是否由成员手动指定；为 true 时来消息不再自动覆盖';
+COMMENT ON COLUMN contacts.attributes IS '联系人自定义属性值（JSON 对象）';
+COMMENT ON COLUMN contacts.notes IS '成员填写的联系人内部备注，仅成员可见';
+COMMENT ON COLUMN contacts.notes_derived IS '联系人长期备注的派生翻译数据（JSON）：源语言 language 与按目标语言缓存的译文 translations';
+COMMENT ON COLUMN contacts.location IS '联系人所在地';
+COMMENT ON COLUMN contacts.time_zone IS '联系人所在的 IANA 时区名，用于显示对方当地时间';
+COMMENT ON COLUMN contacts.referrer IS '联系人首次访问的来源页面地址';
+COMMENT ON COLUMN contacts.last_seen_at IS '联系人最近活跃或联系的时间';
+COMMENT ON COLUMN contacts.blocked_at IS '联系人拉黑时间，非空表示已拉黑';
+COMMENT ON COLUMN contacts.blocked_reason IS '联系人拉黑原因';
+
+-- +goose Down
+DROP TABLE contacts;

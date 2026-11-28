@@ -3,8 +3,8 @@ package auth
 import (
 	"context"
 
-	"github.com/go-tenon/tenon/authz"
-	"github.com/go-tenon/tenon/identity"
+	"github.com/go-tenon/tenon/v2/authz"
+	"github.com/go-tenon/tenon/v2/identity"
 )
 
 // 预置的全局角色：应用启动时由 EnsureRoles 确保存在且与这里的声明一致，代码中改了权限，下一次启动时生效。

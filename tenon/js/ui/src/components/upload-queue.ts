@@ -36,7 +36,7 @@ export interface UploadQueueOptions<T> {
 let seq = 0
 
 /** 检查 file 是否符合 accept（支持 .ext、image/*、完整 MIME）。扩展名匹配不依赖浏览器是否提供 file.type。 */
-function matchesAccept(accept: string, file: File): boolean {
+export function matchesAccept(accept: string, file: File): boolean {
   const name = file.name.toLowerCase()
   const type = file.type.toLowerCase()
   return accept

@@ -3,8 +3,8 @@ package conversation
 import (
 	"context"
 
-	"github.com/go-tenon/tenon/errorx"
-	"github.com/go-tenon/tenon/i18n"
+	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/i18n"
 )
 
 // BulkIDs 是批量操作的会话，最多 100 个。

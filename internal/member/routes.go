@@ -7,11 +7,11 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/apitoken"
-	"github.com/go-tenon/tenon/filesystem"
-	"github.com/go-tenon/tenon/filesystem/fileapi"
-	"github.com/go-tenon/tenon/httpx/rest"
-	"github.com/go-tenon/tenon/login"
+	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/filesystem"
+	"github.com/go-tenon/tenon/v2/filesystem/fileapi"
+	"github.com/go-tenon/tenon/v2/httpx/rest"
+	"github.com/go-tenon/tenon/v2/login"
 
 	"agents-desk/internal/account"
 )

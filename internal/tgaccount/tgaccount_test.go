@@ -13,12 +13,12 @@ import (
 
 	"github.com/gotd/td/session"
 
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/broadcast/broadcasttest"
-	"github.com/go-tenon/tenon/crypt"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/outbound"
-	"github.com/go-tenon/tenon/page"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/broadcast/broadcasttest"
+	"github.com/go-tenon/tenon/v2/crypt"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/outbound"
+	"github.com/go-tenon/tenon/v2/page"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/auth"

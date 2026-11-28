@@ -7,7 +7,9 @@ import { useText } from "../i18n/i18n"
 
 /** “更多”菜单中的一项操作。 */
 export interface RowMenuAction {
-  label: string
+  /** 可选唯一标识；省略且 label 非字符串时按顺序索引区分。 */
+  key?: string
+  label: ReactNode
   icon?: ReactNode
   /** 危险操作（删除、停用等）排在分隔线后并以红色显示。 */
   danger?: boolean
@@ -25,6 +27,8 @@ export interface RowActionsProps {
   editLabel?: string
   /** 收进“更多”菜单的操作项。 */
   actions?: readonly RowMenuAction[]
+  /** “更多”菜单弹出宽度，默认 180。 */
+  menuWidth?: number
   /** 操作按钮是否处于加载中（如直接点击行内删除或菜单操作）。 */
   loading?: boolean
   /** 放在编辑按钮之前的附加按钮或链接。 */
@@ -32,14 +36,21 @@ export interface RowActionsProps {
 }
 
 /** 行操作组：编辑图标与“更多”操作菜单。 */
-export function RowActions({ onEdit, editLabel, actions = [], loading, children }: RowActionsProps): ReactNode {
+export function RowActions({
+  onEdit,
+  editLabel,
+  actions = [],
+  menuWidth = 180,
+  loading,
+  children,
+}: RowActionsProps): ReactNode {
   const t = useText()
   const normal = actions.filter((a) => !a.danger)
   const danger = actions.filter((a) => a.danger)
   const label = editLabel ?? t("tenon.common.edit")
   const menuLoading = Boolean(loading || actions.some((a) => a.loading))
   return (
-    <Group gap={2} justify="flex-end" wrap="nowrap">
+    <Group gap={2} justify="flex-end" wrap="nowrap" onClick={(e) => e.stopPropagation()}>
       {children}
       {onEdit && (
         <Tooltip label={label} openDelay={300}>
@@ -49,21 +60,32 @@ export function RowActions({ onEdit, editLabel, actions = [], loading, children 
         </Tooltip>
       )}
       {actions.length > 0 && (
-        <Menu position="bottom-end" width={180} withinPortal>
+        <Menu position="bottom-end" width={menuWidth} withinPortal>
           <Menu.Target>
             <ActionIcon aria-label={t("tenon.common.more")} loading={menuLoading}>
               <IconDots size={16} stroke={1.6} />
             </ActionIcon>
           </Menu.Target>
           <Menu.Dropdown>
-            {normal.map((a) => (
-              <Menu.Item key={a.label} leftSection={a.icon} disabled={a.disabled} onClick={a.onClick}>
+            {normal.map((a, i) => (
+              <Menu.Item
+                key={a.key ?? (typeof a.label === "string" ? a.label : i)}
+                leftSection={a.icon}
+                disabled={a.disabled}
+                onClick={a.onClick}
+              >
                 {a.label}
               </Menu.Item>
             ))}
             {normal.length > 0 && danger.length > 0 && <Menu.Divider />}
-            {danger.map((a) => (
-              <Menu.Item key={a.label} leftSection={a.icon} color="red" disabled={a.disabled} onClick={a.onClick}>
+            {danger.map((a, i) => (
+              <Menu.Item
+                key={a.key ?? (typeof a.label === "string" ? a.label : i)}
+                leftSection={a.icon}
+                color="red"
+                disabled={a.disabled}
+                onClick={a.onClick}
+              >
                 {a.label}
               </Menu.Item>
             ))}

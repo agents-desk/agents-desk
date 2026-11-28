@@ -7,9 +7,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/go-tenon/tenon/broadcast"
-	"github.com/go-tenon/tenon/identity"
-	"github.com/go-tenon/tenon/realtime"
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/realtime"
 
 	"agents-desk/internal/member"
 )

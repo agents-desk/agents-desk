@@ -3,9 +3,9 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { useMemo, useSyncExternalStore } from "react"
-import { type App, type Tenant, useApp } from "./app"
-import { noAccount, noTenant } from "./snapshot"
-import { confirmDiscard } from "./tabs/tabs"
+import { type App, type Tenant, useApp, useSessionAccount } from "./app"
+import { noTenant } from "./snapshot"
+import { confirmDiscard } from "./tabs-bridge"
 
 /** 切换到租户 id。标签中有未保存的修改时先询问，放弃切换时返回 false。 */
 export async function switchTenant(app: App, id: string): Promise<boolean> {
@@ -52,7 +52,7 @@ export interface TenantState {
 export function useTenant(): TenantState {
   const app = useApp()
   const current = useSyncExternalStore(app.session.subscribe, () => app.session.identity()?.tenant, noTenant)
-  const account = useSyncExternalStore(app.session.subscribe, () => app.session.identity()?.account ?? "", noAccount)
+  const account = useSessionAccount()
   const { data = [] } = useQuery({
     queryKey: ["tenon", "tenants", account],
     queryFn: () => app.tenancy?.tenants() ?? Promise.resolve([]),

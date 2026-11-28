@@ -56,9 +56,9 @@ import (
     "github.com/google/uuid"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/errorx"
-    "github.com/go-tenon/tenon/identity"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/errorx"
+    "github.com/go-tenon/tenon/v2/identity"
 )
 
 // Article 是一篇文章。bun 标签对应 articles 表的列，json 标签是接口返回的字段。
@@ -132,7 +132,7 @@ import (
 
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/page"
+    "github.com/go-tenon/tenon/v2/page"
 )
 
 // List 按发布时间倒序分页列出已发布的文章，所有人都能看到。
@@ -172,8 +172,8 @@ import (
 
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/identity"
-    "github.com/go-tenon/tenon/page"
+    "github.com/go-tenon/tenon/v2/identity"
+    "github.com/go-tenon/tenon/v2/page"
 )
 
 // Mine 列出当前作者的全部文章，包括草稿。
@@ -239,9 +239,9 @@ import (
     "github.com/google/uuid"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/errorx"
-    "github.com/go-tenon/tenon/identity"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/errorx"
+    "github.com/go-tenon/tenon/v2/identity"
 )
 
 // Create 新建文章，新文章是草稿。
@@ -284,9 +284,9 @@ import (
     "github.com/google/uuid"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/errorx"
-    "github.com/go-tenon/tenon/identity"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/errorx"
+    "github.com/go-tenon/tenon/v2/identity"
 )
 
 // Update 修改文章，只有作者能修改。
@@ -340,8 +340,8 @@ import (
     "github.com/google/uuid"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/identity"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/identity"
 )
 
 // Delete 删除文章，只有作者能删除。
@@ -378,8 +378,8 @@ import (
     "github.com/google/uuid"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/database"
-    "github.com/go-tenon/tenon/identity"
+    "github.com/go-tenon/tenon/v2/database"
+    "github.com/go-tenon/tenon/v2/identity"
 )
 
 // Publish 发布草稿：只有作者能发布，每篇只发布一次。
@@ -429,7 +429,7 @@ import (
     "github.com/danielgtaylor/huma/v2"
     "github.com/uptrace/bun"
 
-    "github.com/go-tenon/tenon/httpx/rest"
+    "github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
 // RegisterRoutes 注册文章的接口：读已发布的文章是公开的，其余要先登录。
