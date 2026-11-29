@@ -4107,8 +4107,7 @@ export const components = {
     "additionalProperties": false,
     "properties": {
       "access_hash": {
-        "format": "int64",
-        "type": "integer"
+        "type": "string"
       },
       "external_chat_id": {
         "type": "string"

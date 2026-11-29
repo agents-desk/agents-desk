@@ -2937,7 +2937,7 @@ export interface TgaccountCredentials {
 
 export interface TgaccountDialogDTO {
   /** MTProto 访问所需的 access_hash */
-  access_hash?: number
+  access_hash?: string
   /** 外部会话唯一标识（tg:user:<id>、tg:chat:<id> 或 tg:channel:<id>） */
   external_chat_id: string
   /** 是否为 Telegram 群聊或超级群 */
@@ -3035,7 +3035,7 @@ export interface TgaccountSyncConfig {
 
 export interface TgaccountSyncedPeer {
   /** MTProto 访问所需的 access_hash */
-  access_hash?: number
+  access_hash?: string
   /** 外部会话唯一标识（tg:user:<id>、tg:chat:<id> 或 tg:channel:<id>） */
   external_chat_id: string
   /** 是否为 Telegram 群聊或超级群 */

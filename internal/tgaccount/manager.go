@@ -12,6 +12,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/google/uuid"
+	"github.com/gotd/td/tgerr"
 	"github.com/nats-io/nats.go"
 	"github.com/uptrace/bun"
 
@@ -1208,7 +1209,89 @@ func (m *Manager) fetchFolders(ctx context.Context, ch *channel.Channel) ([]Fold
 	return out, err
 }
 
-func (m *Manager) fetchHistory(ctx context.Context, ch *channel.Channel, peer SyncedPeer, limit int) ([]IncomingMessage, error) {
+// needsAccessHash 报告目标 Telegram 对端类型在 MTProto 请求中是否依赖 access_hash。
+func needsAccessHash(peerType string) bool {
+	return peerType == "user" || peerType == "channel"
+}
+
+// refreshPeerAccessHash 从 Telegram 重新拉取对话列表以更新单个已同步对端的 access_hash，并同步落库与内存白名单。
+func (m *Manager) refreshPeerAccessHash(ctx context.Context, ch *channel.Channel, peer SyncedPeer) (SyncedPeer, bool) {
+	if !needsAccessHash(peer.PeerType) {
+		return peer, false
+	}
+	dialogs, err := m.fetchDialogs(ctx, ch, 300)
+	if err != nil {
+		slog.WarnContext(ctx, "refresh telegram peer access_hash failed", "channel_id", ch.ID, "peer", peer.ExternalChatID, "error", err)
+		return peer, false
+	}
+	var freshHash AccessHash
+	for _, d := range dialogs {
+		if d.ExternalChatID == peer.ExternalChatID {
+			freshHash = d.AccessHash
+			break
+		}
+	}
+	if freshHash == 0 || freshHash == peer.AccessHash {
+		return peer, false
+	}
+
+	refreshed := peer
+	refreshed.AccessHash = freshHash
+
+	var updatedPeers []SyncedPeer
+	err = database.RunInTx(ctx, m.db, nil, func(ctx context.Context, tx database.Tx) error {
+		row := new(channel.Channel)
+		if err := tx.NewSelect().Model(row).
+			Where("id = ? AND tenant_id = ?", ch.ID, ch.TenantID).
+			For("UPDATE").Scan(ctx); err != nil {
+			return errors.Wrap(err, "lock telegram account for peer refresh")
+		}
+		cur, err := settingsOf(row)
+		if err != nil {
+			return err
+		}
+		changed := false
+		for i := range cur.SyncedPeers {
+			if cur.SyncedPeers[i].ExternalChatID == peer.ExternalChatID {
+				if cur.SyncedPeers[i].AccessHash != freshHash {
+					cur.SyncedPeers[i].AccessHash = freshHash
+					changed = true
+				}
+				break
+			}
+		}
+		if !changed {
+			updatedPeers = cur.SyncedPeers
+			return nil
+		}
+		sm, err := cur.toMap()
+		if err != nil {
+			return err
+		}
+		row.Settings = sm
+		if _, err := tx.NewUpdate().Model(row).Column("settings", "updated_at").WherePK().Exec(ctx); err != nil {
+			return errors.Wrap(err, "save refreshed telegram peer access_hash")
+		}
+		updatedPeers = cur.SyncedPeers
+		return nil
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "persist refreshed telegram peer access_hash failed", "channel_id", ch.ID, "peer", peer.ExternalChatID, "error", err)
+		return refreshed, true
+	}
+
+	m.runnersMu.RLock()
+	if r := m.runners[ch.ID]; r != nil {
+		r.setPeers(updatedPeers)
+	}
+	m.runnersMu.RUnlock()
+	m.publishAccountCtrl(ch.ID, ctrlReload)
+	slog.InfoContext(ctx, "refreshed telegram peer access_hash", "channel_id", ch.ID, "peer", peer.ExternalChatID)
+	return refreshed, true
+}
+
+// fetchHistoryOnce 通过本地长连接、NATS RPC 或单次连接拉取指定对端的最近历史消息。
+func (m *Manager) fetchHistoryOnce(ctx context.Context, ch *channel.Channel, peer SyncedPeer, limit int) ([]IncomingMessage, error) {
 	if cli := m.localClient(ch.ID); cli != nil {
 		return cli.FetchHistory(ctx, peer, limit)
 	}
@@ -1226,6 +1309,22 @@ func (m *Manager) fetchHistory(ctx context.Context, ch *channel.Channel, peer Sy
 		return err
 	})
 	return out, err
+}
+
+// fetchHistory 拉取指定对端的最近历史消息；当 access_hash 缺失或触发 PEER_ID_INVALID 时自动刷新一次并重试。
+func (m *Manager) fetchHistory(ctx context.Context, ch *channel.Channel, peer SyncedPeer, limit int) ([]IncomingMessage, error) {
+	if peer.AccessHash == 0 && needsAccessHash(peer.PeerType) {
+		if refreshed, ok := m.refreshPeerAccessHash(ctx, ch, peer); ok {
+			peer = refreshed
+		}
+	}
+	msgs, err := m.fetchHistoryOnce(ctx, ch, peer, limit)
+	if err != nil && tgerr.Is(err, "PEER_ID_INVALID") {
+		if refreshed, ok := m.refreshPeerAccessHash(ctx, ch, peer); ok {
+			return m.fetchHistoryOnce(ctx, ch, refreshed, limit)
+		}
+	}
+	return msgs, err
 }
 
 // Run 常驻同步循环：按周期或变更通知自动为每个启用且已授权的 Telegram 个人号维护 MTProto 长连接。
@@ -1603,26 +1702,43 @@ func (c connector) Send(ctx context.Context, m channel.Outgoing) (string, bool, 
 		return "", false, ErrPeerNotFound.New()
 	}
 
-	var lastMsgID int
-	switch {
-	case c.mgr.localClient(m.Channel.ID) != nil:
-		lastMsgID, err = c.sendWithClient(ctx, c.mgr.localClient(m.Channel.ID), *target, m)
-	case c.mgr.nc != nil:
-		lastMsgID, err = c.sendViaRPC(ctx, m.Channel.ID, *target, m)
-	default:
-		err = c.mgr.withOneShotClient(ctx, m.Channel, func(ctx context.Context, cli LiveClient) error {
-			var sendErr error
-			lastMsgID, sendErr = c.sendWithClient(ctx, cli, *target, m)
-			return sendErr
-		})
+	sendOnce := func(p SyncedPeer) (int, error) {
+		switch {
+		case c.mgr.localClient(m.Channel.ID) != nil:
+			return c.sendWithClient(ctx, c.mgr.localClient(m.Channel.ID), p, m)
+		case c.mgr.nc != nil:
+			return c.sendViaRPC(ctx, m.Channel.ID, p, m)
+		default:
+			var msgID int
+			sendErr := c.mgr.withOneShotClient(ctx, m.Channel, func(ctx context.Context, cli LiveClient) error {
+				var err error
+				msgID, err = c.sendWithClient(ctx, cli, p, m)
+				return err
+			})
+			return msgID, sendErr
+		}
+	}
+
+	peer := *target
+	if peer.AccessHash == 0 && needsAccessHash(peer.PeerType) {
+		if refreshed, ok := c.mgr.refreshPeerAccessHash(ctx, m.Channel, peer); ok {
+			peer = refreshed
+		}
+	}
+	lastMsgID, err := sendOnce(peer)
+	if err != nil && tgerr.Is(err, "PEER_ID_INVALID") {
+		if refreshed, ok := c.mgr.refreshPeerAccessHash(ctx, m.Channel, peer); ok {
+			peer = refreshed
+			lastMsgID, err = sendOnce(peer)
+		}
 	}
 	if err != nil {
 		return "", false, err
 	}
 	if lastMsgID <= 0 {
-		return fmt.Sprintf("%s:%s", target.ExternalChatID, m.ItemID), true, nil
+		return fmt.Sprintf("%s:%s", peer.ExternalChatID, m.ItemID), true, nil
 	}
-	return formatExternalMessageID(target.ExternalChatID, lastMsgID), true, nil
+	return formatExternalMessageID(peer.ExternalChatID, lastMsgID), true, nil
 }
 
 func (c connector) sendWithClient(ctx context.Context, cli LiveClient, target SyncedPeer, m channel.Outgoing) (int, error) {
