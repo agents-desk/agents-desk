@@ -471,7 +471,7 @@ export function Details({ c, onClose, onOpen }: { c: ConversationDTO; onClose: (
                 {convTickets.data?.items.map((tk) => (
                   <Link
                     key={tk.id}
-                    to="/$slug/inbox/tickets/$id"
+                    to="/$slug/tickets/$id"
                     params={{ slug, id: tk.id }}
                     search={{ box: "all", status: "unresolved" }}
                     className="inbox-history"
@@ -873,7 +873,7 @@ export function Details({ c, onClose, onOpen }: { c: ConversationDTO; onClose: (
         sourceConversation={c}
         onCreated={(created) =>
           void navigate({
-            to: "/$slug/inbox/tickets/$id",
+            to: "/$slug/tickets/$id",
             params: { slug, id: created.id },
             search: { box: "all", status: "unresolved" },
           })

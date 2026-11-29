@@ -66,10 +66,11 @@ export function useTicketList(s: TicketSearch) {
 /** ticketListQuery 是工单列表的查询，游标分页（useTicketList 与路由 loader 共用）。 */
 export function ticketListQuery(s: TicketSearch) {
   return infiniteQueryOptions({
-    queryKey: [...kit.queries.ticket.key(), "list", s.box, s.status, s.type ?? "", s.q ?? ""],
+    queryKey: [...kit.queries.ticket.key(), "list", s.box, s.status, s.team ?? "", s.type ?? "", s.q ?? ""],
     queryFn: ({ pageParam }) =>
       tenantApi.ticket.list({
         inbox: s.box,
+        team_id: s.team,
         status: s.status !== "unresolved" && s.status !== "all" ? s.status : undefined,
         unresolved_only: s.status === "unresolved" ? true : undefined,
         type_id: s.type,

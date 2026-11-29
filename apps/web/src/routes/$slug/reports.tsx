@@ -7,7 +7,7 @@ export const Route = createFileRoute("/$slug/reports")({
   staticData: {
     title: "nav.reports",
     icon: "chart",
-    order: 5,
+    order: 6,
     permission: "reports:read",
     fullBleed: true,
     preserveSearch: ["preset", "from", "to", "granularity"],

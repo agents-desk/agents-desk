@@ -193,10 +193,13 @@ func TestTicketCoreLifecycleAndIsolation(t *testing.T) {
 	if err != nil || len(svcList.Items) != 2 {
 		t.Fatalf("服务型会话列表不应混入工单：%v count=%d", err, len(svcList.Items))
 	}
-	// 收件箱工单分组计数应为 1
-	inbox, err := conversation.NewGetInbox(env.DB).Handle(ctx, subOwner)
-	if err != nil || inbox.Tickets.All != 1 {
-		t.Fatalf("收件箱工单计数异常：%v %+v", err, inbox.Tickets)
+	// 工单侧栏汇总计数应为 1，并包含充值问题类型计数
+	tkSummary, err := conversation.NewGetTicketSummary(env.DB).Handle(ctx, subOwner)
+	if err != nil || tkSummary.All != 1 || len(tkSummary.Types) != 2 {
+		t.Fatalf("工单侧栏汇总计数异常：%v %+v", err, tkSummary)
+	}
+	if tkSummary.Types[0].ID != billingType.ID || tkSummary.Types[0].Count != 1 {
+		t.Fatalf("工单类型计数异常：%+v", tkSummary.Types)
 	}
 
 	// 3. 服务型会话专有动作应按 kind 拒绝工单；复用动作（备注、属性、指派）应正常生效

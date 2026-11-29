@@ -685,7 +685,7 @@ export function ConversationView({ id, tenantId, highlight, focusSeq, focusField
         sourceConversation={c}
         onCreated={(created) =>
           void navigate({
-            to: "/$slug/inbox/tickets/$id",
+            to: "/$slug/tickets/$id",
             params: { slug, id: created.id },
             search: { box: "all", status: "unresolved" },
           })

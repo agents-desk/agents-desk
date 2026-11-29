@@ -427,13 +427,20 @@ func TestInboxUnreadMuteAndBusinessChannels(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 验证顶层 Inbox.Unread 与分项守恒（共 5 条）
+	// 验证顶层 Inbox.Unread 与三个一级模块角标（ServiceUnread / ChatUnread / TicketUnread）严格守恒（共 5 条）
 	inboxDTO, err := getInbox.Handle(ctx, subAlice)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inboxDTO.Unread != 5 || inboxDTO.MineUnread != 1 || inboxDTO.Tickets.MineUnread != 1 || inboxDTO.Tickets.Unread != 1 {
+	if inboxDTO.Unread != 5 || inboxDTO.MineUnread != 1 || inboxDTO.ServiceUnread != 1 || inboxDTO.ChatUnread != 3 || inboxDTO.TicketUnread != 1 {
 		t.Fatalf("Inbox 未读分项不符：%+v", inboxDTO)
+	}
+	ticketSummary, err := conversation.NewGetTicketSummary(env.DB).Handle(ctx, subAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ticketSummary.MineUnread != 1 || ticketSummary.Unread != 1 || ticketSummary.Unread != inboxDTO.TicketUnread {
+		t.Fatalf("TicketSummary 未读分项不符：%+v", ticketSummary)
 	}
 
 	// 验证分商务渠道未读会话数：TG1 有 2 条消息但只计 1 个未读会话，TG2 计 1 个未读会话

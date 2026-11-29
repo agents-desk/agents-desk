@@ -735,6 +735,15 @@
   min-height: 0;
 }
 
+.tn-rail-secondary-footer {
+  flex-shrink: 0;
+  border-top: 1px solid var(--tn-border);
+}
+
+.tn-rail-secondary-drawer .tn-rail-secondary-footer {
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+}
+
 /* 二级导航的链接 32px 高、13px 的字，比 Mantine 默认的 NavLink 紧凑。 */
 .tn-rail-secondary .mantine-NavLink-root,
 .tn-rail-secondary-drawer .mantine-NavLink-root {

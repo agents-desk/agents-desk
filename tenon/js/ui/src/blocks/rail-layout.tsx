@@ -215,6 +215,7 @@ export function RailLayout({
   // 路由切页默认瞬切，仅当路由 loader 耗时超过延迟阈值时显示轻磨砂加载覆层。
   const busy = useDelayedLoading(routerPending)
   const customNav = useSlotFilled("nav")
+  const hasNavFooter = useSlotFilled("nav-footer")
   // 宽屏时二级导航是否收起按账号保存；有组件用 useCollapseNav 要求时临时收起，用户这时点展开则以用户为准，
   // 直到下一次要求。设置页不提供收起按钮，进入设置时始终展开。窄屏时二级导航是抽屉，默认关闭。
   const [layout, setLayout] = useLayoutState()
@@ -238,8 +239,8 @@ export function RailLayout({
   const inSettings = !!settingsGroup && active[0] === settingsGroup.id
 
   const current = inSettings ? settingsGroup : (modules.find((m) => m.id === active[0]) ?? modules[0])
-  // 设置页、存在子菜单或模块提供了自定义 nav 插槽时显示二级导航；单页模块隐藏冗余二级栏。
-  const hasSecondary = inSettings || customNav || Boolean(current?.children?.length)
+  // 设置页、存在子菜单或模块提供了自定义 nav / nav-footer 插槽时显示二级导航；单页模块隐藏冗余二级栏。
+  const hasSecondary = inSettings || customNav || hasNavFooter || Boolean(current?.children?.length)
   const items = current ? (current.children ?? []) : []
 
   const expanded = hasSecondary && (inSettings || (!layout.collapsed && !(requested && !released)))
@@ -334,6 +335,19 @@ export function RailLayout({
           )}
         </Stack>
       </ScrollArea>
+      {hasNavFooter && !inSettings && (
+        <Stack
+          gap={2}
+          p={8}
+          className="tn-rail-secondary-footer"
+          onClick={(e) => {
+            // 窄屏抽屉中点击二级导航底部插槽里的导航项时自动关闭抽屉。
+            if (compact && (e.target as HTMLElement).closest(".mantine-NavLink-root, a[href]")) setDrawer(false)
+          }}
+        >
+          <Slot name="nav-footer" />
+        </Stack>
+      )}
     </>
   )
 

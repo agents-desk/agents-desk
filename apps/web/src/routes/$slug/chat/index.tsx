@@ -3,12 +3,12 @@ import { createFileRoute, getRouteApi, useNavigate } from "@tanstack/react-route
 import { IconBriefcase, IconMessageCircle, IconPlus } from "@tabler/icons-react"
 import { EmptyState, useCan, useT } from "@go-tenon/ui"
 import { useState } from "react"
-import { NewChatModal } from "../../../../chat/NewChatModal"
+import { NewChatModal } from "../../../chat/NewChatModal"
 
-const chatRoute = getRouteApi("/$slug/inbox/chat")
+const chatRoute = getRouteApi("/$slug/chat")
 
 // 尚未打开聊天时的空态引导页：区分内部聊天与商务沟通。
-export const Route = createFileRoute("/$slug/inbox/chat/")({ component: NoChat })
+export const Route = createFileRoute("/$slug/chat/")({ component: NoChat })
 
 function NoChat() {
   const t = useT()
@@ -53,7 +53,7 @@ function NoChat() {
       <NewChatModal
         opened={newOpen}
         onClose={() => setNewOpen(false)}
-        onOpened={(chat) => void navigate({ to: "/$slug/inbox/chat/$id", params: { slug, id: chat.id } })}
+        onOpened={(chat) => void navigate({ to: "/$slug/chat/$id", params: { slug, id: chat.id } })}
       />
     </>
   )

@@ -1154,6 +1154,11 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "ticket"),
       }),
+      /** GET /tickets/summary */
+      summary: (...args: Parameters<Client["ticket"]["summary"]>) => ({
+        queryKey: key("ticket", "summary", ...args),
+        queryFn: () => client.ticket.summary(...args),
+      }),
       /** POST /ticket-types */
       typeCreate: () => ({
         mutationFn: (variables: Parameters<Client["ticket"]["typeCreate"]>[0]) => client.ticket.typeCreate(variables),

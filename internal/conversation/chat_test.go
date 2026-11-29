@@ -264,7 +264,11 @@ func TestInternalChatLifecycleIsolationAndPush(t *testing.T) {
 		t.Fatalf("AddNote 应拒绝内部聊天：%v", err)
 	}
 	inbox, err := conversation.NewGetInbox(env.DB).Handle(ctx, subAlice)
-	if err != nil || inbox.All.Count != 0 || inbox.Tickets.All != 0 {
-		t.Fatalf("内部聊天不应混入收件箱或工单计数：%v %+v", err, inbox)
+	if err != nil || inbox.All.Count != 0 {
+		t.Fatalf("内部聊天不应混入收件箱计数：%v %+v", err, inbox)
+	}
+	tkSummary, err := conversation.NewGetTicketSummary(env.DB).Handle(ctx, subAlice)
+	if err != nil || tkSummary.All != 0 {
+		t.Fatalf("内部聊天不应混入工单计数：%v %+v", err, tkSummary)
 	}
 }

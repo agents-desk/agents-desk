@@ -116,7 +116,7 @@ export function OverviewPage({ route }: { route: PeriodRoute }): ReactNode {
       tip: t("reports.ov_live_ticket_open_tip"),
       value: formatInt(live?.ticket_open, uiLang),
       warn: Boolean(live && live.ticket_unassigned > 0),
-      link: canConv ? { to: "/$slug/inbox/tickets", params: { slug }, search: { box: "all", status: "unresolved" } } : undefined,
+      link: canConv ? { to: "/$slug/tickets", params: { slug }, search: { box: "all", status: "unresolved" } } : undefined,
     },
     {
       key: "biz_waiting",
@@ -124,7 +124,7 @@ export function OverviewPage({ route }: { route: PeriodRoute }): ReactNode {
       tip: t("reports.ov_live_business_waiting_tip"),
       value: formatInt(live?.business_waiting, uiLang),
       warn: Boolean(live && live.business_waiting > 0),
-      link: canConv ? { to: "/$slug/inbox/chat", params: { slug }, search: { scope: "external" } } : undefined,
+      link: canConv ? { to: "/$slug/chat", params: { slug }, search: { scope: "external" } } : undefined,
     },
     {
       key: "online",
