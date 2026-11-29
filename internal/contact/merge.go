@@ -99,9 +99,11 @@ func (a *Merge) Handle(ctx context.Context, sub identity.Subject, targetID strin
 			first, second = second, first
 		}
 		var locked []Contact
-		if err := tx.NewSelect().Model(&locked).
-			Where("tenant_id = ? AND id IN (?)", sub.Tenant, bun.In([]string{first, second})).
-			OrderExpr("id ASC").For("UPDATE").Scan(ctx); err != nil {
+		if err := visible(
+			tx.NewSelect().Model(&locked).
+				Where("contact.tenant_id = ? AND contact.id IN (?)", sub.Tenant, bun.In([]string{first, second})),
+			sub,
+		).OrderExpr("contact.id ASC").For("UPDATE OF contact").Scan(ctx); err != nil {
 			return errors.Wrap(err, "lock contacts for manual merge")
 		}
 		var target, source *Contact
