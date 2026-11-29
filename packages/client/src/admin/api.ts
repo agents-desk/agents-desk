@@ -150,11 +150,34 @@ export interface LlmBudget {
   monthly_cost_usd: number
 }
 
+export type LlmCallType = "chat" | "fast_router" | "translation" | "embedding" | "rerank" | "transcribe"
+
 export interface LlmGateway {
   /** 网关密钥（Virtual Key），落库时自动加密保存 */
   api_key: string
   /** 统一模型网关地址，http:// 或 https:// 开头，例如 https://gateway.example.com/v1 */
   base_url: string
+}
+
+export interface LlmGatewayModel {
+  id: string
+  owned_by?: string
+  type?: string
+}
+
+export interface LlmGatewayProbe {
+  /** 网关密钥（Virtual Key），可选 */
+  api_key?: string
+  /** 统一模型网关地址，http:// 或 https:// 开头，例如 https://gateway.example.com/v1 */
+  base_url: string
+}
+
+export interface LlmListGatewayModelsResult {
+  duration_ms: number
+  error?: string
+  models: LlmGatewayModel[]
+  ok: boolean
+  request_id?: string
 }
 
 export interface LlmModels {
@@ -193,6 +216,25 @@ export interface LlmTenantBudget {
 export interface LlmTenantBudgetDTO {
   effective: LlmBudget
   override: LlmTenantBudget
+}
+
+export interface LlmTestModelRequest {
+  /** 要测试的业务调用类型 */
+  call_type: LlmCallType
+  /** 要测试的统一模型网关连接 */
+  gateway: LlmGatewayProbe
+  /** 该调用类型对应的逻辑模型名 */
+  model: string
+}
+
+export interface LlmTestModelResult {
+  call_type: LlmCallType
+  detail?: string
+  duration_ms: number
+  error?: string
+  model: string
+  ok: boolean
+  request_id?: string
 }
 
 export type MemberAccountStatus = "active" | "disabled"
@@ -934,6 +976,20 @@ export function createClient(options: ClientOptions) {
     },
     /** operationId 以 llm- 开头的接口。 */
     llm: {
+      /**
+       * 从模型网关拉取可用模型列表
+       *
+       * POST /settings/model/models
+       */
+      gatewayModels: (body: LlmGatewayProbe): Promise<LlmListGatewayModelsResult> =>
+        rt.request<LlmListGatewayModelsResult>({ method: "POST", path: `/settings/model/models`, body }),
+      /**
+       * 测试指定调用类型的模型连通性与协议兼容性
+       *
+       * POST /settings/model/test
+       */
+      modelTest: (body: LlmTestModelRequest): Promise<LlmTestModelResult> =>
+        rt.request<LlmTestModelResult>({ method: "POST", path: `/settings/model/test`, body }),
       /**
        * 读取模型网关与调用类型设置
        *

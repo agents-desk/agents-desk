@@ -159,6 +159,16 @@ export const schemas = {
     },
   },
   llm: {
+    gatewayModels: {
+      body: {
+        "$ref": "#/components/schemas/LlmGatewayProbe"
+      },
+    },
+    modelTest: {
+      body: {
+        "$ref": "#/components/schemas/LlmTestModelRequest"
+      },
+    },
     settingsSave: {
       body: {
         "$ref": "#/components/schemas/LlmSettings"
@@ -502,6 +512,17 @@ export const components = {
     ],
     "type": "object"
   },
+  LlmCallType: {
+    "enum": [
+      "chat",
+      "fast_router",
+      "translation",
+      "embedding",
+      "rerank",
+      "transcribe"
+    ],
+    "type": "string"
+  },
   LlmGateway: {
     "additionalProperties": false,
     "properties": {
@@ -519,6 +540,25 @@ export const components = {
     "required": [
       "base_url",
       "api_key"
+    ],
+    "type": "object"
+  },
+  LlmGatewayProbe: {
+    "additionalProperties": false,
+    "properties": {
+      "api_key": {
+        "format": "password",
+        "maxLength": 500,
+        "type": "string"
+      },
+      "base_url": {
+        "maxLength": 500,
+        "pattern": "^(https?://\\S+)?$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "base_url"
     ],
     "type": "object"
   },
@@ -615,6 +655,28 @@ export const components = {
       "daily_cost_usd",
       "monthly_cost_usd",
       "daily_total_tokens"
+    ],
+    "type": "object"
+  },
+  LlmTestModelRequest: {
+    "additionalProperties": false,
+    "properties": {
+      "call_type": {
+        "$ref": "#/components/schemas/LlmCallType"
+      },
+      "gateway": {
+        "$ref": "#/components/schemas/LlmGatewayProbe"
+      },
+      "model": {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "gateway",
+      "call_type",
+      "model"
     ],
     "type": "object"
   },

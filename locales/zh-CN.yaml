@@ -166,6 +166,9 @@ llm.not_configured: 翻译还没有配置，请平台管理员在平台设置中
 llm.failed: 模型接口暂时不可用，请稍后再试
 llm.budget_exceeded: 当前工作区的模型用量或费用已达到上限，请联系管理员调整配额
 llm.tenant_not_found: 工作区不存在
+llm.gateway_required: 请先填写统一模型网关地址
+llm.model_required: 请先填写要测试的模型名
+llm.invalid_call_type: 无效的模型调用类型
 translation.forbidden: 你没有回复会话的权限
 translation.duplicate_term: "术语“{{.term}}”重复了"
 translation.tone.friendly: 亲切

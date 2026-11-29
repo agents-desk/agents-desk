@@ -66,6 +66,8 @@ export const required = {
     settingsUpdate: ["platform-settings:manage"],
   },
   llm: {
+    gatewayModels: ["platform-settings:manage"],
+    modelTest: ["platform-settings:manage"],
     settingsGet: ["platform-settings:manage"],
     settingsSave: ["platform-settings:manage"],
     tenantBudgetGet: ["platform-settings:manage"],

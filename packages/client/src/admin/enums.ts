@@ -22,6 +22,14 @@ export const enums = {
       "zh-CN": { everyone: "全员", tenant: "工作区" },
     },
   },
+  LlmCallType: {
+    prefix: "llm.call_type",
+    values: ["chat", "fast_router", "translation", "embedding", "rerank", "transcribe"],
+    labels: {
+      "en": { chat: "AI chat", fast_router: "Fast router", translation: "Translation", embedding: "Embedding", rerank: "Rerank", transcribe: "Transcribe" },
+      "zh-CN": { chat: "AI 对话", fast_router: "快速路由", translation: "翻译", embedding: "向量化", rerank: "重排", transcribe: "语音识别" },
+    },
+  },
   MemberAccountStatus: {
     prefix: "member_account.status",
     values: ["active", "disabled"],

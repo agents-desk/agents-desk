@@ -304,7 +304,7 @@ func (a *App) routes(pages http.Handler) chi.Router {
 			Logins:    a.adminLogins,
 			Templates: a.emailTemplates,
 		})
-		llm.RegisterRoutes(api, require(auth.PlatformSettingsManage), a.db, a.llmSettings)
+		llm.RegisterRoutes(api, require(auth.PlatformSettingsManage), a.db, a.llmSettings, a.llmHTTP)
 		flags.RegisterRoutes(api, require(auth.FeaturesManage), a.db, a.features)
 		audit.RegisterRoutes(api, require(auth.AuditRead), a.db)
 		queueOpts := queueapi.Options{

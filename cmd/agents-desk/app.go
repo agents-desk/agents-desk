@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
@@ -101,6 +102,7 @@ type App struct {
 	mailSettings        *settings.Group[platformsettings.Mail]    // 平台邮件服务设置
 	tgCredentials       *settings.Group[tgaccount.Credentials]    // 各工作区独立的 Telegram MTProto 凭据与代理设置
 	llmSettings         *settings.Group[llm.Settings]             // 模型接口的平台设置
+	llmHTTP             *http.Client                              // 统一模型网关 HTTP 客户端（支持内网自托管与系统代理）
 	translationSettings *settings.Group[translation.Settings]     // 各工作区的翻译设置：语气、术语表
 	businessPolicy      *settings.Group[business.Policy]          // 各工作区的商务沟通默认策略与配额
 	features            *feature.Store                            // 平台功能开关与灰度规则
@@ -456,8 +458,9 @@ func open(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
 	bizGuard := business.NewPolicyGuard(db, businessPolicy, featureStore, tgCredentials)
 	tgMgr.SetPolicyChecker(bizGuard.CheckConnectTelegram)
 	wecomMgr := wecom.NewManager(db, keys, files, locker, nc)
-	// 模型网关不设固定整请求超时（由调用上下文控制），以便兼容流式 SSE 长响应及自托管网关地址
-	llmClient := llm.NewClient(db, llmSettings, outbound.New(outbound.Options{Timeout: -1, AnyPort: true}))
+	// 模型网关由平台管理员配置，使用标准 HTTP 客户端（支持内网自托管网关、系统代理及流式 SSE 长响应，由调用上下文控制超时）
+	llmHTTP := &http.Client{}
+	llmClient := llm.NewClient(db, llmSettings, llmHTTP)
 	tr := translation.NewTranslator(db, llmClient, translationSettings)
 	tr.SetBusinessPolicy(businessPolicy)
 	tr.SetFeatures(featureStore)
@@ -472,7 +475,7 @@ func open(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
 		contactTokens:   apitoken.NewStore(db, cfg.ContactToken, apitoken.Credentials(creds)),
 		crypt:           keys,
 		generalSettings: generalSettings, mailSettings: mailSettings, tgCredentials: tgCredentials,
-		llmSettings: llmSettings, translationSettings: translationSettings, businessPolicy: businessPolicy, features: featureStore,
+		llmSettings: llmSettings, llmHTTP: llmHTTP, translationSettings: translationSettings, businessPolicy: businessPolicy, features: featureStore,
 		emailTemplates:     emailTemplates,
 		mailer:             mailer,
 		offlineMailLimiter: pglimit.New(db, "mail:offline_reply", ratelimit.Config{Rate: 1, Interval: 15 * time.Minute, Burst: 1}),

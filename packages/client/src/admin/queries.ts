@@ -194,6 +194,18 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
     llm: {
       /** llm 分组全部查询的 key 前缀。 */
       key: () => key("llm"),
+      /** POST /settings/model/models */
+      gatewayModels: () => ({
+        mutationFn: (variables: Parameters<Client["llm"]["gatewayModels"]>[0]) => client.llm.gatewayModels(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "llm"),
+      }),
+      /** POST /settings/model/test */
+      modelTest: () => ({
+        mutationFn: (variables: Parameters<Client["llm"]["modelTest"]>[0]) => client.llm.modelTest(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "llm"),
+      }),
       /** GET /settings/model */
       settingsGet: (...args: Parameters<Client["llm"]["settingsGet"]>) => ({
         queryKey: key("llm", "settingsGet", ...args),
