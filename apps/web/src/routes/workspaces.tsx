@@ -20,6 +20,7 @@ import {
   ColorSchemeToggle,
   EmptyState,
   LanguageMenu,
+  NewVersionNotice,
   requireAuth,
   useApp,
   useDocumentTitle,
@@ -236,6 +237,7 @@ function WorkspacesPage() {
           </Stack>
         </div>
       </Stack>
+      <NewVersionNotice />
     </div>
   )
 }

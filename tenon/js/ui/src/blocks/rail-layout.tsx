@@ -449,14 +449,10 @@ export function RailLayout({
   )
   return (
     <NavControlProvider value={navControl}>
-      {banner ? (
-        <div className="tn-rail-shell">
-          <div className="tn-rail-banner">{banner}</div>
-          {rail}
-        </div>
-      ) : (
-        rail
-      )}
+      <div className="tn-rail-shell">
+        {banner && <div className="tn-rail-banner">{banner}</div>}
+        {rail}
+      </div>
       <NewVersionNotice />
     </NavControlProvider>
   )

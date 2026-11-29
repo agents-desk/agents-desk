@@ -276,9 +276,10 @@ return can("articles:write") && <Button>写文章</Button>
 <a id="new-version"></a>
 ## 新版本提示 `NewVersionNotice`
 
-`tenon()` 插件在构建时把 `version.json` 写入 `dist/client` 并把版本号注入代码。页面每 60 秒和切回页面时读取它，版本号不同时在右下角提示刷新。
+`tenon()` 插件在构建时把 `version.json` 写入 `dist/client` 并把版本号注入代码。页面每 60 秒、切回前台、网络恢复以及动态资源预加载失败（`vite:preloadError`）时读取它，版本号不同时在右下角提示刷新。
 
-- `FrameLayout` 已经包含 `NewVersionNotice`，其他布局需要时自己放一个；自己画提示用 `useNewVersion()`。
+- `FrameLayout` 和 `RailLayout` 已经包含 `NewVersionNotice`，其他布局需要时自己放一个；自己画提示用 `useNewVersion()`。
+- 业务侧维持长连接（例如实时通道 WebSocket 断线重连）时，调用 `checkNewVersion()` 立即触发一次检查；通知中心（`useNotifications`）的 SSE 事件流重连后自动调用它。
 - 版本号默认取环境变量 `TENON_BUILD_VERSION`，没有时每次构建随机生成；也可以用 `tenon({ version: commit })` 传入。
 - 开发模式下不检查。
 - Go 对 `assets/` 之外的文件返回 `Cache-Control: no-cache`（见[托管前端与服务端渲染](hosting.md#wiring)）。生产环境中没有提示时，检查 `dist/client/version.json` 是否存在、是否被代理缓存。

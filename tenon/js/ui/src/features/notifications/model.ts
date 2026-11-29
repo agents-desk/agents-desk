@@ -5,6 +5,7 @@ import { sleep } from "@go-tenon/client"
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSessionScopeKey, useSignedIn } from "../../app/app"
+import { checkNewVersion } from "../../app/version"
 
 /** 一条通知：title 是服务端按语言生成的文案。 */
 export interface NotificationItem {
@@ -81,18 +82,25 @@ export function useNotifications(source: NotificationsSource): Notifications {
     const ctl = new AbortController()
     const run = async () => {
       let delay = 1000
+      let reconnecting = false
       while (!ctl.signal.aborted) {
         try {
           const badge = hasBadge ? sourceRef.current.badge : undefined
           const readUnread = hasUnread ? sourceRef.current.unread : undefined
           if (badge) {
             for await (const e of badge({ signal: ctl.signal })) {
+              if (reconnecting) {
+                reconnecting = false
+                checkNewVersion()
+              }
               if (e.event === "badge") {
                 setUnread(e.data.unread)
                 void queryClient.invalidateQueries({ queryKey: key })
               }
               delay = 1000
             }
+            // 服务端零停机重启排空后流会正常结束，下一次重新连通时立刻检查新版本。
+            reconnecting = true
           } else if (readUnread) {
             setUnread(await readUnread())
             await sleep(pollInterval, ctl.signal)
@@ -102,6 +110,7 @@ export function useNotifications(source: NotificationsSource): Notifications {
           }
         } catch {
           // 断线：稍后重连。
+          reconnecting = true
         }
         await sleep(delay, ctl.signal)
         delay = Math.min(delay * 2, 30_000)
