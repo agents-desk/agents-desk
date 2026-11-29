@@ -396,7 +396,7 @@ func TestTelegramWebhookReceiveGatewayIdentityAndSend(t *testing.T) {
 	if err := env.DB.NewSelect().Model(&contacts).Where("tenant_id = ?", tenantID).Scan(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(contacts) != 1 || contacts[0].Kind != contact.User || contacts[0].ExternalUserID != "10086" || contacts[0].Email != "rahul@example.com" {
+	if len(contacts) != 1 || !contacts[0].IsVerified() || contacts[0].ExternalUserID != "10086" || contacts[0].Email != "rahul@example.com" {
 		t.Fatalf("expected single merged user 10086, got %+v", contacts)
 	}
 
@@ -614,7 +614,7 @@ func TestTelegramDualAudienceAndGroupMention(t *testing.T) {
 	}); code != http.StatusOK {
 		t.Fatalf("私聊 webhook 状态码 = %d", code)
 	}
-	internalList, err := contact.NewList(env.DB).Handle(ctx, owner, &contact.ListInput{Kind: contact.Internal})
+	internalList, err := contact.NewList(env.DB).Handle(ctx, owner, &contact.ListInput{Audience: channel.AudienceInternal})
 	if err != nil || len(internalList.Items) != 1 || internalList.Items[0].Name != "员工张三" {
 		t.Fatalf("内部机器人私聊应建 internal 联系人: %+v %v", internalList, err)
 	}
@@ -880,7 +880,7 @@ func TestTelegramDirectWebhookIgnoresExternalIdentityHeaders(t *testing.T) {
 		Scan(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if directContact.Kind != contact.Lead || directContact.ExternalUserID != "" || directContact.Email != "" || directContact.Name != "Direct Visitor" {
+	if directContact.IsVerified() || !directContact.HasAudience(channel.AudienceCustomer) || directContact.ExternalUserID != "" || directContact.Email != "" || directContact.Name != "Direct Visitor" {
 		t.Fatalf("直连模式不应信任外部身份请求头，实际联系人：%+v", directContact)
 	}
 
@@ -898,7 +898,7 @@ func TestTelegramDirectWebhookIgnoresExternalIdentityHeaders(t *testing.T) {
 		Scan(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if gwContact.Kind != contact.User || gwContact.Email != "trusted@example.com" || gwContact.Name != "Trusted User" {
+	if !gwContact.IsVerified() || gwContact.Email != "trusted@example.com" || gwContact.Name != "Trusted User" {
 		t.Fatalf("网关模式应正常关联外部身份，实际联系人：%+v", gwContact)
 	}
 	_ = fake

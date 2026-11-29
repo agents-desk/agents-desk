@@ -139,11 +139,11 @@ func TestEvaluateCondition(t *testing.T) {
 		want bool
 	}{
 		{"空条件恒为真", automation.Condition{}, true},
-		{"线索且邮箱为空", automation.Condition{All: []automation.Condition{
-			{Field: "contact.kind", Op: "eq", Value: "lead"},
+		{"未认证线索且邮箱为空", automation.Condition{All: []automation.Condition{
+			{Field: "contact.verified", Op: "eq", Value: false},
 			{Field: "contact.email", Op: "empty"},
 		}}, true},
-		{"用户不匹配线索", automation.Condition{Field: "contact.kind", Op: "eq", Value: "user"}, false},
+		{"已认证条件不匹配未认证线索", automation.Condition{Field: "contact.verified", Op: "eq", Value: true}, false},
 		{"渠道种类 in", automation.Condition{Field: "channel.kind", Op: "in", Value: []any{"test", "widget"}}, true},
 		{"Any 满足其一", automation.Condition{Any: []automation.Condition{
 			{Field: "contact.email", Op: "not_empty"},
@@ -258,7 +258,7 @@ func TestFirstMessageReplyTimeAndLeadContact(t *testing.T) {
 
 	// 2. 已登录用户发第一条消息：只告知回复时间，不请留邮箱
 	userContact, err := contact.ResolveUser(ctx, env.DB, f.tenant.ID, f.widget.ID, "user:u-1", "u-1", contact.Profile{Name: "Alice", Email: "alice@example.com"})
-	if err != nil || userContact.Kind != contact.User {
+	if err != nil || !userContact.IsVerified() {
 		t.Fatalf("创建用户：%+v %v", userContact, err)
 	}
 	userFirst, err := recv.Handle(ctx, f.system, conversation.ReceiveParams{

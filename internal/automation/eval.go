@@ -107,12 +107,22 @@ func (f *Fact) HoursSettings(ctx context.Context) (hours.Settings, error) {
 // Field 解析条件中引用的字段值；后续按规则指派扩展渠道、语言、自定义属性时在这里加分支。
 func (f *Fact) Field(ctx context.Context, name string) (any, error) {
 	switch name {
-	case "contact.kind":
+	case "contact.verified":
 		c, err := f.Contact(ctx)
 		if err != nil || c == nil {
-			return "", err
+			return false, err
 		}
-		return string(c.Kind), nil
+		return c.IsVerified(), nil
+	case "contact.audiences":
+		c, err := f.Contact(ctx)
+		if err != nil || c == nil {
+			return []string{}, err
+		}
+		out := make([]string, len(c.Audiences))
+		for i, a := range c.Audiences {
+			out[i] = string(a)
+		}
+		return out, nil
 	case "contact.email":
 		c, err := f.Contact(ctx)
 		if err != nil || c == nil {

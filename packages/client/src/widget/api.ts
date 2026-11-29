@@ -16,11 +16,11 @@ export interface ChannelSummary {
   name: string
 }
 
-export type ContactKind = "user" | "lead" | "internal"
-
 export interface ContactSummary {
   /** 联系人的自定义属性 */
   attributes: Record<string, unknown>
+  /** 联系人的业务关系域集合（customer 客户、partner 商务、internal 内部员工） */
+  audiences: ChannelAudience[]
   /** 拉黑时间；非空表示已拉黑 */
   blocked_at?: string
   /** 拉黑原因说明 */
@@ -29,7 +29,6 @@ export interface ContactSummary {
   company?: string
   email: string
   id: string
-  kind: ContactKind
   /** 对方的语言：按最近几条确定了语言的消息判断，或者成员手动设置的；还没有时为空 */
   language: string
   /** 对方的语言是成员手动设置的：收到的消息不再改它 */
@@ -49,6 +48,8 @@ export interface ContactSummary {
   tags: TagSummary[]
   /** IANA 时区名，用于显示对方的当地时间 */
   time_zone?: string
+  /** 是否已通过强身份认证（绑定了业务用户编号） */
+  verified: boolean
 }
 
 export type ConversationActorType = "contact" | "external_user" | "member" | "bot" | "system"

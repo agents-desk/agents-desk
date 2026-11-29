@@ -22,6 +22,7 @@ import (
 	"github.com/go-tenon/tenon/v2/sheet/exports"
 
 	"agents-desk/internal/attribute"
+	"agents-desk/internal/channel"
 )
 
 // ExportRequest 是后台导出联系人的队列任务载荷。
@@ -38,14 +39,15 @@ var ExportJob = queue.Topic[ExportRequest]("contacts.export")
 // ExportStartInput 是发起后台导出联系人的 HTTP 请求。
 type ExportStartInput struct {
 	Body struct {
-		Format    sheet.Format `json:"format,omitempty" enum:"xlsx,csv" doc:"导出格式，默认 xlsx"`
-		ViewID    string       `json:"view_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"基于指定联系人视图的筛选条件导出"`
-		Kind      Kind         `json:"kind,omitempty" doc:"按联系人类型筛选：user 或 lead"`
-		Q         string       `json:"q,omitempty" maxLength:"100" doc:"关键词筛选"`
-		Language  string       `json:"language,omitempty" maxLength:"35" doc:"语言筛选"`
-		ChannelID string       `json:"channel_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"渠道筛选"`
-		TagID     string       `json:"tag_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"标签筛选"`
-		Sort      Sort         `json:"sort,omitempty" doc:"排序方式"`
+		Format    sheet.Format     `json:"format,omitempty" enum:"xlsx,csv" doc:"导出格式，默认 xlsx"`
+		ViewID    string           `json:"view_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"基于指定联系人视图的筛选条件导出"`
+		Audience  channel.Audience `json:"audience,omitempty" doc:"按关系域筛选：customer、partner 或 internal"`
+		Verified  *bool            `json:"verified,omitempty" doc:"按强身份认证状态筛选：true 仅已认证客户，false 仅未认证联系人"`
+		Q         string           `json:"q,omitempty" maxLength:"100" doc:"关键词筛选"`
+		Language  string           `json:"language,omitempty" maxLength:"35" doc:"语言筛选"`
+		ChannelID string           `json:"channel_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"渠道筛选"`
+		TagID     string           `json:"tag_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"标签筛选"`
+		Sort      Sort             `json:"sort,omitempty" doc:"排序方式"`
 	}
 }
 
@@ -116,7 +118,8 @@ func formatContactExportProgress(ctx context.Context, exp *exports.Export) expor
 func (a *QueueExport) HTTP(ctx context.Context, in *ExportStartInput) (*ExportOutput, error) {
 	sub, _ := identity.FromContext(ctx)
 	f := Filter{
-		Kind:      in.Body.Kind,
+		Audience:  in.Body.Audience,
+		Verified:  in.Body.Verified,
 		Q:         in.Body.Q,
 		Language:  in.Body.Language,
 		ChannelID: in.Body.ChannelID,
@@ -158,7 +161,7 @@ func (a *QueueExport) Job(ctx context.Context, req ExportRequest) error {
 			return errors.Wrap(err, "load contact attribute definitions for export")
 		}
 
-		headers := []any{"编号", "名字", "类型", "邮箱", "用户编号", "语言", "所在地", "时区", "来源页面", "标签", "内部备注", "最近活跃", "创建时间"}
+		headers := []any{"编号", "名字", "关系域", "已认证", "邮箱", "用户编号", "语言", "所在地", "时区", "来源页面", "标签", "内部备注", "最近活跃", "创建时间"}
 		for _, def := range attrDefs {
 			headers = append(headers, def.Name)
 		}
@@ -222,10 +225,19 @@ func (a *QueueExport) Job(ctx context.Context, req ExportRequest) error {
 				if c.LastSeenAt != nil {
 					lastSeen = *c.LastSeenAt
 				}
+				audParts := make([]string, len(c.Audiences))
+				for j, a := range c.Audiences {
+					audParts[j] = string(a)
+				}
+				verifiedStr := "否"
+				if c.IsVerified() {
+					verifiedStr = "是"
+				}
 				line := []any{
 					c.Number,
 					c.Name,
-					string(c.Kind),
+					strings.Join(audParts, ", "),
+					verifiedStr,
 					c.Email,
 					c.ExternalUserID,
 					c.Language,

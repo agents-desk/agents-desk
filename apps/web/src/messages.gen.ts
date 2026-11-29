@@ -554,6 +554,10 @@ export const messages = {
     "common.unsaved_message": "Your changes will be lost if you leave.",
     "common.unsaved_title": "Leave without saving?",
     "contacts.anonymized_done": "Contact anonymized and blocked",
+    "contacts.badge_internal": "Internal",
+    "contacts.badge_lead": "Lead",
+    "contacts.badge_partner": "Partner",
+    "contacts.badge_user": "User",
     "contacts.block": "Block contact",
     "contacts.block_confirm_title": "Block this contact?",
     "contacts.block_desc": "Blocking revokes active web chat tokens and drops future incoming messages from this contact. Past conversations remain visible.",
@@ -592,10 +596,11 @@ export const messages = {
     "contacts.empty_filtered": "No contacts match the current filters",
     "contacts.export": "Export",
     "contacts.external_user_id": "User ID",
+    "contacts.filter_audience": "All relations",
     "contacts.filter_channel": "All channels",
-    "contacts.filter_kind": "All types",
     "contacts.filter_language": "All languages",
     "contacts.filter_tag": "All tags",
+    "contacts.filter_verified": "All verification states",
     "contacts.identities_empty": "No channel identities yet",
     "contacts.language": "Language",
     "contacts.last_seen_at": "Last active",
@@ -617,6 +622,7 @@ export const messages = {
     "contacts.nav_all": "All",
     "contacts.nav_internal": "Internal",
     "contacts.nav_leads": "Leads",
+    "contacts.nav_partners": "Partners",
     "contacts.nav_users": "Users",
     "contacts.no_conversations": "No conversations yet",
     "contacts.not_found": "Contact not found",
@@ -637,6 +643,8 @@ export const messages = {
     "contacts.unblock_confirm": "Unblock “{{.name}}”?",
     "contacts.unblock_message": "This contact will be able to message your workspace again through linked channels.",
     "contacts.unblocked_done": "Contact unblocked",
+    "contacts.verified_no": "Unverified",
+    "contacts.verified_yes": "Verified",
     "contacts.view_create": "New saved filter",
     "contacts.view_created": "Filter saved",
     "contacts.view_delete_confirm": "Delete filter “{{.name}}”?",
@@ -2621,6 +2629,10 @@ export const messages = {
     "common.unsaved_message": "离开后这些修改会丢失。",
     "common.unsaved_title": "有未保存的修改，确定离开吗？",
     "contacts.anonymized_done": "联系人资料已不可逆匿名化并封禁",
+    "contacts.badge_internal": "内部联系人",
+    "contacts.badge_lead": "客户线索",
+    "contacts.badge_partner": "商务联系人",
+    "contacts.badge_user": "已认证客户",
     "contacts.block": "拉黑联系人",
     "contacts.block_confirm_title": "拉黑该联系人？",
     "contacts.block_desc": "拉黑后将吊销其网页聊天令牌并拦截来自该联系人的新消息，历史会话仍保留可读。",
@@ -2659,10 +2671,11 @@ export const messages = {
     "contacts.empty_filtered": "没有符合当前筛选条件的联系人",
     "contacts.export": "导出",
     "contacts.external_user_id": "用户编号",
+    "contacts.filter_audience": "全部关系域",
     "contacts.filter_channel": "全部渠道",
-    "contacts.filter_kind": "全部类型",
     "contacts.filter_language": "全部语言",
     "contacts.filter_tag": "全部标签",
+    "contacts.filter_verified": "全部认证状态",
     "contacts.identities_empty": "还没有渠道身份",
     "contacts.language": "语言",
     "contacts.last_seen_at": "最近活跃",
@@ -2683,8 +2696,9 @@ export const messages = {
     "contacts.name_placeholder": "填写联系人名字",
     "contacts.nav_all": "全部",
     "contacts.nav_internal": "内部联系人",
-    "contacts.nav_leads": "线索",
-    "contacts.nav_users": "用户",
+    "contacts.nav_leads": "客户线索",
+    "contacts.nav_partners": "商务联系人",
+    "contacts.nav_users": "已认证客户",
     "contacts.no_conversations": "还没有会话",
     "contacts.not_found": "联系人不存在",
     "contacts.notes": "联系人备注",
@@ -2704,6 +2718,8 @@ export const messages = {
     "contacts.unblock_confirm": "解除“{{.name}}”的拉黑状态？",
     "contacts.unblock_message": "解除后该联系人可重新通过已绑定渠道联系客服。",
     "contacts.unblocked_done": "已解除拉黑",
+    "contacts.verified_no": "未认证",
+    "contacts.verified_yes": "已认证",
     "contacts.view_create": "新建保存的筛选",
     "contacts.view_created": "已保存筛选",
     "contacts.view_delete_confirm": "删除筛选“{{.name}}”？",
@@ -4691,6 +4707,10 @@ export type MessageId =
   | "common.unsaved_message"
   | "common.unsaved_title"
   | "contacts.anonymized_done"
+  | "contacts.badge_internal"
+  | "contacts.badge_lead"
+  | "contacts.badge_partner"
+  | "contacts.badge_user"
   | "contacts.block"
   | "contacts.block_confirm_title"
   | "contacts.block_desc"
@@ -4729,10 +4749,11 @@ export type MessageId =
   | "contacts.empty_filtered"
   | "contacts.export"
   | "contacts.external_user_id"
+  | "contacts.filter_audience"
   | "contacts.filter_channel"
-  | "contacts.filter_kind"
   | "contacts.filter_language"
   | "contacts.filter_tag"
+  | "contacts.filter_verified"
   | "contacts.identities_empty"
   | "contacts.language"
   | "contacts.last_seen_at"
@@ -4754,6 +4775,7 @@ export type MessageId =
   | "contacts.nav_all"
   | "contacts.nav_internal"
   | "contacts.nav_leads"
+  | "contacts.nav_partners"
   | "contacts.nav_users"
   | "contacts.no_conversations"
   | "contacts.not_found"
@@ -4774,6 +4796,8 @@ export type MessageId =
   | "contacts.unblock_confirm"
   | "contacts.unblock_message"
   | "contacts.unblocked_done"
+  | "contacts.verified_no"
+  | "contacts.verified_yes"
   | "contacts.view_create"
   | "contacts.view_created"
   | "contacts.view_delete_confirm"

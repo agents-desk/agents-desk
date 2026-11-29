@@ -1,15 +1,15 @@
-import type { ContactDTO, ContactSummary } from "@agents-desk/client/tenant"
-import { Badge, Box, Button, Group, Loader, Modal, Paper, ScrollArea, Stack, Text, TextInput, UnstyledButton } from "@mantine/core"
+import type { ContactDTO } from "@agents-desk/client/tenant"
+import { Box, Button, Group, Loader, Modal, Paper, ScrollArea, Stack, Text, TextInput, UnstyledButton } from "@mantine/core"
 import { useDebouncedValue } from "@mantine/hooks"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { IconGitMerge, IconSearch } from "@tabler/icons-react"
 import { notifyError, notifySuccess, useT } from "@go-tenon/ui"
 import { type ReactNode, useEffect, useState } from "react"
 import { kit, tenantApi } from "../api"
-import { ContactAvatar, contactDisplayName, contactKindColor } from "./display"
+import { ContactAvatar, ContactBadges, contactDisplayName } from "./display"
 
 /** MergeContactTarget 是保留的目标联系人最小字段集合，兼容 ContactDetailDTO 与 ContactSummary。 */
-type MergeContactTarget = Pick<ContactDTO, "id" | "number" | "kind" | "name" | "email"> & { external_user_id?: string }
+type MergeContactTarget = Pick<ContactDTO, "id" | "number" | "audiences" | "verified" | "name" | "email"> & { external_user_id?: string }
 
 /**
  * MergeContactModal 是手动合并联系人的弹窗：支持按姓名/邮箱/编号搜索同工作区其他联系人，
@@ -63,7 +63,7 @@ export function MergeContactModal({
   })
 
   if (!target) return null
-  const targetName = contactDisplayName(target as ContactSummary, t)
+  const targetName = contactDisplayName(target, t)
   const items = (candidates.data?.items ?? []).filter((c) => {
     if (c.id === target.id) return false
     // 两个联系人分别绑定了不同的外部业务用户 ID 时不能直接合并
@@ -117,9 +117,7 @@ export function MergeContactModal({
                             <Text size="sm" fw={500} truncate>
                               {itemName}
                             </Text>
-                            <Badge size="xs" variant="light" color={contactKindColor[item.kind]} style={{ flex: "none" }}>
-                              {kit.label("ContactKind", item.kind)}
-                            </Badge>
+                            <ContactBadges contact={item} t={t} />
                           </Group>
                           <Text size="xs" c="dimmed" truncate>
                             {[item.email, item.external_user_id, `#${item.number}`].filter(Boolean).join(" · ")}

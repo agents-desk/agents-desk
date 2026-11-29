@@ -1,7 +1,8 @@
-import type { ContactKind, ContactViewSummary } from "@agents-desk/client/tenant"
+import type { ChannelAudience, ContactViewSummary } from "@agents-desk/client/tenant"
 import { ActionIcon, Menu, NavLink, Text, Tooltip } from "@mantine/core"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
+  IconBriefcase,
   IconDots,
   IconFilter,
   IconIdBadge2,
@@ -19,7 +20,8 @@ import type { ContactsSearch } from "./search"
 import { ContactViewModal } from "./ViewModal"
 
 /**
- * ContactsNav 是放进二级导航（nav 插槽）的联系人分类和保存筛选列表：全部、用户、线索以及共享/个人保存的筛选，每一项带实时数量。
+ * ContactsNav 是放进二级导航（nav 插槽）的联系人关系域分类和保存筛选列表：
+ * 全部、已认证客户、客户线索、商务联系人、内部联系人以及共享/个人保存的筛选，每一项带实时数量。
  */
 export function ContactsNav({ search, go }: { search: ContactsSearch; go: (patch: Partial<ContactsSearch>) => void }): ReactNode {
   const t = useT()
@@ -37,7 +39,15 @@ export function ContactsNav({ search, go }: { search: ContactsSearch; go: (patch
       notifySuccess(t("contacts.view_deleted"))
       void queryClient.invalidateQueries({ queryKey: kit.queries.contact.key() })
       if (search.view === id) {
-        go({ view: undefined, kind: undefined, q: undefined, language: undefined, channel: undefined, tag: undefined })
+        go({
+          view: undefined,
+          audience: undefined,
+          verified: undefined,
+          q: undefined,
+          language: undefined,
+          channel: undefined,
+          tag: undefined,
+        })
       }
     },
     onError: (err) => notifyError(err),
@@ -53,7 +63,7 @@ export function ContactsNav({ search, go }: { search: ContactsSearch; go: (patch
     if (ok) remove.mutate(v.id)
   }
 
-  const pick = (kind?: ContactKind) => go({ view: undefined, kind })
+  const pick = (audience?: ChannelAudience, verified?: "true" | "false") => go({ view: undefined, audience, verified })
   const count = (n?: number) => <MenuBadge value={n} variant="muted" />
 
   return (
@@ -63,29 +73,36 @@ export function ContactsNav({ search, go }: { search: ContactsSearch; go: (patch
           label={t("contacts.nav_all")}
           leftSection={<IconUsers size={16} stroke={1.6} />}
           rightSection={count(d?.all)}
-          active={!search.view && !search.kind}
-          onClick={() => pick(undefined)}
+          active={!search.view && !search.audience && !search.verified}
+          onClick={() => pick(undefined, undefined)}
         />
         <NavLink
           label={t("contacts.nav_users")}
           leftSection={<IconUserCheck size={16} stroke={1.6} />}
           rightSection={count(d?.users)}
-          active={!search.view && search.kind === "user"}
-          onClick={() => pick("user")}
+          active={!search.view && search.audience === "customer" && search.verified === "true"}
+          onClick={() => pick("customer", "true")}
         />
         <NavLink
           label={t("contacts.nav_leads")}
           leftSection={<IconUserQuestion size={16} stroke={1.6} />}
           rightSection={count(d?.leads)}
-          active={!search.view && search.kind === "lead"}
-          onClick={() => pick("lead")}
+          active={!search.view && search.audience === "customer" && search.verified === "false"}
+          onClick={() => pick("customer", "false")}
+        />
+        <NavLink
+          label={t("contacts.nav_partners")}
+          leftSection={<IconBriefcase size={16} stroke={1.6} />}
+          rightSection={count(d?.partners)}
+          active={!search.view && search.audience === "partner" && !search.verified}
+          onClick={() => pick("partner", undefined)}
         />
         <NavLink
           label={t("contacts.nav_internal")}
           leftSection={<IconIdBadge2 size={16} stroke={1.6} />}
           rightSection={count(d?.internal)}
-          active={!search.view && search.kind === "internal"}
-          onClick={() => pick("internal")}
+          active={!search.view && search.audience === "internal" && !search.verified}
+          onClick={() => pick("internal", undefined)}
         />
 
         <RailSection
@@ -126,7 +143,8 @@ export function ContactsNav({ search, go }: { search: ContactsSearch; go: (patch
                     onClick={() =>
                       go({
                         view: v.id,
-                        kind: undefined,
+                        audience: undefined,
+                        verified: undefined,
                         q: undefined,
                         language: undefined,
                         channel: undefined,
@@ -180,7 +198,8 @@ export function ContactsNav({ search, go }: { search: ContactsSearch; go: (patch
         onSaved={(saved) =>
           go({
             view: saved.id,
-            kind: undefined,
+            audience: undefined,
+            verified: undefined,
             q: undefined,
             language: undefined,
             channel: undefined,

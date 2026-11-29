@@ -111,7 +111,7 @@ func TestSession(t *testing.T) {
 
 	// 线索：第一次得到新的访客编号，带上它是同一位线索，编号无效时是新的线索
 	first, lead := f.session(t, SessionBody{})
-	if first.VisitorID == "" || first.Contact.Kind != contact.Lead || lead.Type != contact.Type || lead.ID != first.Contact.ID || lead.Tenant != f.system.Tenant {
+	if first.VisitorID == "" || first.Contact.Verified || len(first.Contact.Audiences) != 1 || first.Contact.Audiences[0] != channel.AudienceCustomer || lead.Type != contact.Type || lead.ID != first.Contact.ID || lead.Tenant != f.system.Tenant {
 		t.Fatalf("第一次：%+v，主体：%+v", first, lead)
 	}
 	again, _ := f.session(t, SessionBody{VisitorID: first.VisitorID})
@@ -128,7 +128,7 @@ func TestSession(t *testing.T) {
 	exp := jwt.NewNumericDate(time.Now().Add(time.Hour))
 	token := sign(t, inst.IdentitySecret, userClaims{RegisteredClaims: jwt.RegisteredClaims{Subject: "u-42", ExpiresAt: exp}, Name: "Rahul", Email: "rahul@example.com"}, jwt.SigningMethodHS256)
 	u1, user := f.session(t, SessionBody{VisitorID: first.VisitorID, UserToken: token, TimeZone: "Asia/Kolkata", Referrer: "https://shop.example.com/cart"})
-	if u1.Contact.Kind != contact.User || u1.Contact.Name != "Rahul" || u1.Contact.Email != "rahul@example.com" || u1.VisitorID != "" || user.ID == lead.ID || u1.Contact.TimeZone != "Asia/Kolkata" {
+	if !u1.Contact.Verified || u1.Contact.Name != "Rahul" || u1.Contact.Email != "rahul@example.com" || u1.VisitorID != "" || user.ID == lead.ID || u1.Contact.TimeZone != "Asia/Kolkata" {
 		t.Fatalf("用户：%+v", u1)
 	}
 	// 合并后旧线索令牌立即失效；用旧访客编号登出后拿到的是新的访客编号，不会冒用已登录用户
@@ -136,7 +136,7 @@ func TestSession(t *testing.T) {
 		t.Errorf("合并后旧线索令牌应当失效：%v", err)
 	}
 	afterLogout, freshLead := f.session(t, SessionBody{VisitorID: first.VisitorID})
-	if afterLogout.Contact.Kind != contact.Lead || afterLogout.VisitorID == first.VisitorID || freshLead.ID == user.ID {
+	if afterLogout.Contact.Verified || afterLogout.VisitorID == first.VisitorID || freshLead.ID == user.ID {
 		t.Fatalf("登出后回到访客：%+v", afterLogout)
 	}
 	renamed := sign(t, inst.IdentitySecret, userClaims{RegisteredClaims: jwt.RegisteredClaims{Subject: "u-42", ExpiresAt: exp}, Name: "Rahul Sharma"}, jwt.SigningMethodHS256)
@@ -568,7 +568,7 @@ func TestUserTokenCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ := f.session(t, SessionBody{UserToken: strings.TrimSpace(out.String())})
-	if s.Contact.Kind != contact.User || s.Contact.Name != "Priya" {
+	if !s.Contact.Verified || s.Contact.Name != "Priya" {
 		t.Fatalf("用户的会话：%+v", s)
 	}
 }
@@ -616,7 +616,7 @@ func TestLeadMergeOnLogin(t *testing.T) {
 	}, jwt.SigningMethodHS256)
 
 	userSession, user := f.sessionWithDown(t, SessionBody{VisitorID: leadSession.VisitorID, UserToken: token}, down)
-	if userSession.Contact.Kind != contact.User || userSession.VisitorID != "" {
+	if !userSession.Contact.Verified || userSession.VisitorID != "" {
 		t.Fatalf("登录后：%+v", userSession)
 	}
 	// 成员收到会话刷新推送

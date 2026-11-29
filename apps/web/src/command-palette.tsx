@@ -31,7 +31,7 @@ import { Icon, type MenuItem, notifyError, notifySuccess, useCan, useLanguage, u
 import { type ReactNode, useMemo, useState } from "react"
 import { kit, tenantApi } from "./api"
 import { chatDisplayName } from "./chat/data"
-import { contactDisplayName, contactKindColor, contactSubline } from "./contacts/display"
+import { ContactBadges, contactDisplayName, contactSubline } from "./contacts/display"
 import { useMe, useMembers, useTeams } from "./inbox/data"
 import { activity, conversationStatusColor } from "./inbox/format"
 import { HighlightedSnippet, HighlightQuery } from "./inbox/Highlight"
@@ -660,9 +660,7 @@ export function CommandPalette({
                         <Text size="sm" fw={500} truncate>
                           <HighlightQuery text={displayName} query={debounced} />
                         </Text>
-                        <Badge size="xs" variant="light" color={contactKindColor[ct.kind]} style={{ flex: "none" }}>
-                          {kit.label("ContactKind", ct.kind)}
-                        </Badge>
+                        <ContactBadges contact={ct} t={t} />
                       </Group>
                       {subtitle && (
                         <Text size="xs" c="dimmed" truncate>

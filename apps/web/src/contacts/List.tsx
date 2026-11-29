@@ -12,7 +12,7 @@ import { activity } from "../inbox/format"
 import { LanguageSelect } from "../LanguageSelect"
 import { languageName } from "../languages"
 import { NARROW_QUERY } from "../layout"
-import { ContactAvatar, contactDisplayName, contactKindColor, contactSubline } from "./display"
+import { ContactAvatar, ContactBadges, contactDisplayName, contactSubline } from "./display"
 import type { ContactsSearch } from "./search"
 import { ContactViewModal } from "./ViewModal"
 import { prefetchContact } from "./Detail"
@@ -83,7 +83,7 @@ export function ContactDirectory({
   useEffect(() => {
     autoPages.current = 0
     scrolledFor.current = undefined
-  }, [openId, search.view, search.kind, search.q, search.language, search.channel, search.tag, search.sort])
+  }, [openId, search.view, search.audience, search.verified, search.q, search.language, search.channel, search.tag, search.sort])
   useEffect(() => {
     if (!openId || scrolledFor.current === openId) return
     if (clickedId.current === openId) {
@@ -105,13 +105,15 @@ export function ContactDirectory({
 
   const title = activeView
     ? activeView.name
-    : search.kind === "user"
+    : search.audience === "customer" && search.verified === "true"
       ? t("contacts.nav_users")
-      : search.kind === "lead"
+      : search.audience === "customer" && search.verified === "false"
         ? t("contacts.nav_leads")
-        : search.kind === "internal"
-          ? t("contacts.nav_internal")
-          : t("nav.contacts")
+        : search.audience === "partner"
+          ? t("contacts.nav_partners")
+          : search.audience === "internal"
+            ? t("contacts.nav_internal")
+            : t("nav.contacts")
   const channels = (summary.data?.channels ?? []).map((ch) => ({ value: ch.id, label: ch.name }))
   const tagChoices = tags.map((tg) => ({ value: tg.id, label: tg.name }))
   const activeLanguages = summary.data?.languages ?? []
@@ -120,13 +122,19 @@ export function ContactDirectory({
   const summaryCount = activeView
     ? activeView.count
     : summary.data
-      ? search.kind === "user"
+      ? search.audience === "customer" && search.verified === "true"
         ? summary.data.users
-        : search.kind === "lead"
+        : search.audience === "customer" && search.verified === "false"
           ? summary.data.leads
-          : search.kind === "internal"
-            ? summary.data.internal
-            : summary.data.all
+          : search.audience === "customer"
+            ? summary.data.customers
+            : search.audience === "partner" && !search.verified
+              ? summary.data.partners
+              : search.audience === "internal" && !search.verified
+                ? summary.data.internal
+                : !search.audience && !search.verified
+                  ? summary.data.all
+                  : undefined
       : undefined
   const badgeCount = hasFilters ? (list.data ? `${items.length}${list.hasNextPage ? "+" : ""}` : undefined) : summaryCount
   // 右侧分栏打开时空间收窄，自动隐藏中间列（右侧档案栏中已经完整展示地区与语言）
@@ -169,7 +177,7 @@ export function ContactDirectory({
                 {t("contacts.clear_filters")}
               </Button>
             )}
-            {!search.view && (hasFilters || search.kind) && (
+            {!search.view && (hasFilters || search.audience || search.verified) && (
               <Button
                 size="compact-xs"
                 variant="light"
@@ -188,7 +196,8 @@ export function ContactDirectory({
                     tenantApi.contact.exportStart({
                       format: "xlsx",
                       view_id: search.view,
-                      kind: search.kind,
+                      audience: search.audience,
+                      verified: search.verified === "true" ? true : search.verified === "false" ? false : undefined,
                       q: search.q,
                       language: search.language,
                       channel_id: search.channel,
@@ -363,14 +372,7 @@ export function ContactDirectory({
                         <Text size="sm" fw={500} truncate>
                           {displayName}
                         </Text>
-                        <Badge
-                          size="xs"
-                          variant="light"
-                          color={contactKindColor[c.kind]}
-                          style={{ flex: "none" }}
-                        >
-                          {kit.label("ContactKind", c.kind)}
-                        </Badge>
+                        <ContactBadges contact={c} t={t} />
                       </Group>
                       {subline && (
                         <Text size="xs" c="dimmed" truncate mt={1}>
@@ -434,7 +436,8 @@ export function ContactDirectory({
         opened={saveViewOpen}
         onClose={() => setSaveViewOpen(false)}
         initialConfig={{
-          kind: search.kind,
+          audience: search.audience,
+          verified: search.verified === "true" ? true : search.verified === "false" ? false : undefined,
           q: search.q,
           language: search.language,
           channel_id: search.channel,
@@ -444,7 +447,8 @@ export function ContactDirectory({
         onSaved={(saved) =>
           go({
             view: saved.id,
-            kind: undefined,
+            audience: undefined,
+            verified: undefined,
             q: undefined,
             language: undefined,
             channel: undefined,
@@ -464,7 +468,8 @@ export function contactListQuery(search: ContactsSearch) {
       ...kit.queries.contact.key(),
       "cursor-list",
       search.view ?? "",
-      search.kind ?? "",
+      search.audience ?? "",
+      search.verified ?? "",
       search.q ?? "",
       search.language ?? "",
       search.channel ?? "",
@@ -474,7 +479,8 @@ export function contactListQuery(search: ContactsSearch) {
     queryFn: ({ pageParam }) =>
       tenantApi.contact.list({
         view_id: search.view,
-        kind: search.kind,
+        audience: search.audience,
+        verified: search.verified,
         q: search.q,
         language: search.language,
         channel_id: search.channel,

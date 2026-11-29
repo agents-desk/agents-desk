@@ -292,9 +292,9 @@ func TestReportAudienceIsolationAndGroupCSAT(t *testing.T) {
 	intGroupRefID := uuid.Must(uuid.NewV7()).String()
 	intGroupConvID := uuid.Must(uuid.NewV7()).String()
 
-	mustExec(t, env.DB, `INSERT INTO contacts (id, tenant_id, number, kind, name, email, attributes, created_at, updated_at)
-		VALUES (?, ?, 1, 'customer', '客户甲', '', '{}'::jsonb, ?, ?),
-		       (?, ?, 2, 'internal', '内部员工乙', '', '{}'::jsonb, ?, ?)`,
+	mustExec(t, env.DB, `INSERT INTO contacts (id, tenant_id, number, audiences, name, email, attributes, created_at, updated_at)
+		VALUES (?, ?, 1, ARRAY['customer']::text[], '客户甲', '', '{}'::jsonb, ?, ?),
+		       (?, ?, 2, ARRAY['internal']::text[], '内部员工乙', '', '{}'::jsonb, ?, ?)`,
 		custContactID, tn.ID, day1, day1,
 		intContactID, tn.ID, day1, day1)
 

@@ -22,14 +22,6 @@ export const enums = {
       "zh-CN": { test: "测试渠道", widget: "网页聊天插件", telegram: "Telegram 机器人", wecom: "企业微信机器人", business_link: "商务沟通链接", telegram_account: "Telegram 个人号" },
     },
   },
-  ContactKind: {
-    prefix: "contact.kind",
-    values: ["user", "lead", "internal"],
-    labels: {
-      "en": { user: "User", lead: "Lead", internal: "Internal contact" },
-      "zh-CN": { user: "用户", lead: "线索", internal: "内部联系人" },
-    },
-  },
   ConversationActorType: {
     prefix: "conversation.actor_type",
     values: ["contact", "external_user", "member", "bot", "system"],

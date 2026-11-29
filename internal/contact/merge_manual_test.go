@@ -98,8 +98,8 @@ func TestManualMergeContacts(t *testing.T) {
 	if len(migratedTargets) != 2 || !((migratedTargets[0] == sharedTk.ID && migratedTargets[1] == sourceOnlyTk.ID) || (migratedTargets[0] == sourceOnlyTk.ID && migratedTargets[1] == sharedTk.ID)) {
 		t.Fatalf("合并后 ticket_targets 异常：%v", migratedTargets)
 	}
-	if res.ID != leadTarget.ID || res.Kind != contact.User || res.ExternalUserID != "ext-u-1" {
-		t.Fatalf("目标联系人应升级为 user 并继承 external_user_id，实际 %+v", res)
+	if res.ID != leadTarget.ID || !res.Verified || res.ExternalUserID != "ext-u-1" {
+		t.Fatalf("目标联系人应升级为已认证客户并继承 external_user_id，实际 %+v", res)
 	}
 	if res.Email != "a@example.com" || res.Notes != "来自官网\n\n来自 TG" {
 		t.Fatalf("资料与备注合并异常：email=%q notes=%q", res.Email, res.Notes)

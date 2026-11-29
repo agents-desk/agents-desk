@@ -9,7 +9,6 @@ import (
 	"github.com/uptrace/bun"
 
 	"agents-desk/internal/channel"
-	"agents-desk/internal/contact"
 )
 
 // 动作类型常量。
@@ -52,7 +51,7 @@ var builtins = []builtinDef{
 			{Field: "channel.audience", Op: "eq", Value: string(channel.AudienceCustomer)},
 			{Field: "conversation.target_kind", Op: "eq", Value: "contact"},
 			{Field: "channel.supports_lead_form", Op: "eq", Value: true},
-			{Field: "contact.kind", Op: "eq", Value: string(contact.Lead)},
+			{Field: "contact.verified", Op: "eq", Value: false},
 			{Field: "contact.email", Op: "empty"},
 		}},
 		Actions:  []Action{{Type: ActionRequestContactInfo}},

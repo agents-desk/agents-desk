@@ -20,8 +20,8 @@ type LeaveEmail struct {
 // NewLeaveEmail 返回线索留邮箱的动作。
 func NewLeaveEmail(db *bun.DB) *LeaveEmail { return &LeaveEmail{db: db} }
 
-// Handle 由联系人 sub 在他所在的工作区中留下邮箱 email：只允许联系人修改自己，且仅限线索（Kind == Lead）；
-// 已登录用户的邮箱由产品后端签名提供，返回 ErrNotLead。email 去掉首尾空白并转小写，格式由入口校验。
+// Handle 由联系人 sub 在他所在的工作区中留下邮箱 email：只允许联系人修改自己，且仅限未强认证的联系人；
+// 已认证用户的邮箱由产品后端签名提供，返回 ErrNotLead。email 去掉首尾空白并转小写，格式由入口校验。
 // changed 报告邮箱是否确实发生了变化，用于避免重复提交时追加重复的系统事件。
 func (a *LeaveEmail) Handle(ctx context.Context, sub identity.Subject, email string) (*Contact, bool, error) {
 	if sub.Type != Type {
@@ -39,7 +39,7 @@ func (a *LeaveEmail) Handle(ctx context.Context, sub identity.Subject, email str
 		if err != nil {
 			return errors.Wrap(err, "load contact")
 		}
-		if c.Kind != Lead {
+		if c.IsVerified() {
 			return ErrNotLead.New()
 		}
 		if c.Email == normalized {

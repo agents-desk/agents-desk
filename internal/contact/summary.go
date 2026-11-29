@@ -11,12 +11,14 @@ import (
 	"agents-desk/internal/channel"
 )
 
-// SummaryDTO 是联系人模块的概览：当前成员可见的各类联系人数量、可见的渠道列表、活跃语言列表，以及已保存的联系人筛选视图和计数。
+// SummaryDTO 是联系人模块的概览：当前成员可见的各关系域与认证态联系人数量、可见渠道列表、活跃语言列表及已保存筛选视图。
 type SummaryDTO struct {
-	All       int64             `json:"all" doc:"全部外部客户联系人数量（用户 + 线索，不含内部联系人）"`
-	Users     int64             `json:"users" doc:"已认证客户数量"`
-	Leads     int64             `json:"leads" doc:"访客线索数量"`
-	Internal  int64             `json:"internal" doc:"内部联系人数量（员工）"`
+	All       int64             `json:"all" doc:"当前成员可见的全部联系人总数"`
+	Customers int64             `json:"customers" doc:"客户关系域联系人总数（含已认证客户与客户线索）"`
+	Users     int64             `json:"users" doc:"已认证客户数量（含 customer 关系且绑定 external_user_id）"`
+	Leads     int64             `json:"leads" doc:"客户线索数量（含 customer 关系且未绑定 external_user_id）"`
+	Partners  int64             `json:"partners" doc:"商务联系人数量（含 partner 关系）"`
+	Internal  int64             `json:"internal" doc:"内部联系人数量（含 internal 关系）"`
 	Channels  []channel.Summary `json:"channels" doc:"当前成员可见的渠道，供联系人列表按渠道筛选"`
 	Languages []string          `json:"languages" nullable:"false" doc:"当前成员可见联系人中实际出现过的语言标签（BCP 47），按使用人数降序排列"`
 	Views     []ViewSummary     `json:"views" doc:"当前成员可见的联系人已保存筛选视图及实时数量"`
@@ -27,7 +29,7 @@ type SummaryOutput struct {
 	Body SummaryDTO
 }
 
-// GetSummary 读取工作区联系人的各类型数量和渠道列表。
+// GetSummary 读取工作区联系人的各关系域数量和渠道列表。
 type GetSummary struct {
 	db *bun.DB
 }
@@ -35,33 +37,40 @@ type GetSummary struct {
 // NewGetSummary 返回读取联系人概览的动作。
 func NewGetSummary(db *bun.DB) *GetSummary { return &GetSummary{db: db} }
 
-// Handle 返回 sub 所在工作区中 sub 能看到的全部/用户/线索数量，以及可见渠道概要列表。
+// Handle 返回 sub 所在工作区中 sub 能看到的各关系域/认证态数量，以及可见渠道概要列表。
 func (a *GetSummary) Handle(ctx context.Context, sub identity.Subject) (*SummaryDTO, error) {
-	var counts []struct {
-		Kind  Kind  `bun:"kind"`
-		Count int64 `bun:"count"`
+	var counts struct {
+		All       int64 `bun:"all_cnt"`
+		Customers int64 `bun:"customers_cnt"`
+		Users     int64 `bun:"users_cnt"`
+		Leads     int64 `bun:"leads_cnt"`
+		Partners  int64 `bun:"partners_cnt"`
+		Internal  int64 `bun:"internal_cnt"`
 	}
 	err := visible(
 		a.db.NewSelect().TableExpr("contacts AS contact").
-			Column("contact.kind").ColumnExpr("count(*) AS count").
+			ColumnExpr("count(*) AS all_cnt").
+			ColumnExpr("count(*) FILTER (WHERE ? = ANY(contact.audiences)) AS customers_cnt", string(channel.AudienceCustomer)).
+			ColumnExpr("count(*) FILTER (WHERE ? = ANY(contact.audiences) AND contact.external_user_id <> '') AS users_cnt", string(channel.AudienceCustomer)).
+			ColumnExpr("count(*) FILTER (WHERE ? = ANY(contact.audiences) AND contact.external_user_id = '') AS leads_cnt", string(channel.AudienceCustomer)).
+			ColumnExpr("count(*) FILTER (WHERE ? = ANY(contact.audiences)) AS partners_cnt", string(channel.AudiencePartner)).
+			ColumnExpr("count(*) FILTER (WHERE ? = ANY(contact.audiences)) AS internal_cnt", string(channel.AudienceInternal)).
 			Where("contact.tenant_id = ?", sub.Tenant),
 		sub,
-	).Group("contact.kind").Scan(ctx, &counts)
+	).Scan(ctx, &counts)
 	if err != nil {
-		return nil, errors.Wrap(err, "count contacts by kind")
+		return nil, errors.Wrap(err, "count contacts by audience")
 	}
-	out := SummaryDTO{Channels: []channel.Summary{}, Languages: []string{}, Views: []ViewSummary{}}
-	for _, r := range counts {
-		switch r.Kind {
-		case User:
-			out.Users = r.Count
-			out.All += r.Count
-		case Lead:
-			out.Leads = r.Count
-			out.All += r.Count
-		case Internal:
-			out.Internal = r.Count
-		}
+	out := SummaryDTO{
+		All:       counts.All,
+		Customers: counts.Customers,
+		Users:     counts.Users,
+		Leads:     counts.Leads,
+		Partners:  counts.Partners,
+		Internal:  counts.Internal,
+		Channels:  []channel.Summary{},
+		Languages: []string{},
+		Views:     []ViewSummary{},
 	}
 	var chRows []channel.Channel
 	if err := visibleChannels(

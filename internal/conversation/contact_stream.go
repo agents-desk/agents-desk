@@ -51,8 +51,8 @@ func NewContactStream(db *bun.DB, media ...Media) *ContactStream {
 }
 
 // Handle 返回联系人 sub 在渠道 channelID 中可见的跨会话连续时间线：
-//   - 已登录用户（contact.User）跨所有渠道读取本工作区名下全部服务型会话的公开消息；
-//   - 访客线索（contact.Lead）仅读取来源渠道为 channelID 的服务型会话；
+//   - 已强认证用户（external_user_id 非空）跨所有渠道读取本工作区名下全部服务型会话的公开消息；
+//   - 未认证访客仅读取来源渠道为 channelID 的服务型会话；
 //   - beforeID 非空时向前加载更早的历史消息（按时间降序取 limit+1 条再反转为升序）；
 //   - afterID 非空时向后增量拉取新消息（按时间升序取 limit 条）；
 //   - 两者均为空时读取最新的一页消息。若游标对应的消息已被合并删除，自动降级为读取最新一页。
@@ -63,7 +63,7 @@ func (a *ContactStream) Handle(ctx context.Context, sub identity.Subject, channe
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	kind, exists, err := contactKindOf(ctx, a.db, sub)
+	verified, exists, err := contactVerifiedOf(ctx, a.db, sub)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (a *ContactStream) Handle(ctx context.Context, sub identity.Subject, channe
 	if !exists {
 		return empty, nil
 	}
-	targetKind, restrictChannel, err := contactChannelScope(ctx, a.db, sub.Tenant, channelID, kind)
+	targetKind, restrictChannel, err := contactChannelScope(ctx, a.db, sub.Tenant, channelID, verified)
 	if err != nil {
 		return nil, err
 	}
@@ -264,11 +264,11 @@ func (a *MarkAllReadByContact) Handle(ctx context.Context, sub identity.Subject,
 		return ErrForbidden.New()
 	}
 	return database.RunInTx(ctx, a.db, nil, func(ctx context.Context, tx database.Tx) error {
-		kind, exists, err := contactKindOf(ctx, tx, sub)
+		verified, exists, err := contactVerifiedOf(ctx, tx, sub)
 		if err != nil || !exists {
 			return err
 		}
-		targetKind, restrictChannel, err := contactChannelScope(ctx, tx, sub.Tenant, channelID, kind)
+		targetKind, restrictChannel, err := contactChannelScope(ctx, tx, sub.Tenant, channelID, verified)
 		if err != nil {
 			return err
 		}
@@ -401,11 +401,11 @@ func (a *TypingOnActiveByContact) Handle(ctx context.Context, sub identity.Subje
 	if a.down.Hub == nil {
 		return nil
 	}
-	kind, exists, err := contactKindOf(ctx, a.db, sub)
+	verified, exists, err := contactVerifiedOf(ctx, a.db, sub)
 	if err != nil || !exists {
 		return err
 	}
-	targetKind, restrictChannel, err := contactChannelScope(ctx, a.db, sub.Tenant, channelID, kind)
+	targetKind, restrictChannel, err := contactChannelScope(ctx, a.db, sub.Tenant, channelID, verified)
 	if err != nil {
 		return err
 	}

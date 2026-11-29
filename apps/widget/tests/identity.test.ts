@@ -45,7 +45,9 @@ describe("widget identity lazy lead creation", () => {
             visitor_id: isUser ? undefined : (body.visitor_id ?? `vis-${seq}`),
             contact: {
               id: `c-${seq}`,
-              kind: isUser ? "user" : "lead",
+              number: seq,
+              audiences: ["customer"],
+              verified: isUser,
               name: isUser ? "User" : "",
               email: "",
               language: "",
@@ -81,7 +83,7 @@ describe("widget identity lazy lead creation", () => {
     await Promise.all([id.ensure(), id.ensure()])
     expect(calls.length).toBe(1)
     expect(calls[0].visitor_id).toBeUndefined()
-    expect(id.contact()?.kind).toBe("lead")
+    expect(id.contact()?.verified).toBe(false)
 
     await id.ensure()
     expect(calls.length).toBe(1)
@@ -95,7 +97,7 @@ describe("widget identity lazy lead creation", () => {
     await id.start(undefined, undefined, false)
     expect(calls.length).toBe(1)
     expect(calls[0].visitor_id).toBe("vis-existing")
-    expect(id.contact()?.kind).toBe("lead")
+    expect(id.contact()?.verified).toBe(false)
   })
 
   test("signed-in user starts session while collapsed and stays idle after collapsed logout", async () => {
@@ -104,7 +106,7 @@ describe("widget identity lazy lead creation", () => {
 
     await id.start(fakeJWT("u-42"), undefined, false)
     expect(calls.length).toBe(1)
-    expect(id.contact()?.kind).toBe("user")
+    expect(id.contact()?.verified).toBe(true)
 
     await id.logout(false)
     expect(calls.length).toBe(1)
@@ -112,7 +114,7 @@ describe("widget identity lazy lead creation", () => {
 
     await id.ensure()
     expect(calls.length).toBe(2)
-    expect(id.contact()?.kind).toBe("lead")
+    expect(id.contact()?.verified).toBe(false)
   })
 
   test("standalone mode creates lead immediately on mount", async () => {
@@ -121,7 +123,7 @@ describe("widget identity lazy lead creation", () => {
 
     await id.start(undefined, undefined, true)
     expect(calls.length).toBe(1)
-    expect(id.contact()?.kind).toBe("lead")
+    expect(id.contact()?.verified).toBe(false)
   })
 
   test("login with same user updates token silently without switching or re-establishing", async () => {
@@ -341,7 +343,9 @@ describe("widget identity lazy lead creation", () => {
             visitor_id: isUser ? undefined : `vis-${seq}`,
             contact: {
               id: `c-${seq}`,
-              kind: isUser ? "user" : "lead",
+              number: seq,
+              audiences: ["customer"],
+              verified: isUser,
               name: isUser ? "User" : "",
               email: "",
               language: "",
@@ -361,7 +365,7 @@ describe("widget identity lazy lead creation", () => {
     await id.login(expired)
     await id.renew()
     await logoutDone
-    expect(id.contact()?.kind).toBe("lead")
+    expect(id.contact()?.verified).toBe(false)
     expect(calls.every((c) => c.user_token !== expired)).toBe(true)
   })
 
@@ -373,6 +377,6 @@ describe("widget identity lazy lead creation", () => {
     await id.ready()
     expect(calls.length).toBe(1)
     expect(calls[0].passcode).toBe("888666")
-    expect(id.contact()?.kind).toBe("lead")
+    expect(id.contact()?.verified).toBe(false)
   })
 })
