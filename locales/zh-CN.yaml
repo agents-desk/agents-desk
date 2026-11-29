@@ -592,8 +592,6 @@ queue.topic.tenants.export.label: 工作区列表导出
 queue.topic.tenants.export.description: 后台生成工作区列表表格文件并推送完成通知
 queue.topic.contacts.export.label: 联系人列表导出
 queue.topic.contacts.export.description: 后台按筛选条件与可见范围生成联系人表格文件
-queue.topic.conversations.export.label: 会话列表导出
-queue.topic.conversations.export.description: 后台按筛选条件与可见范围生成服务型会话表格文件
 queue.topic.mail.send.label: 邮件异步发送
 queue.topic.mail.send.description: 异步发送成员加入工作区邀请与离线客户回复提醒邮件
 

@@ -117,8 +117,6 @@ export const required = {
     contactAttributesPatch: ["conversations:reply"],
     contactTagAdd: ["conversations:reply"],
     contactTagRemove: ["conversations:reply"],
-    exportProgress: ["reports:read"],
-    exportStart: ["reports:read"],
     get: ["conversations:read"],
     handlingMode: ["conversations:reply"],
     inbox: ["conversations:read"],

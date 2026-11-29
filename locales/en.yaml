@@ -592,8 +592,6 @@ queue.topic.tenants.export.label: "Workspace export"
 queue.topic.tenants.export.description: "Generates workspace spreadsheets in the background and sends a completion notification"
 queue.topic.contacts.export.label: "Contacts export"
 queue.topic.contacts.export.description: "Generates contact spreadsheets in the background according to filters and visibility scope"
-queue.topic.conversations.export.label: "Conversations export"
-queue.topic.conversations.export.description: "Generates service conversation spreadsheets in the background according to filters and visibility scope"
 queue.topic.mail.send.label: "Email delivery"
 queue.topic.mail.send.description: "Sends member invitations and offline visitor reply notification emails asynchronously"
 

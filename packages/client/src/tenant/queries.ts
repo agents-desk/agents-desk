@@ -436,12 +436,6 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "conversation"),
       }),
-      /** POST /conversations/exports */
-      exportStart: () => ({
-        mutationFn: (variables: Parameters<Client["conversation"]["exportStart"]>[0]) => client.conversation.exportStart(variables),
-        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
-          invalidate(context, "conversation"),
-      }),
       /** GET /conversations/{id} */
       get: (...args: Parameters<Client["conversation"]["get"]>) => ({
         queryKey: key("conversation", "get", ...args),
