@@ -233,6 +233,7 @@ export const required = {
   },
   tenant: {
     auditList: ["tenant-settings:manage"],
+    loginLogs: ["tenant-settings:manage"],
     rename: ["tenant-settings:manage"],
   },
   tgaccount: {

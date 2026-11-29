@@ -40,6 +40,11 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "auth"),
       }),
+      /** GET /me/login-logs */
+      loginLogs: (...args: Parameters<Client["auth"]["loginLogs"]>) => ({
+        queryKey: key("auth", "loginLogs", ...args),
+        queryFn: () => client.auth.loginLogs(...args),
+      }),
       /** POST /auth/logout */
       logout: () => ({
         mutationFn: () => client.auth.logout(),

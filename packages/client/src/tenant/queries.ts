@@ -1038,6 +1038,11 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         queryKey: key("tenant", "current", ...args),
         queryFn: () => client.tenant.current(...args),
       }),
+      /** GET /login-logs */
+      loginLogs: (...args: Parameters<Client["tenant"]["loginLogs"]>) => ({
+        queryKey: key("tenant", "loginLogs", ...args),
+        queryFn: () => client.tenant.loginLogs(...args),
+      }),
       /** PUT /tenant */
       rename: () => ({
         mutationFn: (variables: Parameters<Client["tenant"]["rename"]>[0]) => client.tenant.rename(variables),

@@ -126,6 +126,11 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         queryKey: key("audit", "list", ...args),
         queryFn: () => client.audit.list(...args),
       }),
+      /** GET /login-logs */
+      loginLogs: (...args: Parameters<Client["audit"]["loginLogs"]>) => ({
+        queryKey: key("audit", "loginLogs", ...args),
+        queryFn: () => client.audit.loginLogs(...args),
+      }),
     },
     auth: {
       /** auth 分组全部查询的 key 前缀。 */

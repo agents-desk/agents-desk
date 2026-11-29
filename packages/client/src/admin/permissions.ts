@@ -65,6 +65,7 @@ export const required = {
   },
   audit: {
     list: ["audit:read"],
+    loginLogs: ["audit:read"],
   },
   feature: {
     clear: ["features:manage"],

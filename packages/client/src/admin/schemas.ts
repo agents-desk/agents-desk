@@ -120,6 +120,54 @@ export const schemas = {
         "type": "object"
       },
     },
+    loginLogs: {
+      query: {
+        "properties": {
+          "event": {
+            "enum": [
+              "",
+              "signed_in",
+              "sign_in_failed",
+              "signed_out",
+              "password_reset",
+              "two_factor_enabled",
+              "two_factor_disabled"
+            ],
+            "type": "string"
+          },
+          "ip": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "per_page": {
+            "default": 20,
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "q": {
+            "maxLength": 128,
+            "type": "string"
+          },
+          "subject_type": {
+            "enum": [
+              "",
+              "member",
+              "platform_admin"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+    },
   },
   auth: {
     login: {

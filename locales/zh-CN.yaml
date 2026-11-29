@@ -640,6 +640,8 @@ schedule.task.apitoken_cleanup.label: 清理过期令牌
 schedule.task.apitoken_cleanup.description: 删除过期的登录与访问令牌
 schedule.task.login_cleanup.label: 清理登录验证记录
 schedule.task.login_cleanup.description: 删除过期或已完成的登录验证记录
+schedule.task.login_cleanup_events.label: 清理历史登录日志
+schedule.task.login_cleanup_events.description: 删除超过 180 天的认证与登录事件记录
 schedule.task.ratelimit_cleanup.label: 清理限流计数
 schedule.task.ratelimit_cleanup.description: 删除过期的限流计数记录
 schedule.task.queue_prune_failed.label: 清理队列失败任务

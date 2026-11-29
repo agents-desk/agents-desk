@@ -1883,6 +1883,25 @@ export interface HoursWeek {
   wednesday: HoursInterval[]
 }
 
+export interface LoginItem {
+  created_at: string
+  event: string
+  event_label: string
+  id: string
+  identifier?: string
+  identifier_kind?: string
+  ip?: string
+  method?: string
+  method_label?: string
+  reason?: string
+  reason_label?: string
+  request_id?: string
+  subject_id?: string
+  subject_name?: string
+  subject_type: string
+  user_agent?: string
+}
+
 export interface MacroActions {
   /** 给会话添加的标签 ID 列表 */
   add_tag_ids?: string[]
@@ -2022,6 +2041,14 @@ export interface OffsetActivityItem {
 
 export interface OffsetConversationSearchHitDTO {
   items: ConversationSearchHitDTO[]
+  page: number
+  per_page: number
+  /** Total number of items across all pages. */
+  total: number
+}
+
+export interface OffsetLoginItem {
+  items: LoginItem[]
   page: number
   per_page: number
   /** Total number of items across all pages. */
@@ -3906,6 +3933,18 @@ export interface TenantAuditListInput {
   target_type?: "" | "tenant" | "member" | "role" | "team" | "channel" | "contact" | "organization" | "blocked_ip" | "tag" | "attribute" | "ticket_type" | "macro" | "automation_rule" | "external_group" | "settings"
 }
 
+/** tenant-login-logs 的参数。 */
+export interface TenantLoginLogsInput {
+  /** Page number, starting at 1. */
+  page?: number
+  /** Items per page. */
+  per_page?: number
+  /** 按指定成员 ID 筛选；必须属于当前工作区 */
+  member_id?: string
+  /** 按事件类型筛选；为空时返回全部 */
+  event?: "" | "signed_in" | "sign_in_failed" | "signed_out" | "password_reset" | "two_factor_enabled" | "two_factor_disabled"
+}
+
 /** ticket-list 的参数。 */
 export interface TicketListInput {
   /** Opaque cursor from next_cursor of the previous page. Omit for the first page. */
@@ -5175,6 +5214,13 @@ export function createClient(options: ClientOptions) {
        */
       current: (): Promise<TenantCurrentDTO> =>
         rt.request<TenantCurrentDTO>({ method: "GET", path: `/tenant` }),
+      /**
+       * 工作区成员登录日志
+       *
+       * GET /login-logs
+       */
+      loginLogs: (input: TenantLoginLogsInput = {}): Promise<OffsetLoginItem> =>
+        rt.request<OffsetLoginItem>({ method: "GET", path: `/login-logs`, query: { "event": input["event"], "member_id": input["member_id"], "page": input["page"], "per_page": input["per_page"] } }),
       /**
        * 修改工作区的常规设置
        *

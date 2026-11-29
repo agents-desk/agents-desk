@@ -11,6 +11,38 @@ export const schemas = {
         "$ref": "#/components/schemas/MemberLoginInputBody"
       },
     },
+    loginLogs: {
+      query: {
+        "properties": {
+          "event": {
+            "enum": [
+              "",
+              "signed_in",
+              "sign_in_failed",
+              "signed_out",
+              "password_reset",
+              "two_factor_enabled",
+              "two_factor_disabled"
+            ],
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "per_page": {
+            "default": 20,
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+    },
     notificationsUpdate: {
       body: {
         "$ref": "#/components/schemas/MemberNotificationSettings"

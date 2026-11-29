@@ -389,6 +389,7 @@ func (a *App) routes(pages http.Handler) chi.Router {
 		requireMember := api.RequireToken()
 		platformsettings.RegisterPublicRoutes(api, a.generalSettings, a.attachmentsSettings, a.files, a.cfg.Filesystem.MaxUploadSize)
 		member.RegisterRoutes(api, requireMember, a.db, a.memberLogins, a.memberTokens, a.files, a.cfg.Filesystem.MaxUploadSize, a.cfg.MemberToken.Lifetime)
+		audit.RegisterMemberRoutes(api, requireMember, a.db)
 		tenant.RegisterMemberRoutes(api, requireMember, a.db, a.roles, a.files, addr)
 		r.Get("/attachments/{id}/file", a.serveMemberAttachment)
 	})
