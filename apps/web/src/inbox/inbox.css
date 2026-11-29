@@ -324,6 +324,76 @@
   border-top-color: color-mix(in srgb, var(--mantine-color-yellow-6) 20%, transparent);
 }
 
+/* 移动端收起态单行输入底条：与完整卡片共用模式底色与描边，点击原地展开 */
+.inbox-composer-collapsed {
+  border-radius: var(--mantine-radius-lg);
+  border: 1px solid var(--tn-border-strong);
+  background: var(--tn-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--mantine-color-black) 4%, transparent);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.inbox-composer-collapsed[data-note] {
+  background: var(--mantine-color-yellow-light);
+  border-color: color-mix(in srgb, var(--mantine-color-yellow-6) 45%, var(--tn-border));
+}
+
+.inbox-composer-collapsed[data-public] {
+  background: color-mix(in srgb, var(--mantine-primary-color-light) 70%, var(--tn-surface));
+  border-color: color-mix(in srgb, var(--mantine-primary-color-filled) 45%, var(--tn-border));
+}
+
+.inbox-composer-collapsed-inner {
+  min-height: 42px;
+  padding: 5px 6px 5px 12px;
+}
+
+.inbox-composer-collapsed-trigger {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  text-align: left;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.inbox-composer-collapsed-trigger:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+/* 会话骨架屏底部的输入框占位：桌面端与完整卡片等高，移动端与单行底条等高 */
+.inbox-composer-skeleton {
+  height: 150px;
+}
+
+/* 移动端输入框紧凑节奏：适配底部安全区，展开态输入区改为 16px 字号防 iOS 聚焦缩放 */
+@media (max-width: 47.99em), (max-height: 540px) and (pointer: coarse) {
+  .inbox-composer {
+    padding: 6px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .inbox-composer-head {
+    padding: 6px 8px 5px;
+  }
+
+  .inbox-composer-body {
+    padding: 6px 10px 4px;
+  }
+
+  .inbox-composer-input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .inbox-composer-foot {
+    padding: 5px 8px 6px;
+  }
+
+  .inbox-composer-skeleton {
+    height: 44px;
+  }
+}
+
 /* 发送拆分按钮中间的细分隔线：跟随按钮前景色与禁用态自然过渡 */
 .inbox-send-menu {
   border-top-left-radius: 0;

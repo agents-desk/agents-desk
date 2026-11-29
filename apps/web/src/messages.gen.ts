@@ -863,6 +863,9 @@ export const messages = {
     "inbox.collapse_translation": "Hide translation review",
     "inbox.colleague_noting_hint": "{{.who}} is writing an internal note…",
     "inbox.colleague_replying_warning": "Heads up: {{.who}} is typing a reply to this customer. Coordinate to avoid duplicate replies.",
+    "inbox.composer_collapse": "Collapse composer",
+    "inbox.composer_draft_badge": "Draft",
+    "inbox.composer_expand": "Expand composer",
     "inbox.confirm_send": "Confirm \u0026 send",
     "inbox.contact_email": "Email",
     "inbox.contact_language": "Language",
@@ -2921,6 +2924,9 @@ export const messages = {
     "inbox.collapse_translation": "收起译文校对",
     "inbox.colleague_noting_hint": "{{.who}} 正在写内部备注…",
     "inbox.colleague_replying_warning": "注意：{{.who}} 正在编辑给客户的回复，请注意避免重复回复",
+    "inbox.composer_collapse": "收起输入框",
+    "inbox.composer_draft_badge": "草稿",
+    "inbox.composer_expand": "展开输入框",
     "inbox.confirm_send": "确认发送",
     "inbox.contact_email": "邮箱",
     "inbox.contact_language": "语言",
@@ -4982,6 +4988,9 @@ export type MessageId =
   | "inbox.collapse_translation"
   | "inbox.colleague_noting_hint"
   | "inbox.colleague_replying_warning"
+  | "inbox.composer_collapse"
+  | "inbox.composer_draft_badge"
+  | "inbox.composer_expand"
   | "inbox.confirm_send"
   | "inbox.contact_email"
   | "inbox.contact_language"

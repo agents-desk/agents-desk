@@ -20,7 +20,7 @@ export function ConversationSkeleton({ back, composer = true }: { back?: () => v
       </Box>
       {composer && (
         <Box className="inbox-composer">
-          <Box className="inbox-composer-box" h={150} />
+          <Box className="inbox-composer-box inbox-composer-skeleton" />
         </Box>
       )}
     </Box>

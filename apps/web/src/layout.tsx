@@ -6,6 +6,9 @@ export { isTypingTarget }
 /** NARROW_QUERY 是工作台端统一的窄屏断点（小于 900px）：二级导航收进抽屉，列表与详情轮流占满。 */
 export const NARROW_QUERY = "(max-width: 899px)"
 
+/** MOBILE_COMPOSER_QUERY 是底部输入框启用单行折叠态的移动端断点（手机竖屏或触摸横屏小视口）。 */
+export const MOBILE_COMPOSER_QUERY = "(max-width: 47.99em), (max-height: 540px) and (pointer: coarse)"
+
 /**
  * useListKeys 让列表支持非输入态按 J/K 打开下一条/上一条（聊天、工单列表用；收件箱另外处理搜索结果）。
  * ids 是列表当前的顺序，openId 是打开着的一条，没打开时 J/K 都打开第一条。
