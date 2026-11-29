@@ -55,7 +55,7 @@ function installMediaEnv(options: {
   }
 
   Object.defineProperty(globalThis, "location", {
-    value: { search: "?channel=ch-1", href: "https://desk.example.com/widget/?channel=ch-1", origin: "https://desk.example.com" },
+    value: { search: "", href: "https://desk.example.com/widget/", origin: "https://desk.example.com" },
     configurable: true,
     writable: true,
   })
@@ -86,6 +86,7 @@ function installMediaEnv(options: {
     configurable: true,
     writable: true,
   })
+  const origFetch = globalThis.fetch
   Object.defineProperty(globalThis, "fetch", {
     value: async () => ({
       ok: true,
@@ -109,6 +110,7 @@ function installMediaEnv(options: {
     anchorClicks,
     revokedUrls,
     restore: () => {
+      Object.defineProperty(globalThis, "fetch", { value: origFetch, configurable: true, writable: true })
       URL.createObjectURL = origCreateObjectURL
       URL.revokeObjectURL = origRevokeObjectURL
     },
