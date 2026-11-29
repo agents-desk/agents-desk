@@ -18,7 +18,6 @@ import (
 	"github.com/go-tenon/tenon/v2/database"
 	"github.com/go-tenon/tenon/v2/doctor/doctorapi"
 	"github.com/go-tenon/tenon/v2/filesystem"
-	"github.com/go-tenon/tenon/v2/filesystem/fileapi"
 	"github.com/go-tenon/tenon/v2/frontend"
 	"github.com/go-tenon/tenon/v2/health"
 	"github.com/go-tenon/tenon/v2/httpx"
@@ -51,6 +50,7 @@ import (
 	"agents-desk/internal/conversation"
 	"agents-desk/internal/emails"
 	"agents-desk/internal/extgroup"
+	"agents-desk/internal/file"
 	"agents-desk/internal/flags"
 	"agents-desk/internal/hours"
 	"agents-desk/internal/llm"
@@ -299,8 +299,8 @@ func (a *App) routes(pages http.Handler) chi.Router {
 		member.RegisterAdminRoutes(api, require(auth.TenantsManage), a.db, a.roles, a.memberLogins, a.creds)
 		tenant.RegisterExportRoutes(api, require(auth.TenantsRead), a.db, a.memberLogins, addr, a.exporter, a.hub)
 		api.HandleHTTP(http.MethodGet, "/tenants/exports/{id}/download", a.downloadExport, string(auth.TenantsRead))
-		platformsettings.RegisterPublicRoutes(api, a.generalSettings, a.files)
-		platformsettings.RegisterRoutes(api, require(auth.PlatformSettingsManage), a.db, a.generalSettings, a.mailSettings, a.files, platformsettings.TestMailDeps{
+		platformsettings.RegisterPublicRoutes(api, a.generalSettings, a.attachmentsSettings, a.files, a.cfg.Filesystem.MaxUploadSize)
+		platformsettings.RegisterRoutes(api, require(auth.PlatformSettingsManage), a.db, a.generalSettings, a.mailSettings, a.attachmentsSettings, a.files, a.cfg.Filesystem.MaxUploadSize, platformsettings.TestMailDeps{
 			Logins:    a.adminLogins,
 			Templates: a.emailTemplates,
 		})
@@ -386,7 +386,7 @@ func (a *App) routes(pages http.Handler) chi.Router {
 			Credentials:   a.creds,
 		})
 		requireMember := api.RequireToken()
-		platformsettings.RegisterPublicRoutes(api, a.generalSettings, a.files)
+		platformsettings.RegisterPublicRoutes(api, a.generalSettings, a.attachmentsSettings, a.files, a.cfg.Filesystem.MaxUploadSize)
 		member.RegisterRoutes(api, requireMember, a.db, a.memberLogins, a.memberTokens, a.files, a.cfg.Filesystem.MaxUploadSize, a.cfg.MemberToken.Lifetime)
 		tenant.RegisterMemberRoutes(api, requireMember, a.db, a.roles, a.files, addr)
 		r.Get("/attachments/{id}/file", a.serveMemberAttachment)
@@ -446,9 +446,8 @@ func (a *App) routes(pages http.Handler) chi.Router {
 		conversation.RegisterRoutes(api, require, a.db, a.channels, down)
 		audit.RegisterTenantRoutes(api, require, a.db)
 		agent.RegisterRoutes(api, require, a.db, a.hub, a.agentSvc)
-		fileapi.Register(api, require(auth.ConversationsReply), a.files, a.cfg.Filesystem.MaxUploadSize, fileapi.UploadOptions{
-			Private: true,
-			Accept:  conversation.AttachmentAccept(),
+		file.RegisterAttachmentUpload(api, require(auth.ConversationsReply), a.files, a.cfg.Filesystem.MaxUploadSize, file.AttachmentUploadOptions{
+			ResolveLimits: down.Media.MemberLimits,
 		})
 		var copyTranslator widget.CopyTranslator
 		if a.translator != nil {

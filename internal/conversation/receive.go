@@ -355,11 +355,19 @@ func (a *Receive) receiveDirectService(ctx context.Context, tx database.Tx, sub 
 	if err := contact.TouchSeen(ctx, tx, sub.Tenant, person.ID, at); err != nil {
 		return nil, err
 	}
-	confirmed, err := confirmAttachmentInputs(ctx, tx, a.down.Media.Files, sub, p.Attachments)
+	confirmed, err := confirmAttachmentInputs(ctx, tx, a.down.Media, sub, p.Attachments)
 	if err != nil {
 		return nil, err
 	}
-	incomingAtts, needsIngest := buildIncomingAttachments(ch.ID, p.IncomingAttachments)
+	var incomingAtts []*Attachment
+	var needsIngest bool
+	if len(p.IncomingAttachments) > 0 {
+		limits, err := a.down.Media.MemberLimits(ctx)
+		if err != nil {
+			return nil, errors.Wrap(err, "load attachment limits")
+		}
+		incomingAtts, needsIngest = buildIncomingAttachments(ch.ID, p.IncomingAttachments, limits.MaxAttachments)
+	}
 	allAttachments := append(confirmed, incomingAtts...)
 
 	c, meta, err := a.conversationForContact(ctx, tx, ch, person, at)
@@ -413,11 +421,19 @@ func (a *Receive) receiveExternalGroup(ctx context.Context, tx database.Tx, sub 
 	if err != nil {
 		return nil, err
 	}
-	confirmed, err := confirmAttachmentInputs(ctx, tx, a.down.Media.Files, sub, p.Attachments)
+	confirmed, err := confirmAttachmentInputs(ctx, tx, a.down.Media, sub, p.Attachments)
 	if err != nil {
 		return nil, err
 	}
-	incomingAtts, needsIngest := buildIncomingAttachments(ch.ID, p.IncomingAttachments)
+	var incomingAtts []*Attachment
+	var needsIngest bool
+	if len(p.IncomingAttachments) > 0 {
+		limits, err := a.down.Media.MemberLimits(ctx)
+		if err != nil {
+			return nil, errors.Wrap(err, "load attachment limits")
+		}
+		incomingAtts, needsIngest = buildIncomingAttachments(ch.ID, p.IncomingAttachments, limits.MaxAttachments)
+	}
 	allAttachments := append(confirmed, incomingAtts...)
 
 	c, meta, err := a.conversationForGroup(ctx, tx, ch, group, at)
@@ -791,11 +807,19 @@ func (a *Receive) receiveExternalChat(ctx context.Context, tx database.Tx, sub i
 			return nil, err
 		}
 	}
-	confirmed, err := confirmAttachmentInputs(ctx, tx, a.down.Media.Files, sub, p.Attachments)
+	confirmed, err := confirmAttachmentInputs(ctx, tx, a.down.Media, sub, p.Attachments)
 	if err != nil {
 		return nil, err
 	}
-	incomingAtts, needsIngest := buildIncomingAttachments(ch.ID, p.IncomingAttachments)
+	var incomingAtts []*Attachment
+	var needsIngest bool
+	if len(p.IncomingAttachments) > 0 {
+		limits, err := a.down.Media.MemberLimits(ctx)
+		if err != nil {
+			return nil, errors.Wrap(err, "load attachment limits")
+		}
+		incomingAtts, needsIngest = buildIncomingAttachments(ch.ID, p.IncomingAttachments, limits.MaxAttachments)
+	}
 	allAttachments := append(confirmed, incomingAtts...)
 	extChatID := strings.TrimSpace(p.ExternalChatID)
 

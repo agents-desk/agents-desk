@@ -186,7 +186,7 @@ export const components = {
         "items": {
           "$ref": "#/components/schemas/ConversationAttachmentInput"
         },
-        "maxItems": 10,
+        "maxItems": 50,
         "type": "array"
       },
       "client_id": {

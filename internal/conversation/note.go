@@ -28,7 +28,7 @@ func NewAddNote(db *bun.DB, down Downstream) *AddNote { return &AddNote{db: db, 
 type NoteBody struct {
 	Text        string            `json:"text,omitempty" maxLength:"10000" doc:"内部备注的文字"`
 	Mentions    []string          `json:"mentions,omitempty" maxItems:"20" uniqueItems:"true" doc:"@ 到的成员 ID；他们的“@我”中出现这个会话，并且能看到它"`
-	Attachments []AttachmentInput `json:"attachments,omitempty" maxItems:"10" doc:"通过 /files 上传的媒体附件列表"`
+	Attachments []AttachmentInput `json:"attachments,omitempty" maxItems:"50" doc:"通过 /files 上传的媒体附件列表"`
 	Translation *Translation      `json:"translation,omitempty" doc:"成员在发送前校对或微调过的某一种目标语言译文；消息正文仍保存原文，该译文直接写入派生译文供该语言成员查看"`
 }
 
@@ -72,7 +72,7 @@ func (a *AddNote) Handle(ctx context.Context, sub identity.Subject, id string, b
 
 // writeNote 在事务 tx 中校验附件与 @ 成员，写入一条仅成员可见的 Note 时间线项及关联记录。
 func writeNote(ctx context.Context, tx database.Tx, down Downstream, sub identity.Subject, c *Conversation, body NoteBody) (Item, error) {
-	confirmed, err := confirmAttachmentInputs(ctx, tx, down.Media.Files, sub, body.Attachments)
+	confirmed, err := confirmAttachmentInputs(ctx, tx, down.Media, sub, body.Attachments)
 	if err != nil {
 		return Item{}, err
 	}

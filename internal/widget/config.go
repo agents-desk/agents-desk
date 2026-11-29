@@ -11,8 +11,10 @@ import (
 	"github.com/go-tenon/tenon/v2/filesystem"
 	"github.com/go-tenon/tenon/v2/filesystem/fileapi"
 	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/settings"
 
 	"agents-desk/internal/channel"
+	"agents-desk/internal/file"
 	"agents-desk/internal/flags"
 	"agents-desk/internal/lang"
 	"agents-desk/internal/member"
@@ -47,6 +49,7 @@ type ConfigDTO struct {
 	Language        string                `json:"language" doc:"本次配置解析使用的语言（BCP 47）"`
 	DefaultLanguage string                `json:"default_language" doc:"渠道配置的默认语言（BCP 47）"`
 	VisitorUploads  bool                  `json:"visitor_uploads" doc:"当前工作区是否允许访客在聊天窗口上传附件"`
+	Attachments     file.AttachmentLimits `json:"attachments" doc:"访客在聊天窗口当前生效的附件上传与发送限制"`
 	Business        *PublicBusinessConfig `json:"business,omitempty" doc:"网页商务沟通链接的公开名片、留资与访问配置"`
 }
 
@@ -64,10 +67,12 @@ type ConfigOutput struct {
 
 // GetConfig 读取客户或商务联系人在用的网页聊天渠道的公开设置，公开接口无需登录。
 type GetConfig struct {
-	db             *bun.DB
-	files          *filesystem.Service
-	features       *feature.Store
-	defaultCompany func(ctx context.Context, tenantID string) string
+	db              *bun.DB
+	files           *filesystem.Service
+	features        *feature.Store
+	attachments     *settings.Group[file.AttachmentPolicy]
+	serverMaxUpload filesystem.ByteSize
+	defaultCompany  func(ctx context.Context, tenantID string) string
 }
 
 // NewGetConfig 返回读取公开设置的动作；db/files/defaultCompany 用于为商务沟通链接加载对接人名片与在线状态。
@@ -82,6 +87,12 @@ func NewGetConfig(db *bun.DB, files *filesystem.Service, defaultCompany ...func(
 // SetFeatures 绑定平台功能开关存储，用于读取访客上传开关等平台级灰度策略。
 func (a *GetConfig) SetFeatures(f *feature.Store) {
 	a.features = f
+}
+
+// SetAttachments 绑定平台附件策略存储与服务器硬顶上限，用于向聊天窗口下发实时生效的访客附件限制。
+func (a *GetConfig) SetAttachments(group *settings.Group[file.AttachmentPolicy], serverMaxUpload filesystem.ByteSize) {
+	a.attachments = group
+	a.serverMaxUpload = serverMaxUpload
 }
 
 // Handle 返回本次请求的网页聊天渠道（Middleware 查出的）在 requestedLang 下的公开配置。
@@ -110,6 +121,13 @@ func (a *GetConfig) Handle(ctx context.Context, requestedLang ...string) (*Confi
 	if a.features != nil {
 		visitorUploads = a.features.Active(ctx, identity.Subject{Tenant: ch.TenantID}, flags.WidgetVisitorUploads)
 	}
+	policy := file.DefaultAttachmentPolicy
+	if a.attachments != nil {
+		policy, err = a.attachments.Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
 	dto := &ConfigDTO{
 		Kind:            ch.Kind,
 		Name:            title,
@@ -118,6 +136,7 @@ func (a *GetConfig) Handle(ctx context.Context, requestedLang ...string) (*Confi
 		Language:        resolvedLang,
 		DefaultLanguage: loc.DefaultLanguage,
 		VisitorUploads:  visitorUploads,
+		Attachments:     policy.VisitorLimits(a.serverMaxUpload),
 	}
 	if ch.Kind != channel.BusinessLink {
 		return dto, nil

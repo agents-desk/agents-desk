@@ -103,6 +103,21 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
           invalidate(context, "admin"),
       }),
     },
+    attachments: {
+      /** attachments 分组全部查询的 key 前缀。 */
+      key: () => key("attachments"),
+      /** GET /settings/attachments */
+      settingsGet: (...args: Parameters<Client["attachments"]["settingsGet"]>) => ({
+        queryKey: key("attachments", "settingsGet", ...args),
+        queryFn: () => client.attachments.settingsGet(...args),
+      }),
+      /** PUT /settings/attachments */
+      settingsUpdate: () => ({
+        mutationFn: (variables: Parameters<Client["attachments"]["settingsUpdate"]>[0]) => client.attachments.settingsUpdate(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "attachments"),
+      }),
+    },
     audit: {
       /** audit 分组全部查询的 key 前缀。 */
       key: () => key("audit"),

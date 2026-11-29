@@ -146,10 +146,11 @@ type MailBody struct {
 	Body Mail
 }
 
-// PublicSite 是无需登录即可读取的平台公开信息，供管理端与工作区端的顶栏、登录页和浏览器标签页显示。
+// PublicSite 是无需登录即可读取的平台公开信息，供管理端与工作区端的顶栏、登录页、浏览器标签页与附件上传组件使用。
 type PublicSite struct {
-	SiteName string `json:"site_name"` // 平台名称
-	LogoURL  string `json:"logo_url"`  // 平台 Logo 公开地址，未设置时为空
+	SiteName    string                `json:"site_name"`   // 平台名称
+	LogoURL     string                `json:"logo_url"`    // 平台 Logo 公开地址，未设置时为空
+	Attachments file.AttachmentLimits `json:"attachments"` // 工作区成员当前生效的附件上传与发送限制
 }
 
 // PublicSiteBody 是 GET /site 的响应体。
@@ -159,20 +160,29 @@ type PublicSiteBody struct {
 
 // GetPublicSite 读取平台公开信息。
 type GetPublicSite struct {
-	group *settings.Group[General]
-	files *filesystem.Service
+	group           *settings.Group[General]
+	attachments     *settings.Group[file.AttachmentPolicy]
+	files           *filesystem.Service
+	serverMaxUpload filesystem.ByteSize
 }
 
 // NewGetPublicSite 返回读取平台公开信息的动作。
-func NewGetPublicSite(group *settings.Group[General], files *filesystem.Service) *GetPublicSite {
-	return &GetPublicSite{group: group, files: files}
+func NewGetPublicSite(group *settings.Group[General], attachments *settings.Group[file.AttachmentPolicy], files *filesystem.Service, serverMaxUpload filesystem.ByteSize) *GetPublicSite {
+	return &GetPublicSite{group: group, attachments: attachments, files: files, serverMaxUpload: serverMaxUpload}
 }
 
-// HTTP 处理 GET /site，返回公开的平台名称与 Logo 地址。
+// HTTP 处理 GET /site，返回公开的平台名称、Logo 地址及当前生效的工作区附件限制。
 func (a *GetPublicSite) HTTP(ctx context.Context, _ *struct{}) (*PublicSiteBody, error) {
 	v, err := a.group.Get(ctx)
 	if err != nil {
 		return nil, err
+	}
+	policy := file.DefaultAttachmentPolicy
+	if a.attachments != nil {
+		policy, err = a.attachments.Get(ctx)
+		if err != nil {
+			return nil, err
+		}
 	}
 	var logoURL string
 	if v.LogoFileID != "" {
@@ -185,7 +195,11 @@ func (a *GetPublicSite) HTTP(ctx context.Context, _ *struct{}) (*PublicSiteBody,
 			return nil, err
 		}
 	}
-	return &PublicSiteBody{Body: PublicSite{SiteName: v.SiteName, LogoURL: logoURL}}, nil
+	return &PublicSiteBody{Body: PublicSite{
+		SiteName:    v.SiteName,
+		LogoURL:     logoURL,
+		Attachments: policy.MemberLimits(a.serverMaxUpload),
+	}}, nil
 }
 
 // GetGeneral 读取平台常规设置。

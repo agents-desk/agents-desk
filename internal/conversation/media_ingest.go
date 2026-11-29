@@ -17,6 +17,7 @@ import (
 
 	"agents-desk/internal/auth"
 	"agents-desk/internal/channel"
+	"agents-desk/internal/file"
 )
 
 // MediaIngestJob 是异步拉取外部渠道附件（封面缩略图与自动物化主文件）的队列消息。
@@ -64,6 +65,12 @@ func (m *MediaIngestor) Job(ctx context.Context, job MediaIngestJob) error {
 		return nil
 	}
 
+	limits, err := m.down.Media.MemberLimits(ctx)
+	if err != nil {
+		return errors.Wrap(err, "load attachment limits")
+	}
+	accept := limits.Accept()
+
 	changed := false
 	var retryErr error
 	for i := range rows {
@@ -88,7 +95,7 @@ func (m *MediaIngestor) Job(ctx context.Context, job MediaIngestJob) error {
 
 		// 1. 拉取缺失的封面缩略图（视频、动图、大文件都先下几 KB 封面供前端展示；MIME 与文件名交由上游与 Confirm 识别）
 		if att.ThumbSourceRef != "" && att.ThumbFileID == nil {
-			tf, err := materializeStream(ctx, m.db, m.down.Media.Files, fetcher, ch, att.TenantID, att.ThumbSourceRef, "", "", thumbAccept, int64(MaxThumbSize))
+			tf, err := materializeStream(ctx, m.db, m.down.Media.Files, fetcher, ch, att.TenantID, att.ThumbSourceRef, "", "", file.ThumbAccept, int64(file.MaxThumbSize))
 			if err != nil {
 				if isPermanentMediaError(err) {
 					slog.WarnContext(ctx, "ingest attachment thumbnail permanently failed", "attachment_id", att.ID, "error", err)
@@ -115,7 +122,7 @@ func (m *MediaIngestor) Job(ctx context.Context, job MediaIngestJob) error {
 		if att.FetchStatus != FetchPending || att.SourceRef == "" || att.FileID != nil {
 			continue
 		}
-		f, err := materializeStream(ctx, m.db, m.down.Media.Files, fetcher, ch, att.TenantID, att.SourceRef, att.Filename, att.ContentType, attachmentAccept, int64(maxSizeForKind(att.Kind)))
+		f, err := materializeStream(ctx, m.db, m.down.Media.Files, fetcher, ch, att.TenantID, att.SourceRef, att.Filename, att.ContentType, accept, limits.MaxBytesForKind(string(att.Kind)))
 		if err != nil {
 			if isPermanentMediaError(err) {
 				slog.WarnContext(ctx, "ingest attachment permanently failed", "attachment_id", att.ID, "kind", att.Kind, "error", err)
@@ -257,7 +264,12 @@ func (a *FetchAttachment) Handle(ctx context.Context, sub identity.Subject, conv
 		return nil, err
 	}
 
-	f, err := materializeStream(ctx, a.db, a.down.Media.Files, fetcher, ch, att.TenantID, att.SourceRef, att.Filename, att.ContentType, attachmentAccept, int64(maxSizeForKind(att.Kind)))
+	limits, err := a.down.Media.MemberLimits(ctx)
+	if err != nil {
+		revertFetchStatus(ctx, a.db, att.ID, err)
+		return nil, errors.Wrap(err, "load attachment limits")
+	}
+	f, err := materializeStream(ctx, a.db, a.down.Media.Files, fetcher, ch, att.TenantID, att.SourceRef, att.Filename, att.ContentType, limits.Accept(), limits.MaxBytesForKind(string(att.Kind)))
 	if err != nil {
 		revertFetchStatus(ctx, a.db, att.ID, err)
 		return nil, err

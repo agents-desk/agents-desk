@@ -81,6 +81,13 @@ export const schemas = {
       },
     },
   },
+  attachments: {
+    settingsUpdate: {
+      body: {
+        "$ref": "#/components/schemas/FileAttachmentPolicy"
+      },
+    },
+  },
   audit: {
     list: {
       query: {
@@ -480,6 +487,56 @@ export const components = {
     "required": [
       "scope",
       "mode"
+    ],
+    "type": "object"
+  },
+  FileAttachmentPolicy: {
+    "additionalProperties": false,
+    "properties": {
+      "audio_max_mb": {
+        "format": "int64",
+        "maximum": 1024,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "file_max_mb": {
+        "format": "int64",
+        "maximum": 1024,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "image_max_mb": {
+        "format": "int64",
+        "maximum": 1024,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "max_attachments": {
+        "format": "int64",
+        "maximum": 50,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "video_max_mb": {
+        "format": "int64",
+        "maximum": 1024,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "visitor_max_mb": {
+        "format": "int64",
+        "maximum": 1024,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "max_attachments",
+      "image_max_mb",
+      "audio_max_mb",
+      "file_max_mb",
+      "video_max_mb",
+      "visitor_max_mb"
     ],
     "type": "object"
   },

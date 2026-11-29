@@ -11,13 +11,13 @@ import (
 	"github.com/go-tenon/tenon/v2/crypt"
 	"github.com/go-tenon/tenon/v2/feature"
 	"github.com/go-tenon/tenon/v2/filesystem"
-	"github.com/go-tenon/tenon/v2/filesystem/fileapi"
 	"github.com/go-tenon/tenon/v2/httpx/rest"
 	"github.com/go-tenon/tenon/v2/identity"
 	"github.com/go-tenon/tenon/v2/ratelimit"
 
 	"agents-desk/internal/auth"
 	"agents-desk/internal/conversation"
+	"agents-desk/internal/file"
 	"agents-desk/internal/flags"
 )
 
@@ -158,13 +158,8 @@ func RegisterVisitorRoutes(api *rest.API, requireContact func(*huma.Operation), 
 	rate := conversation.NewRateByContact(db, down)
 	listTickets, getTicket := conversation.NewListTicketsForContact(db), conversation.NewGetTicketForContact(db, down.Media)
 
-	visitorMaxUpload := maxUpload
-	if visitorMaxUpload > 20*filesystem.MiB {
-		visitorMaxUpload = 20 * filesystem.MiB
-	}
-	fileapi.Register(api, requireContact, down.Media.Files, visitorMaxUpload, fileapi.UploadOptions{
-		Private: true,
-		Accept:  conversation.AttachmentAccept(),
+	file.RegisterAttachmentUpload(api, requireContact, down.Media.Files, maxUpload, file.AttachmentUploadOptions{
+		ResolveLimits: down.Media.VisitorLimits,
 		Allow: func(ctx context.Context) error {
 			ch, err := channelFrom(ctx)
 			if err != nil {
@@ -179,6 +174,7 @@ func RegisterVisitorRoutes(api *rest.API, requireContact func(*huma.Operation), 
 
 	getCfg := NewGetConfig(db, down.Media.Files, vopts.DefaultCompany)
 	getCfg.SetFeatures(vopts.Features)
+	getCfg.SetAttachments(down.Media.Attachments, maxUpload)
 	rest.Register(api, route(public, "widget-config", http.MethodGet, "/config", "聊天插件的公开设置"), getCfg.HTTP)
 	rest.Register(api, route(public, "widget-session", http.MethodPost, "/session", "建立会话"), NewStartSession(db, c, tokens, down, vopts.PasscodeLimiter).HTTP)
 

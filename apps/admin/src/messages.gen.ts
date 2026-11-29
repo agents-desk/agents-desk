@@ -23,6 +23,7 @@ export const messages = {
     "change_owner.submit": "Change",
     "change_owner.title": "Change the owner of “{{.name}}”",
     "common.cancel": "Cancel",
+    "common.retry": "Retry",
     "common.save": "Save",
     "common.saved": "Saved",
     "features.add_override": "Add override",
@@ -147,6 +148,23 @@ export const messages = {
     "profile.name": "Name",
     "profile.tab_basic": "Basic info",
     "profile.tab_password": "Change password",
+    "settings.attachments_audio_max_mb": "Audio / voice limit (MB)",
+    "settings.attachments_description": "Manage attachment count and per-type file size limits platform-wide. Changes apply immediately to workspaces, web chat widgets, and server upload validation.",
+    "settings.attachments_file_max_mb": "Document / file limit (MB)",
+    "settings.attachments_global_desc": "Applies to agent replies, internal notes, team chats, ticket updates, and external channel media ingestion.",
+    "settings.attachments_global_title": "Global attachment limits",
+    "settings.attachments_image_max_mb": "Image limit (MB)",
+    "settings.attachments_load_failed": "Failed to load attachment limits",
+    "settings.attachments_max_count": "Max attachments per message",
+    "settings.attachments_max_count_hint": "1–50 files",
+    "settings.attachments_saved": "Attachment limits saved",
+    "settings.attachments_server_cap": "The server hard upload cap is {{.max_mb}} MB (from filesystem.max_upload_size). None of the limits below may exceed this cap.",
+    "settings.attachments_tab": "Attachments",
+    "settings.attachments_video_max_mb": "Video limit (MB)",
+    "settings.attachments_visitor_desc": "Caps the maximum single file size for external visitors in chat widgets and business links. Each type uses the smaller of its global limit and this cap.",
+    "settings.attachments_visitor_effective": "Effective visitor limits: Image {{.image}} MB · Audio {{.audio}} MB · File {{.file}} MB · Video {{.video}} MB",
+    "settings.attachments_visitor_max_mb": "Visitor single-file cap (MB)",
+    "settings.attachments_visitor_title": "Web chat channel (visitor) limit",
     "settings.general_description": "Configure the platform display name, logo, support contact email, and default interface language.",
     "settings.logo_hint": "PNG, JPEG or WebP, up to 2 MB. Shown in the console, sign-in page, and browser tab icon",
     "settings.mail_description": "Configure Resend for outgoing email. The sender domain must be verified in Resend; leave the API key empty to log emails without sending.",
@@ -188,6 +206,7 @@ export const messages = {
     "change_owner.submit": "更换",
     "change_owner.title": "更换“{{.name}}”的主管理员",
     "common.cancel": "取消",
+    "common.retry": "重试",
     "common.save": "保存",
     "common.saved": "已保存",
     "features.add_override": "添加覆盖",
@@ -312,6 +331,23 @@ export const messages = {
     "profile.name": "名字",
     "profile.tab_basic": "基本资料",
     "profile.tab_password": "修改密码",
+    "settings.attachments_audio_max_mb": "音频 / 语音上限（MB）",
+    "settings.attachments_description": "统一管理全平台消息附件的数量与各类文件体积上限，保存后实时同步至工作区端、网页聊天窗口与服务端上传校验。",
+    "settings.attachments_file_max_mb": "普通文件上限（MB）",
+    "settings.attachments_global_desc": "适用于坐席回复、内部备注、群聊、工单发布以及外部渠道媒体拉取。",
+    "settings.attachments_global_title": "全局附件上限",
+    "settings.attachments_image_max_mb": "图片上限（MB）",
+    "settings.attachments_load_failed": "读取附件限制失败",
+    "settings.attachments_max_count": "单条消息最多附件数",
+    "settings.attachments_max_count_hint": "1–50 个",
+    "settings.attachments_saved": "附件限制已保存",
+    "settings.attachments_server_cap": "当前服务器配置的单文件上传硬顶为 {{.max_mb}} MB（来自配置文件 filesystem.max_upload_size），以下各项上限均不得超过此值。",
+    "settings.attachments_tab": "附件限制",
+    "settings.attachments_video_max_mb": "视频上限（MB）",
+    "settings.attachments_visitor_desc": "为网页聊天插件与商务沟通链接中的外部访客设置单文件封顶，实际生效取访客上限与对应媒体类型上限的较小值。",
+    "settings.attachments_visitor_effective": "访客当前实际生效：图片 {{.image}} MB · 音频 {{.audio}} MB · 文件 {{.file}} MB · 视频 {{.video}} MB",
+    "settings.attachments_visitor_max_mb": "访客单文件上限（MB）",
+    "settings.attachments_visitor_title": "网页聊天渠道（访客端）限制",
     "settings.general_description": "配置平台显示名称、Logo、联系邮箱和默认界面语言，保存后立即生效。",
     "settings.logo_hint": "PNG、JPEG 或 WebP，不超过 2 MB；同步显示在管理后台、登录页与浏览器标签图标",
     "settings.mail_description": "配置 Resend 发信服务，发件人邮箱所属域名需先在 Resend 完成验证；API Key 留空表示暂不外发（仅写入日志）。",
@@ -356,6 +392,7 @@ export type MessageId =
   | "change_owner.submit"
   | "change_owner.title"
   | "common.cancel"
+  | "common.retry"
   | "common.save"
   | "common.saved"
   | "features.add_override"
@@ -480,6 +517,23 @@ export type MessageId =
   | "profile.name"
   | "profile.tab_basic"
   | "profile.tab_password"
+  | "settings.attachments_audio_max_mb"
+  | "settings.attachments_description"
+  | "settings.attachments_file_max_mb"
+  | "settings.attachments_global_desc"
+  | "settings.attachments_global_title"
+  | "settings.attachments_image_max_mb"
+  | "settings.attachments_load_failed"
+  | "settings.attachments_max_count"
+  | "settings.attachments_max_count_hint"
+  | "settings.attachments_saved"
+  | "settings.attachments_server_cap"
+  | "settings.attachments_tab"
+  | "settings.attachments_video_max_mb"
+  | "settings.attachments_visitor_desc"
+  | "settings.attachments_visitor_effective"
+  | "settings.attachments_visitor_max_mb"
+  | "settings.attachments_visitor_title"
   | "settings.general_description"
   | "settings.logo_hint"
   | "settings.mail_description"

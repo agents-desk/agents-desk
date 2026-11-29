@@ -1,6 +1,7 @@
 import type {
   ConversationAttachmentDTO,
   ConversationAttachmentInput,
+  FileAttachmentLimits,
   File as UploadedFile,
 } from "@agents-desk/client/widget"
 import { ActionIcon, Box, Group, Loader, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core"
@@ -27,20 +28,22 @@ import { type MediaGalleryItem, saveMediaFile, toHostMediaPayload, toMediaGaller
 export const ATTACHMENT_ACCEPT =
   "image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov,audio/ogg,audio/mpeg,audio/mp4,audio/webm,audio/wav,audio/aac,audio/flac,.m4a,.opus,.pdf,.docx,.xlsx,.pptx,.doc,.xls,.ppt,.txt,.csv,.md,.log,.json,.zip"
 
-/** MAX_ATTACHMENTS 是单条消息最多附带的附件数量。 */
-export const MAX_ATTACHMENTS = 10
+/** DEFAULT_ATTACHMENT_LIMITS 是公开配置尚未返回前的兜底附件限制。 */
+export const DEFAULT_ATTACHMENT_LIMITS: FileAttachmentLimits = {
+  max_attachments: 10,
+  max_image_bytes: 10 * 1024 * 1024,
+  max_audio_bytes: 15 * 1024 * 1024,
+  max_file_bytes: 20 * 1024 * 1024,
+  max_video_bytes: 20 * 1024 * 1024,
+}
 
-const MAX_IMAGE_SIZE = 10 * 1024 * 1024
-const MAX_AUDIO_SIZE = 15 * 1024 * 1024
-const MAX_FILE_SIZE = 20 * 1024 * 1024
-const MAX_VIDEO_SIZE = 50 * 1024 * 1024
-
-/** attachmentMaxSize 返回文件允许的最大字节数：图片 10 MiB、音频 15 MiB、文件 20 MiB、视频 50 MiB。 */
-export function attachmentMaxSize(file: File): number {
-  if (file.type.startsWith("image/")) return MAX_IMAGE_SIZE
-  if (file.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(file.name)) return MAX_VIDEO_SIZE
-  if (file.type.startsWith("audio/") || /\.(ogg|oga|opus|mp3|m4a|wav|aac|flac)$/i.test(file.name)) return MAX_AUDIO_SIZE
-  return MAX_FILE_SIZE
+/** attachmentMaxSizeFor 根据服务端下发的访客附件限制返回单个文件允许的最大字节数。 */
+export function attachmentMaxSizeFor(limits: FileAttachmentLimits | undefined, file: File): number {
+  const effective = limits ?? DEFAULT_ATTACHMENT_LIMITS
+  if (file.type.startsWith("image/")) return effective.max_image_bytes
+  if (file.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(file.name)) return effective.max_video_bytes
+  if (file.type.startsWith("audio/") || /\.(ogg|oga|opus|mp3|m4a|wav|aac|flac)$/i.test(file.name)) return effective.max_audio_bytes
+  return effective.max_file_bytes
 }
 
 /** WidgetUploadedMedia 是聊天窗口上传一个媒体文件后的结果（含可选视频首帧封面和音视频元数据）。 */

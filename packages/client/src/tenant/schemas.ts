@@ -2739,7 +2739,7 @@ export const components = {
         "items": {
           "$ref": "#/components/schemas/ConversationAttachmentInput"
         },
-        "maxItems": 10,
+        "maxItems": 50,
         "type": "array"
       },
       "mentions": {
@@ -2786,7 +2786,7 @@ export const components = {
         "items": {
           "$ref": "#/components/schemas/ConversationAttachmentInput"
         },
-        "maxItems": 10,
+        "maxItems": 50,
         "type": "array"
       },
       "text": {
@@ -2844,7 +2844,7 @@ export const components = {
         "items": {
           "$ref": "#/components/schemas/ConversationAttachmentInput"
         },
-        "maxItems": 10,
+        "maxItems": 50,
         "type": "array"
       },
       "auto_translate": {
@@ -2907,7 +2907,7 @@ export const components = {
         "items": {
           "$ref": "#/components/schemas/ConversationAttachmentInput"
         },
-        "maxItems": 10,
+        "maxItems": 50,
         "type": "array"
       },
       "auto_translate": {

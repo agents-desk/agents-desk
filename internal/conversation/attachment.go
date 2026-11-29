@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 
@@ -22,27 +21,11 @@ import (
 	"github.com/go-tenon/tenon/v2/filesystem"
 	"github.com/go-tenon/tenon/v2/identity"
 	"github.com/go-tenon/tenon/v2/imgproxy"
+	"github.com/go-tenon/tenon/v2/settings"
 
 	"agents-desk/internal/channel"
-)
-
-const (
-	// MaxAttachments 是一条消息或内部备注最多附带的附件数量。
-	MaxAttachments = 10
-	// MaxImageSize 是单张图片附件的最大体积。
-	MaxImageSize = 10 * filesystem.MiB
-	// MaxThumbSize 是单张视频或文档封面缩略图的最大体积。
-	MaxThumbSize = 2 * filesystem.MiB
-	// MaxAudioSize 是单个音频或语音附件的最大体积。
-	MaxAudioSize = 15 * filesystem.MiB
-	// MaxFileSize 是单个常用文件附件的最大体积。
-	MaxFileSize = 20 * filesystem.MiB
-	// MaxVideoSize 是单个视频附件的最大体积。
-	MaxVideoSize = 50 * filesystem.MiB
-	// MaxImageDimension 是图片附件允许的最大边长（像素），避免异常像素炸弹。
-	MaxImageDimension = 10000
-	// MaxThumbDimension 是封面缩略图允许的最大边长（像素）。
-	MaxThumbDimension = 2048
+	"agents-desk/internal/contact"
+	"agents-desk/internal/file"
 )
 
 // ImageThumb 是时间线中图片缩略图的尺寸与格式：保持比例缩放到 480×480 以内，输出 WebP。
@@ -159,65 +142,47 @@ type PreviewAttachment struct {
 	Count int            `json:"count"`
 }
 
-// Media 是会话读写附件用到的文件服务、图片缩略图服务与签名器。测试中不涉及附件时可以为零值。
+// Media 是会话读写附件用到的文件服务、图片缩略图服务、签名器与平台附件策略。测试中不涉及附件时可以为零值。
 type Media struct {
-	Files  *filesystem.Service
-	Images *imgproxy.Proxy
-	Crypt  *crypt.Crypt
+	Files           *filesystem.Service
+	Images          *imgproxy.Proxy
+	Crypt           *crypt.Crypt
+	Attachments     *settings.Group[file.AttachmentPolicy]
+	ServerMaxUpload filesystem.ByteSize
 }
 
-// AttachmentAccept 返回消息与内部备注允许上传及确认的媒体白名单副本。
-func AttachmentAccept() *filesystem.Accept {
-	cp := attachmentAccept
-	cp.Types = slices.Clone(attachmentAccept.Types)
-	return &cp
+// Policy 读取当前平台附件策略；未注入设置组时返回默认策略。
+func (m Media) Policy(ctx context.Context) (file.AttachmentPolicy, error) {
+	if m.Attachments == nil {
+		return file.DefaultAttachmentPolicy, nil
+	}
+	return m.Attachments.Get(ctx)
 }
 
-// attachmentAccept 是消息和内部备注允许确认的附件白名单：图片（排除 SVG）、主流视频与音频/语音以及常用办公/文本/压缩文件。
-var attachmentAccept = filesystem.Accept{
-	Types: []string{
-		"image/png",
-		"image/jpeg",
-		"image/webp",
-		"image/gif",
-		"video/mp4",
-		"video/webm",
-		"video/quicktime",
-		"audio/ogg",
-		"audio/mpeg",
-		"audio/mp4",
-		"audio/webm",
-		"audio/wav",
-		"audio/aac",
-		"audio/flac",
-		"audio/amr",
-		"application/pdf",
-		"application/zip",
-		"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-		"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-		"application/vnd.openxmlformats-officedocument.presentationml.presentation",
-		"application/msword",
-		"application/vnd.ms-excel",
-		"application/vnd.ms-powerpoint",
-		"text/plain",
-		"text/csv",
-		"text/markdown",
-		"application/json",
-	},
-	MaxSize:      MaxVideoSize,
-	MaxDimension: MaxImageDimension,
+// MemberLimits 返回工作区成员与外部渠道拉取当前生效的附件限制。
+func (m Media) MemberLimits(ctx context.Context) (file.AttachmentLimits, error) {
+	p, err := m.Policy(ctx)
+	if err != nil {
+		return file.AttachmentLimits{}, err
+	}
+	return p.MemberLimits(m.ServerMaxUpload), nil
 }
 
-// thumbAccept 是视频或文档封面缩略图允许确认的白名单：仅常见静态/动图图片，限制体积和像素尺寸。
-var thumbAccept = filesystem.Accept{
-	Types: []string{
-		"image/png",
-		"image/jpeg",
-		"image/webp",
-		"image/gif",
-	},
-	MaxSize:      MaxThumbSize,
-	MaxDimension: MaxThumbDimension,
+// VisitorLimits 返回网页聊天渠道访客当前生效的附件限制。
+func (m Media) VisitorLimits(ctx context.Context) (file.AttachmentLimits, error) {
+	p, err := m.Policy(ctx)
+	if err != nil {
+		return file.AttachmentLimits{}, err
+	}
+	return p.VisitorLimits(m.ServerMaxUpload), nil
+}
+
+// LimitsFor 按提交者身份返回生效的附件限制：访客（contact.Type）受访客上限约束，其余走工作区成员上限。
+func (m Media) LimitsFor(ctx context.Context, owner identity.Subject) (file.AttachmentLimits, error) {
+	if owner.Type == contact.Type {
+		return m.VisitorLimits(ctx)
+	}
+	return m.MemberLimits(ctx)
 }
 
 // Attachment 是 timeline_attachments 表的领域记录：独立保存媒体元数据、主/封面存储指针与外部渠道懒拉取引用。
@@ -254,34 +219,25 @@ func requireMessageContent(text string, attachmentCount int) error {
 	return nil
 }
 
-// maxSizeForKind 返回指定媒体类型允许的最大文件体积。
-func maxSizeForKind(kind AttachmentKind) filesystem.ByteSize {
-	switch kind {
-	case AttachmentImage:
-		return MaxImageSize
-	case AttachmentVideo:
-		return MaxVideoSize
-	case AttachmentAudio:
-		return MaxAudioSize
-	default:
-		return MaxFileSize
-	}
-}
-
 // confirmAttachmentInputs 在事务 tx 中校验并确认客户端提交的媒体附件输入列表：
-// 主文件和可选封面都必须是 owner 自己上传、未过期、未绑定到其他消息且满足白名单与各类型体积上限。
+// 主文件和可选封面都必须是 owner 自己上传、未过期、未绑定到其他消息且满足白名单与动态附件策略上限。
 // 任何一项不合格时返回带字段 attachments[i] 的业务错误，由调用方事务回滚，所有文件保持 temporary 等待清理。
-func confirmAttachmentInputs(ctx context.Context, tx bun.IDB, files *filesystem.Service, owner identity.Subject, inputs []AttachmentInput) ([]*Attachment, error) {
+func confirmAttachmentInputs(ctx context.Context, tx bun.IDB, media Media, owner identity.Subject, inputs []AttachmentInput) ([]*Attachment, error) {
 	if len(inputs) == 0 {
 		return nil, nil
 	}
-	if len(inputs) > MaxAttachments {
+	limits, err := media.LimitsFor(ctx, owner)
+	if err != nil {
+		return nil, errors.Wrap(err, "load attachment limits")
+	}
+	if len(inputs) > limits.MaxAttachments {
 		return nil, filesystem.ErrNotAccepted.New(errorx.Field("attachments"))
 	}
-	if files == nil {
+	if media.Files == nil {
 		return nil, errors.New("conversation: filesystem service is required for attachments")
 	}
-	fs := files.WithDB(tx)
+	accept := limits.Accept()
+	fs := media.Files.WithDB(tx)
 	seen := make(map[uuid.UUID]struct{}, len(inputs)*2)
 	out := make([]*Attachment, 0, len(inputs))
 
@@ -308,7 +264,7 @@ func confirmAttachmentInputs(ctx context.Context, tx bun.IDB, files *filesystem.
 		}
 		seen[id] = struct{}{}
 
-		f, err := fs.Confirm(ctx, owner, id, attachmentAccept)
+		f, err := fs.Confirm(ctx, owner, id, accept)
 		if err != nil {
 			for _, known := range []*errorx.Template{filesystem.ErrNotFound, filesystem.ErrNotAccepted, filesystem.ErrNotUploaded} {
 				if errors.Is(err, known) {
@@ -321,7 +277,7 @@ func confirmAttachmentInputs(ctx context.Context, tx bun.IDB, files *filesystem.
 			return nil, err
 		}
 		kind := attachmentKind(f.ContentType)
-		if f.Size > int64(maxSizeForKind(kind)) {
+		if f.Size > limits.MaxBytesForKind(string(kind)) {
 			return nil, filesystem.ErrNotAccepted.New(errorx.Field(field))
 		}
 
@@ -336,7 +292,7 @@ func confirmAttachmentInputs(ctx context.Context, tx bun.IDB, files *filesystem.
 				return nil, filesystem.ErrNotAccepted.New(errorx.Field(field + ".thumb_file_id"))
 			}
 			seen[tid] = struct{}{}
-			tf, err := fs.Confirm(ctx, owner, tid, thumbAccept)
+			tf, err := fs.Confirm(ctx, owner, tid, file.ThumbAccept)
 			if err != nil {
 				for _, known := range []*errorx.Template{filesystem.ErrNotFound, filesystem.ErrNotAccepted, filesystem.ErrNotUploaded} {
 					if errors.Is(err, known) {
@@ -379,12 +335,12 @@ func confirmAttachmentInputs(ctx context.Context, tx bun.IDB, files *filesystem.
 }
 
 // buildIncomingAttachments 将外部渠道收到的媒体元数据转为待落库的 Attachment 记录，返回记录列表和是否需要异步拉取队列。
-func buildIncomingAttachments(channelID string, incoming []IncomingAttachment) ([]*Attachment, bool) {
+func buildIncomingAttachments(channelID string, incoming []IncomingAttachment, maxAttachments int) ([]*Attachment, bool) {
 	if len(incoming) == 0 {
 		return nil, false
 	}
-	if len(incoming) > MaxAttachments {
-		incoming = incoming[:MaxAttachments]
+	if maxAttachments > 0 && len(incoming) > maxAttachments {
+		incoming = incoming[:maxAttachments]
 	}
 	out := make([]*Attachment, 0, len(incoming))
 	needsIngest := false
@@ -720,15 +676,5 @@ func toChannelAttachments(list []AttachmentDTO) []channel.Attachment {
 
 // attachmentKind 根据 MIME 类型判断附件展示类型（图片、视频、音频或文件）。
 func attachmentKind(contentType string) AttachmentKind {
-	ct := strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
-	switch {
-	case strings.HasPrefix(ct, "image/"):
-		return AttachmentImage
-	case strings.HasPrefix(ct, "video/"):
-		return AttachmentVideo
-	case strings.HasPrefix(ct, "audio/"):
-		return AttachmentAudio
-	default:
-		return AttachmentFile
-	}
+	return AttachmentKind(file.ClassifyAttachmentKind("", contentType))
 }

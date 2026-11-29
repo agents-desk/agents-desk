@@ -18,7 +18,7 @@ import (
 // PublishTicketUpdateBody 是向客户可见工单发布公开进度的请求体。
 type PublishTicketUpdateBody struct {
 	Text        string            `json:"text,omitempty" maxLength:"10000" doc:"公开进度文字内容"`
-	Attachments []AttachmentInput `json:"attachments,omitempty" maxItems:"10" doc:"通过 /files 上传的媒体附件列表"`
+	Attachments []AttachmentInput `json:"attachments,omitempty" maxItems:"50" doc:"通过 /files 上传的媒体附件列表"`
 	Translation *Translation      `json:"translation,omitempty" doc:"成员在发送前校对或微调过的某一种目标语言译文；向该语言的受影响客户同步时直接使用该译文"`
 }
 
@@ -57,7 +57,7 @@ func (a *PublishTicketUpdate) Handle(ctx context.Context, sub identity.Subject, 
 		if tk.Visibility != tickettype.VisibilityAll {
 			return ErrPrivateTicket.New()
 		}
-		confirmed, err := confirmAttachmentInputs(ctx, tx, a.down.Media.Files, sub, body.Attachments)
+		confirmed, err := confirmAttachmentInputs(ctx, tx, a.down.Media, sub, body.Attachments)
 		if err != nil {
 			return err
 		}

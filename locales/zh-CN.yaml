@@ -439,6 +439,7 @@ activity.tenant.impersonated: "以「{{.member_name}}」的身份代为登录了
 activity.platform_settings.changed: "更新了平台设置（{{.changed}}）"
 activity.platform_settings.general_updated: "更新了平台常规设置（{{.changed}}）"
 activity.platform_settings.mail_updated: "更新了邮件服务设置（{{.changed}}）"
+activity.platform_settings.attachments_updated: "更新了附件策略设置（{{.changed}}）"
 activity.llm_budget.changed: "更新了工作区「{{.name}}」的模型预算上限（{{.changed}}）"
 activity.tgaccount.credentials_updated: "更新了工作区 Telegram 个人号 API 凭据设置（{{.changed}}）"
 activity.feature.changed: "更新了功能开关「{{.name}}」（{{.scope}}：{{.mode}}）"
@@ -521,6 +522,7 @@ activity.generation.tool_rejected: "拒绝了 AI 工具调用"
 platform_settings.invalid_email: 请输入有效的邮箱地址
 platform_settings.required_field: 启用 Resend 发信时此项不能为空
 platform_settings.mail_not_configured: 请先填写并保存有效的 Resend 发件邮箱与 API Key
+platform_settings.exceeds_server_limit: "不能超过服务器单文件硬顶（{{.max_mb}} MB）"
 platform_settings.language.zh-CN: 简体中文
 platform_settings.language.en: English
 

@@ -15,7 +15,7 @@ import (
 // MessageBody 是客户在聊天窗口中发消息的请求体：文字和附件不能同时为空。
 type MessageBody struct {
 	Text        string                         `json:"text,omitempty" maxLength:"10000"`
-	Attachments []conversation.AttachmentInput `json:"attachments,omitempty" maxItems:"10" doc:"通过 /files 上传的媒体附件列表"`
+	Attachments []conversation.AttachmentInput `json:"attachments,omitempty" maxItems:"50" doc:"通过 /files 上传的媒体附件列表"`
 	ClientID    string                         `json:"client_id,omitempty" pattern:"^[A-Za-z0-9_-]{1,64}$" doc:"聊天窗口为这条消息生成的编号；网络出错重发时带同一个编号，消息只记录一次"`
 	TicketID    string                         `json:"ticket_id,omitempty" format:"uuid" doc:"可选：客户从工单详情发起补充信息时附带的工单 ID，用于关联当前活跃会话并唤醒等待工单"`
 }

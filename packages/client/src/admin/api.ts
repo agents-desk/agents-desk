@@ -134,6 +134,34 @@ export interface File {
   url: string
 }
 
+export interface FileAttachmentLimits {
+  /** 单条消息或内部备注最多附带的附件数量 */
+  max_attachments: number
+  /** 单个音频或语音附件的最大字节数 */
+  max_audio_bytes: number
+  /** 单个常用文件附件的最大字节数 */
+  max_file_bytes: number
+  /** 单张图片附件的最大字节数 */
+  max_image_bytes: number
+  /** 单个视频附件的最大字节数 */
+  max_video_bytes: number
+}
+
+export interface FileAttachmentPolicy {
+  /** 单个音频或语音附件上限（MB） */
+  audio_max_mb: number
+  /** 单个常用文件附件上限（MB） */
+  file_max_mb: number
+  /** 单张图片附件上限（MB） */
+  image_max_mb: number
+  /** 单条消息或内部备注最多附带的附件数量 */
+  max_attachments: number
+  /** 单个视频附件上限（MB） */
+  video_max_mb: number
+  /** 网页聊天渠道访客单文件上限（MB）；实际生效取与对应媒体类型上限的较小值 */
+  visitor_max_mb: number
+}
+
 export interface FormFile {
   ContentType: string
   Filename: string
@@ -406,6 +434,23 @@ export interface PlatformoverviewUsageSummary {
   members_total: number
 }
 
+export interface PlatformsettingsAttachmentsSettingsDTO {
+  /** 单个音频或语音附件上限（MB） */
+  audio_max_mb: number
+  /** 单个常用文件附件上限（MB） */
+  file_max_mb: number
+  /** 单张图片附件上限（MB） */
+  image_max_mb: number
+  /** 单条消息或内部备注最多附带的附件数量 */
+  max_attachments: number
+  /** 服务器配置的单文件上传硬顶（MB），各项体积上限均不得超过此值 */
+  server_max_upload_mb: number
+  /** 单个视频附件上限（MB） */
+  video_max_mb: number
+  /** 网页聊天渠道访客单文件上限（MB）；实际生效取与对应媒体类型上限的较小值 */
+  visitor_max_mb: number
+}
+
 export interface PlatformsettingsGeneral {
   default_language: PlatformSettingsLanguage
   logo_file_id: string
@@ -420,6 +465,7 @@ export interface PlatformsettingsMail {
 }
 
 export interface PlatformsettingsPublicSite {
+  attachments: FileAttachmentLimits
   logo_url: string
   site_name: string
 }
@@ -874,6 +920,23 @@ export function createClient(options: ClientOptions) {
        */
       update: (id: string, body: PlatformadminUpdateInputBody): Promise<PlatformadminAdminDTO> =>
         rt.request<PlatformadminAdminDTO>({ method: "PUT", path: `/admins/${encodeURIComponent(id)}`, body }),
+    },
+    /** operationId 以 attachments- 开头的接口。 */
+    attachments: {
+      /**
+       * 读取附件设置
+       *
+       * GET /settings/attachments
+       */
+      settingsGet: (): Promise<PlatformsettingsAttachmentsSettingsDTO> =>
+        rt.request<PlatformsettingsAttachmentsSettingsDTO>({ method: "GET", path: `/settings/attachments` }),
+      /**
+       * 保存附件设置
+       *
+       * PUT /settings/attachments
+       */
+      settingsUpdate: (body: FileAttachmentPolicy): Promise<PlatformsettingsAttachmentsSettingsDTO> =>
+        rt.request<PlatformsettingsAttachmentsSettingsDTO>({ method: "PUT", path: `/settings/attachments`, body }),
     },
     /** operationId 以 audit- 开头的接口。 */
     audit: {

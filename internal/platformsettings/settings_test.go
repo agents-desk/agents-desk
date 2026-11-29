@@ -14,6 +14,7 @@ import (
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/emails"
+	"agents-desk/internal/file"
 	"agents-desk/internal/platformsettings"
 )
 
@@ -24,6 +25,7 @@ func TestGeneralAndMailSettings(t *testing.T) {
 
 	generalGroup := platformsettings.NewGeneralGroup(env.DB)
 	mailGroup := platformsettings.NewMailGroup(env.DB, env.Crypt)
+	attGroup := platformsettings.NewAttachmentsGroup(env.DB)
 
 	// 默认值
 	gotGeneral, err := generalGroup.Get(ctx)
@@ -59,9 +61,12 @@ func TestGeneralAndMailSettings(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	pub, err := platformsettings.NewGetPublicSite(generalGroup, env.Files).HTTP(ctx, &struct{}{})
+	pub, err := platformsettings.NewGetPublicSite(generalGroup, attGroup, env.Files, 50*filesystem.MiB).HTTP(ctx, &struct{}{})
 	if err != nil || pub.Body.SiteName != "Acme Desk" || !strings.HasPrefix(pub.Body.LogoURL, "/storage/") {
 		t.Fatalf("公开平台信息：%+v err=%v", pub, err)
+	}
+	if pub.Body.Attachments.MaxVideoBytes != int64(50*filesystem.MiB) || pub.Body.Attachments.MaxAttachments != 10 {
+		t.Fatalf("公开平台默认附件限制不符：%+v", pub.Body.Attachments)
 	}
 
 	// 清除平台 Logo 后公开地址为空
@@ -70,7 +75,7 @@ func TestGeneralAndMailSettings(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	pub, err = platformsettings.NewGetPublicSite(generalGroup, env.Files).HTTP(ctx, &struct{}{})
+	pub, err = platformsettings.NewGetPublicSite(generalGroup, attGroup, env.Files, 50*filesystem.MiB).HTTP(ctx, &struct{}{})
 	if err != nil || pub.Body.LogoURL != "" {
 		t.Fatalf("清除后公开 Logo 应为空：%+v err=%v", pub, err)
 	}
@@ -103,6 +108,69 @@ func TestGeneralAndMailSettings(t *testing.T) {
 	logs, err := activity.List(ctx, env.DB, activity.Query{Tenant: "", TargetType: "settings"})
 	if err != nil || len(logs.Items) != 3 {
 		t.Fatalf("期望 3 条设置日志，实际 %d err=%v", len(logs.Items), err)
+	}
+}
+
+func TestAttachmentsSettings(t *testing.T) {
+	t.Parallel()
+	env := apptest.New(t)
+	ctx := context.Background()
+
+	generalGroup := platformsettings.NewGeneralGroup(env.DB)
+	attGroup := platformsettings.NewAttachmentsGroup(env.DB)
+	serverMax := 30 * filesystem.MiB
+
+	got, err := platformsettings.NewGetAttachments(attGroup, serverMax).Handle(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AttachmentPolicy != file.DefaultAttachmentPolicy || got.ServerMaxUploadMB != 30 {
+		t.Fatalf("默认附件设置或硬顶不符：%+v", got)
+	}
+
+	save := platformsettings.NewSaveAttachments(env.DB, attGroup, serverMax)
+	// 超过服务器硬顶 30 MiB 应被拒绝
+	if _, err := save.Handle(ctx, apptest.Admin, file.AttachmentPolicy{
+		MaxAttachments: 12,
+		ImageMaxMB:     10,
+		AudioMaxMB:     15,
+		FileMaxMB:      20,
+		VideoMaxMB:     40,
+		VisitorMaxMB:   20,
+	}); !errors.Is(err, platformsettings.ErrExceedsServerLimit) {
+		t.Fatalf("超过服务器硬顶应返回 ErrExceedsServerLimit，实际 %v", err)
+	}
+
+	// 合法值保存成功并同步反映到公开站点接口与操作日志
+	next := file.AttachmentPolicy{
+		MaxAttachments: 15,
+		ImageMaxMB:     8,
+		AudioMaxMB:     12,
+		FileMaxMB:      18,
+		VideoMaxMB:     30,
+		VisitorMaxMB:   25,
+	}
+	saved, err := save.Handle(ctx, apptest.Admin, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.AttachmentPolicy != next || saved.ServerMaxUploadMB != 30 {
+		t.Fatalf("保存结果不符：%+v", saved)
+	}
+
+	pub, err := platformsettings.NewGetPublicSite(generalGroup, attGroup, env.Files, serverMax).HTTP(ctx, &struct{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pub.Body.Attachments.MaxAttachments != 15 ||
+		pub.Body.Attachments.MaxImageBytes != int64(8*filesystem.MiB) ||
+		pub.Body.Attachments.MaxVideoBytes != int64(30*filesystem.MiB) {
+		t.Fatalf("GET /site 未同步最新附件限制：%+v", pub.Body.Attachments)
+	}
+
+	logs, err := activity.List(ctx, env.DB, activity.Query{Tenant: "", TargetType: "settings", TargetID: "attachments"})
+	if err != nil || len(logs.Items) != 1 || logs.Items[0].Event != "platform_settings.attachments_updated" {
+		t.Fatalf("期望记录 1 条附件设置审计日志，实际 %+v err=%v", logs.Items, err)
 	}
 }
 
