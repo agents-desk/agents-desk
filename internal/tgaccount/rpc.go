@@ -62,21 +62,26 @@ func (e *rpcTGError) Error() string { return e.msg }
 func (e *rpcTGError) Unwrap() error { return e.tgErr }
 
 type accountRPCRequest struct {
-	Op         string              `json:"op"`
-	Peer       Peer                `json:"peer,omitempty"`
-	Text       string              `json:"text,omitempty"`
-	Attachment *channel.Attachment `json:"attachment,omitempty"`
-	Caption    string              `json:"caption,omitempty"`
-	RandomID   int64               `json:"random_id,omitempty"`
-	MediaRef   string              `json:"media_ref,omitempty"`
-	MaxBytes   int64               `json:"max_bytes,omitempty"`
-	OffsetID   int                 `json:"offset_id,omitempty"`
-	Limit      int                 `json:"limit,omitempty"`
-	Muted      bool                `json:"muted,omitempty"`
+	Op           string              `json:"op"`
+	Peer         Peer                `json:"peer,omitempty"`
+	Text         string              `json:"text,omitempty"`
+	Attachment   *channel.Attachment `json:"attachment,omitempty"`
+	Caption      string              `json:"caption,omitempty"`
+	ReplyToMsgID int                 `json:"reply_to_msg_id,omitempty"`
+	RandomID     int64               `json:"random_id,omitempty"`
+	MessageID    int                 `json:"message_id,omitempty"`
+	MessageIDs   []int               `json:"message_ids,omitempty"`
+	Revoke       bool                `json:"revoke,omitempty"`
+	MediaRef     string              `json:"media_ref,omitempty"`
+	MaxBytes     int64               `json:"max_bytes,omitempty"`
+	OffsetID     int                 `json:"offset_id,omitempty"`
+	Limit        int                 `json:"limit,omitempty"`
+	Muted        bool                `json:"muted,omitempty"`
 }
 
 type accountRPCResponse struct {
 	MessageID   int               `json:"message_id,omitempty"`
+	EditedAt    *time.Time        `json:"edited_at,omitempty"`
 	Dialogs     []DialogEntry     `json:"dialogs,omitempty"`
 	History     []IncomingMessage `json:"history,omitempty"`
 	MediaFileID string            `json:"media_file_id,omitempty"`
@@ -117,6 +122,12 @@ func encodeRPCError(err error) *rpcError {
 		out.Code = channel.ErrMediaUnavailable.Code()
 	case errors.Is(err, channel.ErrMediaTooLarge):
 		out.Code = channel.ErrMediaTooLarge.Code()
+	case errors.Is(err, channel.ErrEditExpired):
+		out.Code = channel.ErrEditExpired.Code()
+	case errors.Is(err, channel.ErrEditForbidden):
+		out.Code = channel.ErrEditForbidden.Code()
+	case errors.Is(err, channel.ErrDeleteForbidden):
+		out.Code = channel.ErrDeleteForbidden.Code()
 	case errors.Is(err, ErrPeerNotFound):
 		out.Code = ErrPeerNotFound.Code()
 	case errors.Is(err, ErrLoginNotFound):
@@ -175,6 +186,12 @@ func decodeRPCError(re *rpcError) error {
 		err = channel.ErrMediaUnavailable.Wrap(cause)
 	case channel.ErrMediaTooLarge.Code():
 		err = channel.ErrMediaTooLarge.Wrap(cause)
+	case channel.ErrEditExpired.Code():
+		err = channel.ErrEditExpired.Wrap(cause)
+	case channel.ErrEditForbidden.Code():
+		err = channel.ErrEditForbidden.Wrap(cause)
+	case channel.ErrDeleteForbidden.Code():
+		err = channel.ErrDeleteForbidden.Wrap(cause)
 	case ErrPeerNotFound.Code():
 		err = ErrPeerNotFound.Wrap(cause)
 	case ErrLoginNotFound.Code():
@@ -254,7 +271,7 @@ func (m *Manager) handleAccountRPC(ctx context.Context, ch *channel.Channel, cli
 	var resp accountRPCResponse
 	switch req.Op {
 	case "send_text":
-		msgID, err := cli.SendText(callCtx, req.Peer, req.Text, req.RandomID)
+		msgID, err := cli.SendText(callCtx, req.Peer, req.Text, req.ReplyToMsgID, req.RandomID)
 		if err != nil {
 			resp.Error = encodeRPCError(err)
 		} else {
@@ -275,12 +292,23 @@ func (m *Manager) handleAccountRPC(ctx context.Context, ch *channel.Channel, cli
 			resp.Error = encodeRPCError(errors.Wrap(err, "open attachment file"))
 			break
 		}
-		msgID, err := cli.SendMedia(callCtx, req.Peer, *req.Attachment, rc, req.Caption, req.RandomID)
+		msgID, err := cli.SendMedia(callCtx, req.Peer, *req.Attachment, rc, req.Caption, req.ReplyToMsgID, req.RandomID)
 		_ = rc.Close()
 		if err != nil {
 			resp.Error = encodeRPCError(err)
 		} else {
 			resp.MessageID = msgID
+		}
+	case "edit_message":
+		editedAt, err := cli.EditMessage(callCtx, req.Peer, req.MessageID, req.Text)
+		if err != nil {
+			resp.Error = encodeRPCError(err)
+		} else {
+			resp.EditedAt = &editedAt
+		}
+	case "delete_messages":
+		if err := cli.DeleteMessages(callCtx, req.Peer, req.MessageIDs, req.Revoke); err != nil {
+			resp.Error = encodeRPCError(err)
 		}
 	case "fetch_media":
 		if m.files == nil {

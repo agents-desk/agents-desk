@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/go-chi/chi/v5"
@@ -43,9 +44,10 @@ func NewWebhook(db *bun.DB, c *crypt.Crypt, receive *conversation.Receive, down 
 }
 
 type updatePayload struct {
-	UpdateID     int64              `json:"update_id"`
-	Message      *incomingMsg       `json:"message"`
-	MyChatMember *chatMemberUpdated `json:"my_chat_member"`
+	UpdateID      int64              `json:"update_id"`
+	Message       *incomingMsg       `json:"message"`
+	EditedMessage *incomingMsg       `json:"edited_message"`
+	MyChatMember  *chatMemberUpdated `json:"my_chat_member"`
 }
 
 type chatMemberUpdated struct {
@@ -68,6 +70,7 @@ type repliedMsg struct {
 
 type incomingMsg struct {
 	MessageID       int64          `json:"message_id"`
+	EditDate        int64          `json:"edit_date"`
 	From            *telegramUser  `json:"from"`
 	Chat            telegramChat   `json:"chat"`
 	Text            string         `json:"text"`
@@ -228,6 +231,34 @@ func (h *Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"ok":true}`))
 		return
 	}
+	if upd.EditedMessage != nil && upd.EditedMessage.Chat.ID != 0 && upd.EditedMessage.MessageID > 0 {
+		emsg := upd.EditedMessage
+		chatID := strconv.FormatInt(emsg.Chat.ID, 10)
+		text := firstNonEmpty(emsg.Text, emsg.Caption)
+		if emsg.Chat.Type == "group" || emsg.Chat.Type == "supergroup" {
+			text = stripBotMention(text, s.BotUsername)
+		}
+		editedAt := time.Now().UTC()
+		if emsg.EditDate > 0 {
+			editedAt = time.Unix(emsg.EditDate, 0).UTC()
+		}
+		if _, err := conversation.NewSyncExternalEdit(h.db, h.down).Handle(ctx, conversation.SyncExternalEditParams{
+			TenantID:      ch.TenantID,
+			ChannelID:     ch.ID,
+			ScopeKey:      chatID,
+			ExternalMsgID: strconv.FormatInt(emsg.MessageID, 10),
+			Text:          text,
+			EditedAt:      editedAt,
+		}); err != nil {
+			slog.ErrorContext(ctx, "sync telegram edited message failed", "channel_id", id, "message_id", emsg.MessageID, "error", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+		return
+	}
 	if upd.Message == nil || upd.Message.Chat.ID == 0 {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -332,6 +363,7 @@ func (h *Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		From:                fromID,
 		FromName:            fromName,
 		ExternalID:          extMsgID,
+		ExternalRefs:        []channel.ExternalRef{{ScopeKey: chatID, MessageID: strconv.FormatInt(msg.MessageID, 10), Seq: 0}},
 		ReplyToExternalID:   replyToExtID,
 		Text:                text,
 		IncomingAttachments: incoming,

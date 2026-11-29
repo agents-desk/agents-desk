@@ -30,15 +30,17 @@ import (
 // 连接器要用会话标识拼出前缀，例如 chatID:messageID；不带前缀会把别的会话的同号消息当成重复丢弃。
 type ReceiveParams struct {
 	ChannelID           string
-	From                string     // 发言人在渠道中的外部编号
-	FromName            string     // 发言人在渠道中显示的名字
-	FromAvatarURL       string     // 可选：发言人头像地址
-	ExternalID          string     // 消息在渠道中的编号，用来去重；渠道没有编号时为空
-	ExternalChatID      string     // 群聊或个人号会话在外部渠道中的唯一标识（如 Telegram chat_id、企微 chatid）
-	IsGroup             bool       // 是否为群聊消息（公共渠道走外部群路由；个人商务渠道走外部商务群）
-	ChatTitle           string     // 可选：外部群的名称，收到消息时同步更新
-	FromOwner           bool       // 可选：由个人渠道归属成员在外部客户端发出的同步消息
-	CreatedAt           *time.Time // 可选：外部消息原始时间（用于历史消息同步）；为空时取当前时间
+	From                string                // 发言人在渠道中的外部编号
+	FromName            string                // 发言人在渠道中显示的名字
+	FromAvatarURL       string                // 可选：发言人头像地址
+	ExternalID          string                // 消息在渠道中的编号，用来去重；渠道没有编号时为空
+	ExternalChatID      string                // 群聊或个人号会话在外部渠道中的唯一标识（如 Telegram chat_id、企微 chatid）
+	IsGroup             bool                  // 是否为群聊消息（公共渠道走外部群路由；个人商务渠道走外部商务群）
+	ChatTitle           string                // 可选：外部群的名称，收到消息时同步更新
+	FromOwner           bool                  // 可选：由个人渠道归属成员在外部客户端发出的同步消息
+	CreatedAt           *time.Time            // 可选：外部消息原始时间（用于历史消息同步）；为空时取当前时间
+	EditedAt            *time.Time            // 可选：外部历史消息已有的最近一次编辑时间
+	ExternalRefs        []channel.ExternalRef // 可选：该消息在外部渠道中的结构化消息编号引用（写入 timeline_item_external_refs）
 	Text                string
 	Attachments         []AttachmentInput    // 客户端通过 /files 上传的已就绪媒体附件（在写入事务中确认）
 	IncomingAttachments []IncomingAttachment // 外部渠道收到的媒体元数据（不阻塞入站，由队列自动拉取或按需拉取）
@@ -262,6 +264,9 @@ func NewReceive(db *bun.DB, registry channel.Registry, down Downstream) *Receive
 	return &Receive{db: db, registry: registry, down: down}
 }
 
+// Downstream 返回写入动作绑定的下游配置，供渠道管理器复用外部编辑与删除同步动作。
+func (a *Receive) Downstream() Downstream { return a.down }
+
 // Handle 在 sub 所在的工作区中写入渠道 p.ChannelID 收到的消息。
 // 公共渠道按“单聊按 (audience, contact) 最多一条活跃会话 / 群内 @ 按 external_group 最多一条活跃会话”归并：
 //   - 已存在未关闭会话（open/snoozed）时直接归入（稍后处理自动恢复为打开）；
@@ -396,7 +401,7 @@ func (a *Receive) receiveDirectService(ctx context.Context, tx database.Tx, sub 
 		ext := p.ExternalID
 		msg.ExternalID = &ext
 	}
-	return a.finalizeServiceInbound(ctx, tx, c, ch, msg, meta, allAttachments, needsIngest, p.TicketID, at)
+	return a.finalizeServiceInbound(ctx, tx, c, ch, msg, meta, allAttachments, needsIngest, p, at)
 }
 
 // receiveExternalGroup 在事务 tx 中写入公共机器人渠道在第三方群内收到的 @ 机器人或命令消息。
@@ -462,7 +467,7 @@ func (a *Receive) receiveExternalGroup(ctx context.Context, tx database.Tx, sub 
 		ext := p.ExternalID
 		msg.ExternalID = &ext
 	}
-	return a.finalizeServiceInbound(ctx, tx, c, ch, msg, meta, allAttachments, needsIngest, p.TicketID, at)
+	return a.finalizeServiceInbound(ctx, tx, c, ch, msg, meta, allAttachments, needsIngest, p, at)
 }
 
 // receiveServiceMeta 描述匹配或新建服务型会话后的入站路由与打开状态结果。
@@ -475,7 +480,7 @@ type receiveServiceMeta struct {
 // finalizeServiceInbound 完成服务型会话（单聊或外部群）入站的公共状态流转、自动指派、轮次、附件、提交与等待工单唤醒。
 func (a *Receive) finalizeServiceInbound(
 	ctx context.Context, tx database.Tx, c *Conversation, ch *channel.Channel, msg *Item,
-	meta receiveServiceMeta, allAttachments []*Attachment, needsIngest bool, ticketID string, at time.Time,
+	meta receiveServiceMeta, allAttachments []*Attachment, needsIngest bool, p ReceiveParams, at time.Time,
 ) (*Received, error) {
 	items := make([]*Item, 0, 3)
 	reopened := false
@@ -537,6 +542,16 @@ func (a *Receive) finalizeServiceInbound(
 	if err := insertAttachments(ctx, tx, c.TenantID, c.ID, msg.ID, allAttachments); err != nil {
 		return nil, err
 	}
+	if err := insertExternalRefs(ctx, tx, c.TenantID, c.ID, ch.ID, msg.ID, p.ExternalRefs, at); err != nil {
+		return nil, err
+	}
+	if p.EditedAt != nil && !p.EditedAt.IsZero() {
+		if _, err := tx.NewRaw(`INSERT INTO message_revisions (item_id, revision, tenant_id, conversation_id, text, original_text, language, editor_type, editor_id, source, created_at)
+			VALUES (?, 1, ?, ?, ?, '', '', ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+			msg.ID, c.TenantID, c.ID, msg.Content.Text, string(msg.ActorType), msg.ActorID, mutationSourceExternal, *p.EditedAt).Exec(ctx); err != nil {
+			return nil, errors.Wrap(err, "insert initial external revision")
+		}
+	}
 	if needsIngest {
 		if err := MediaIngestTopic.Publish(ctx, tx, MediaIngestJob{
 			TenantID: c.TenantID, ConversationID: c.ID, ItemID: msg.ID,
@@ -544,7 +559,7 @@ func (a *Receive) finalizeServiceInbound(
 			return nil, errors.Wrap(err, "publish media ingest job")
 		}
 	}
-	if err := resumeWaitingTickets(ctx, tx, a.down, c.TenantID, c, ticketID, at); err != nil {
+	if err := resumeWaitingTickets(ctx, tx, a.down, c.TenantID, c, p.TicketID, at); err != nil {
 		return nil, err
 	}
 	dtos, err := toItemDTOs(ctx, tx, a.down.Media, []Item{*msg})
@@ -1022,6 +1037,16 @@ func (a *Receive) receiveExternalChat(ctx context.Context, tx database.Tx, sub i
 	}
 	if err := insertAttachments(ctx, tx, c.TenantID, c.ID, msg.ID, allAttachments); err != nil {
 		return nil, err
+	}
+	if err := insertExternalRefs(ctx, tx, c.TenantID, c.ID, ch.ID, msg.ID, p.ExternalRefs, at); err != nil {
+		return nil, err
+	}
+	if p.EditedAt != nil && !p.EditedAt.IsZero() {
+		if _, err := tx.NewRaw(`INSERT INTO message_revisions (item_id, revision, tenant_id, conversation_id, text, original_text, language, editor_type, editor_id, source, created_at)
+			VALUES (?, 1, ?, ?, ?, '', '', ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+			msg.ID, c.TenantID, c.ID, msg.Content.Text, string(msg.ActorType), msg.ActorID, mutationSourceExternal, *p.EditedAt).Exec(ctx); err != nil {
+			return nil, errors.Wrap(err, "insert initial external chat revision")
+		}
 	}
 	if needsIngest && !p.Backfill {
 		if err := MediaIngestTopic.Publish(ctx, tx, MediaIngestJob{

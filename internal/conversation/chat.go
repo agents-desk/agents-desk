@@ -99,7 +99,6 @@ type ChatDTO struct {
 	PreviewAttachment   *PreviewAttachment   `json:"preview_attachment,omitempty"`
 	PreviewItemID       string               `json:"preview_item_id,omitempty"`
 	PreviewUntranslated bool                 `json:"preview_untranslated,omitempty"`
-	PreviewRecalled     bool                 `json:"preview_recalled,omitempty" doc:"最后一条消息是否已撤回"`
 	Match               *SearchMatch         `json:"match,omitempty" doc:"按关键词搜索聊天记录时命中的代表性消息与高亮摘要"`
 	MatchCount          int                  `json:"match_count,omitempty" doc:"按关键词搜索时该聊天中命中的消息总条数"`
 	LastMessageAt       time.Time            `json:"last_message_at"`
@@ -286,14 +285,15 @@ func toChatDTOs(ctx context.Context, db bun.IDB, files *filesystem.Service, sub 
 		return nil, err
 	}
 	var lasts []Item
-	err = db.NewRaw(`SELECT DISTINCT ON (conversation_id) * FROM timeline_items
-		WHERE conversation_id IN (?) AND kind = ? ORDER BY conversation_id, (actor_type = ?), seq DESC`,
+	err = db.NewRaw(`SELECT DISTINCT ON (ti.conversation_id) ti.* FROM timeline_items ti
+		WHERE ti.conversation_id IN (?) AND ti.kind = ?
+			AND NOT EXISTS (SELECT 1 FROM message_deletions md WHERE md.item_id = ti.id)
+		ORDER BY ti.conversation_id, (ti.actor_type = ?), ti.seq DESC`,
 		bun.In(ids), Message, SystemActor).Scan(ctx, &lasts)
 	if err != nil {
 		return nil, errors.Wrap(err, "load chat previews")
 	}
-	previewRecalled, err := applyPreviewProjections(ctx, db, lasts)
-	if err != nil {
+	if err := applyPreviewRevisions(ctx, db, lasts); err != nil {
 		return nil, err
 	}
 	previews := make(map[string]*Item, len(lasts))
@@ -478,15 +478,11 @@ func toChatDTOs(ctx context.Context, db bun.IDB, files *filesystem.Service, sub 
 				actor.Name = botNames[p.ActorID]
 			}
 			dto.PreviewActor = &actor
-			if previewRecalled[p.ID] {
-				dto.PreviewRecalled = true
-			} else {
-				dto.Preview = previewText(p, sub.ID, language)
-				dto.PreviewAttachment = previewAttachments[p.ID]
-				if untranslated(p, sub.ID, language) {
-					dto.PreviewItemID = p.ID
-					dto.PreviewUntranslated = true
-				}
+			dto.Preview = previewText(p, sub.ID, language)
+			dto.PreviewAttachment = previewAttachments[p.ID]
+			if untranslated(p, sub.ID, language) {
+				dto.PreviewItemID = p.ID
+				dto.PreviewUntranslated = true
 			}
 		}
 		out[i] = dto
@@ -509,6 +505,7 @@ func chatUnreadCounts(ctx context.Context, db bun.IDB, sub identity.Subject, ids
 		LEFT JOIN conversation_reads r ON r.conversation_id = t.conversation_id AND r.member_id = ?
 		WHERE t.tenant_id = ? AND t.conversation_id IN (?) AND t.kind IN (?, ?) AND t.actor_type <> ?
 			AND NOT (t.actor_type = ? AND t.actor_id = ?)
+			AND NOT EXISTS (SELECT 1 FROM message_deletions md WHERE md.item_id = t.id)
 			AND t.seq > coalesce(r.last_read_seq, 0)
 		GROUP BY t.conversation_id`,
 		sub.ID, sub.Tenant, bun.In(ids), Message, Note, SystemActor, MemberActor, sub.ID).Scan(ctx, &rows)

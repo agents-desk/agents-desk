@@ -27,9 +27,9 @@ func (*captureConnector) Capabilities() channel.Capabilities {
 	return channel.Capabilities{MessageTypes: []string{"text"}}
 }
 
-func (c *captureConnector) Send(_ context.Context, msg channel.Outgoing) (string, bool, error) {
+func (c *captureConnector) Send(_ context.Context, msg channel.Outgoing) (channel.SendResult, error) {
 	c.sent = append(c.sent, msg)
-	return "ext-1", true, nil
+	return channel.SendResult{ExternalID: "ext-1", Delivered: true}, nil
 }
 
 // TestDeliverAutoTranslate 验证折叠态秒发消息后，Deliver.Job 在后台自动翻译正文、更新 timeline_items.content、

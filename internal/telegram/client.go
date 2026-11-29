@@ -215,17 +215,99 @@ func (c *Client) GetMe(ctx context.Context, botToken string) (BotInfo, error) {
 	return me, nil
 }
 
-// SetWebhook 把 Bot 的 Webhook 设为 targetURL，带上 secretToken 鉴权头，订阅 message 与 my_chat_member 事件。
+// SetWebhook 把 Bot 的 Webhook 设为 targetURL，带上 secretToken 鉴权头，订阅 message、edited_message 与 my_chat_member 事件。
 func (c *Client) SetWebhook(ctx context.Context, botToken, targetURL, secretToken string) error {
 	_, _, desc, err := c.callJSON(ctx, botToken, "setWebhook", map[string]any{
 		"url":             targetURL,
 		"secret_token":    secretToken,
-		"allowed_updates": []string{"message", "my_chat_member"},
+		"allowed_updates": []string{"message", "edited_message", "my_chat_member"},
 	})
 	if err != nil {
 		return ErrWebhookFailed.New(errorx.Public("reason", firstNonEmpty(desc, err.Error())))
 	}
 	return nil
+}
+
+// EditMessageText 调用 Telegram Bot API editMessageText 修改文本消息正文；远端返回“message is not modified”时视为幂等成功。
+func (c *Client) EditMessageText(ctx context.Context, botToken, chatID string, messageID int64, text string, parseMode string) (time.Time, error) {
+	payload := map[string]any{
+		"chat_id":    chatID,
+		"message_id": messageID,
+		"text":       text,
+	}
+	if parseMode != "" {
+		payload["parse_mode"] = parseMode
+	}
+	res, code, desc, err := c.callJSON(ctx, botToken, "editMessageText", payload)
+	if err != nil {
+		if strings.Contains(strings.ToLower(desc), "message is not modified") {
+			return time.Now().UTC(), nil
+		}
+		return time.Time{}, classifySendError(code, desc, errors.Wrap(err, "telegram editMessageText"))
+	}
+	return decodeEditDate(res), nil
+}
+
+// EditMessageCaption 调用 Telegram Bot API editMessageCaption 修改媒体消息说明文字；远端返回“message is not modified”时视为幂等成功。
+func (c *Client) EditMessageCaption(ctx context.Context, botToken, chatID string, messageID int64, caption string, parseMode string) (time.Time, error) {
+	payload := map[string]any{
+		"chat_id":    chatID,
+		"message_id": messageID,
+		"caption":    caption,
+	}
+	if parseMode != "" {
+		payload["parse_mode"] = parseMode
+	}
+	res, code, desc, err := c.callJSON(ctx, botToken, "editMessageCaption", payload)
+	if err != nil {
+		if strings.Contains(strings.ToLower(desc), "message is not modified") {
+			return time.Now().UTC(), nil
+		}
+		return time.Time{}, classifySendError(code, desc, errors.Wrap(err, "telegram editMessageCaption"))
+	}
+	return decodeEditDate(res), nil
+}
+
+// DeleteMessages 调用 Telegram Bot API deleteMessages（批量）或 deleteMessage（单条）删除消息；远端提示消息不存在时视为幂等成功。
+func (c *Client) DeleteMessages(ctx context.Context, botToken, chatID string, messageIDs []int64) error {
+	if len(messageIDs) == 0 {
+		return nil
+	}
+	var (
+		code int
+		desc string
+		err  error
+	)
+	if len(messageIDs) == 1 {
+		_, code, desc, err = c.callJSON(ctx, botToken, "deleteMessage", map[string]any{
+			"chat_id":    chatID,
+			"message_id": messageIDs[0],
+		})
+	} else {
+		_, code, desc, err = c.callJSON(ctx, botToken, "deleteMessages", map[string]any{
+			"chat_id":     chatID,
+			"message_ids": messageIDs,
+		})
+	}
+	if err != nil {
+		lower := strings.ToLower(desc)
+		if strings.Contains(lower, "message to delete not found") || strings.Contains(lower, "message_id_invalid") {
+			return nil
+		}
+		return classifySendError(code, desc, errors.Wrap(err, "telegram deleteMessages"))
+	}
+	return nil
+}
+
+// decodeEditDate 从 Bot API 返回的 Message JSON 中提取 edit_date，缺失时回退为当前 UTC 时间。
+func decodeEditDate(res json.RawMessage) time.Time {
+	var m struct {
+		EditDate int64 `json:"edit_date"`
+	}
+	if err := json.Unmarshal(res, &m); err == nil && m.EditDate > 0 {
+		return time.Unix(m.EditDate, 0).UTC()
+	}
+	return time.Now().UTC()
 }
 
 // DeleteWebhook 移除 Bot 的 Webhook（停用直连渠道时调用）。

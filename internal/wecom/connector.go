@@ -39,13 +39,13 @@ func (connector) Capabilities() channel.Capabilities {
 }
 
 // Send 将坐席或系统的回复经企业微信长连接发出（本机未持有连接时通过 NATS 转发到持有连接的实例）。
-func (c connector) Send(ctx context.Context, m channel.Outgoing) (string, bool, error) {
+func (c connector) Send(ctx context.Context, m channel.Outgoing) (channel.SendResult, error) {
 	targetTo := strings.TrimSpace(m.Target.ExternalTo)
 	if targetTo == "" {
 		targetTo = strings.TrimSpace(m.ExternalTo)
 	}
 	if targetTo == "" {
-		return "", false, errors.New("wecom: empty recipient target")
+		return channel.SendResult{}, errors.New("wecom: empty recipient target")
 	}
 	targetKind := m.Target.Kind
 	if targetKind == "" {
@@ -80,34 +80,34 @@ func (c connector) Send(ctx context.Context, m channel.Outgoing) (string, bool, 
 	if r := c.mgr.localRunner(m.Channel.ID); r != nil && r.getConn() != nil {
 		extID, err := c.mgr.executeSend(ctx, r, req)
 		if err != nil {
-			return "", false, err
+			return channel.SendResult{}, err
 		}
-		return extID, true, nil
+		return channel.SendResult{ExternalID: extID, Delivered: true}, nil
 	}
 
 	// 2. 本进程未持有连接时，经 NATS 转发给持有该机器人租约的实例
 	if c.mgr.nc != nil {
 		payload, err := json.Marshal(req)
 		if err != nil {
-			return "", false, errors.Wrap(err, "encode wecom send rpc")
+			return channel.SendResult{}, errors.Wrap(err, "encode wecom send rpc")
 		}
 		rpcCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		msg, err := c.mgr.nc.RequestWithContext(rpcCtx, natsSendPrefix+m.Channel.ID, payload)
 		if err != nil {
-			return "", false, ErrNotConnected.Wrap(err)
+			return channel.SendResult{}, ErrNotConnected.Wrap(err)
 		}
 		var resp sendRPCResponse
 		if err := json.Unmarshal(msg.Data, &resp); err != nil {
-			return "", false, errors.Wrap(err, "decode wecom send rpc response")
+			return channel.SendResult{}, errors.Wrap(err, "decode wecom send rpc response")
 		}
 		if resp.Error != "" {
-			return "", false, errors.New(resp.Error)
+			return channel.SendResult{}, errors.New(resp.Error)
 		}
-		return resp.ExternalID, true, nil
+		return channel.SendResult{ExternalID: resp.ExternalID, Delivered: true}, nil
 	}
 
-	return "", false, ErrNotConnected.New()
+	return channel.SendResult{}, ErrNotConnected.New()
 }
 
 // FetchMedia 实现 channel.MediaFetcher：使用受 SSRF 防护的 HTTP 客户端拉取企微媒体并在携带 aeskey 时解密。

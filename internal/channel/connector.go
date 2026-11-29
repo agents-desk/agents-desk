@@ -3,9 +3,13 @@ package channel
 import (
 	"context"
 	"io"
+	"time"
 
 	"github.com/cockroachdb/errors"
+	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/go-tenon/tenon/v2/contract"
+	"github.com/go-tenon/tenon/v2/enum"
 	"github.com/go-tenon/tenon/v2/errorx"
 )
 
@@ -14,7 +18,78 @@ var (
 	ErrMediaTooLarge = errorx.Define(errorx.InvalidArgument, "channel.media_too_large")
 	// ErrMediaUnavailable 是外部渠道上的媒体已失效、被删除或渠道不支持按需拉取。
 	ErrMediaUnavailable = errorx.Define(errorx.NotFound, "channel.media_unavailable")
+	// ErrEditExpired 是远端渠道已超过该消息允许编辑的时间窗口。
+	ErrEditExpired = errorx.Define(errorx.Conflict, "channel.edit_expired")
+	// ErrEditForbidden 是远端渠道拒绝编辑该消息（例如无权限或消息类型不支持编辑）。
+	ErrEditForbidden = errorx.Define(errorx.PermissionDenied, "channel.edit_forbidden")
+	// ErrDeleteForbidden 是远端渠道拒绝删除该消息（例如在群聊中无管理员删除权限）。
+	ErrDeleteForbidden = errorx.Define(errorx.PermissionDenied, "channel.delete_forbidden")
 )
+
+// DeleteScope 是删除消息的作用范围。
+type DeleteScope string
+
+const (
+	DeleteForEveryone DeleteScope = "everyone" // 为会话双方或群内所有人删除
+	DeleteForSelf     DeleteScope = "self"     // 仅从本端账号的对话框删除，对方仍可见
+)
+
+// DeleteScopes 是全部消息删除作用范围，显示文字来自翻译文件的 channel.delete_scope.<范围>。
+var DeleteScopes = enum.New("channel.delete_scope", enum.Item(DeleteForEveryone), enum.Item(DeleteForSelf))
+
+// Schema 让 OpenAPI 中的 DeleteScope 只接受合法的删除作用范围。
+func (DeleteScope) Schema(r huma.Registry) *huma.Schema {
+	return contract.EnumSchema(r, DeleteScopes)
+}
+
+// ExternalRef 描述一条时间线项映射到外部渠道的单条消息身份。
+type ExternalRef struct {
+	ScopeKey  string // 外部消息 ID 命名空间（例如 Telegram 单聊/普通群为 "account"，超级群/频道为 "channel:<id>"，Bot 渠道为 "<chat_id>"）
+	MessageID string // 外部渠道中的消息编号
+	Seq       int    // 同一时间线项拆分为多条外部消息时的顺序号，0 为主消息
+}
+
+// SendResult 是连接器发出一条消息后的结构化结果。
+type SendResult struct {
+	ExternalID string        // 主外部消息编号
+	Refs       []ExternalRef // 该时间线项对应的全部外部消息引用（含相册多条消息）
+	Delivered  bool          // 为 true 表示发出即已送达
+}
+
+// EditMessageRequest 是向外部渠道发起原地编辑消息的请求。
+type EditMessageRequest struct {
+	Channel          *Channel
+	ConversationID   string
+	ConversationKind string
+	Target           DeliveryTarget
+	ItemID           string
+	Seq              int64
+	ScopeKey         string            // 主外部消息的命名空间
+	ExternalMsgID    string            // 主外部消息编号（seq=0）
+	HasMedia         bool              // 原消息是否附带媒体附件（用于区分正文编辑与媒体说明编辑）
+	Text             string            // 新的正文或媒体说明
+	Mentions         []ExternalMention // 可选：外部群 @ 提及
+}
+
+// DeleteMessagesRequest 是向外部渠道发起单条或批量删除消息的请求。
+type DeleteMessagesRequest struct {
+	Channel          *Channel
+	ConversationID   string
+	ConversationKind string
+	Target           DeliveryTarget
+	ItemIDs          []string
+	ScopeKey         string   // 待删外部消息的命名空间
+	ExternalMsgIDs   []string // 待删外部消息编号列表
+	Scope            DeleteScope
+}
+
+// MessageMutator 是支持原地编辑或删除已发出消息的渠道连接器可选接口。
+type MessageMutator interface {
+	// EditMessage 将外部渠道中的指定消息修改为新正文或媒体说明，返回远端确认的编辑时间。
+	EditMessage(ctx context.Context, req EditMessageRequest) (time.Time, error)
+	// DeleteMessages 在外部渠道中删除一批指定消息。
+	DeleteMessages(ctx context.Context, req DeleteMessagesRequest) error
+}
 
 // TransportMode 是渠道连接器的底层接入模式，由各连接器自行封装，核心业务层按 Capabilities 驱动而非按传输模式分支。
 type TransportMode string
@@ -28,16 +103,19 @@ const (
 
 // Capabilities 是连接器的能力声明，用于驱动自动化、收件箱回复交互、实时推送和媒体处理。
 type Capabilities struct {
-	Transport         TransportMode // 底层传输方式
-	MessageTypes      []string      // 支持的消息类型，例如 text、image、video、audio、file
-	ReadReceipts      bool          // 是否支持报告对方已读回执
-	SupportsDirect    bool          // 是否支持 1:1 单聊
-	SupportsGroup     bool          // 是否支持群内 @ 机器人或外部群聊
-	SupportsMention   bool          // 出站消息是否支持 @ 外部群发言人
-	SupportsReplyTo   bool          // 出站消息是否支持引用回复指定消息
-	SupportsRating    bool          // 是否支持会话关闭后向客户展示评价邀请
-	SupportsLeadForm  bool          // 是否支持向访客线索展示留资引导
-	SupportsStreaming bool          // 是否支持流式消息更新（企微智能机器人及未来 AI 流式回复）
+	Transport          TransportMode // 底层传输方式
+	MessageTypes       []string      // 支持的消息类型，例如 text、image、video、audio、file
+	ReadReceipts       bool          // 是否支持报告对方已读回执
+	SupportsDirect     bool          // 是否支持 1:1 单聊
+	SupportsGroup      bool          // 是否支持群内 @ 机器人或外部群聊
+	SupportsMention    bool          // 出站消息是否支持 @ 外部群发言人
+	SupportsReplyTo    bool          // 出站消息是否支持引用回复指定消息
+	SupportsEdit       bool          // 是否支持原地编辑消息正文或媒体说明
+	SupportsDelete     bool          // 是否支持删除已发出消息
+	SupportsDeleteMode bool          // 是否区分双向删除（everyone）与仅本端删除（self）
+	SupportsRating     bool          // 是否支持会话关闭后向客户展示评价邀请
+	SupportsLeadForm   bool          // 是否支持向访客线索展示留资引导
+	SupportsStreaming  bool          // 是否支持流式消息更新（企微智能机器人及未来 AI 流式回复）
 }
 
 // Attachment 是发到外部渠道的一条消息附带的媒体附件。
@@ -115,9 +193,9 @@ type MediaFetcher interface {
 type Connector interface {
 	// Capabilities 返回连接器的能力声明。
 	Capabilities() Capabilities
-	// Send 把消息 m 发到外部渠道，返回消息在渠道中的外部编号；delivered 为 true 表示发出即已送达。
+	// Send 把消息 m 发到外部渠道，返回外部编号、全部外部消息引用和送达状态。
 	// 同一条消息可能被调用多次，连接器按 m.ItemID 去重。
-	Send(ctx context.Context, m Outgoing) (externalID string, delivered bool, err error)
+	Send(ctx context.Context, m Outgoing) (SendResult, error)
 }
 
 // Runner 是需要后台常驻连接（如企微智能机器人 WebSocket、Telegram 个人号 MTProto）的渠道管理器统一生命周期接口。
@@ -157,23 +235,43 @@ func (r Registry) KindsWithTransport(mode TransportMode) []Kind {
 // TestConnector 是测试渠道的连接器：消息不发往任何地方，直接记为已送达。开发、演示和测试用。
 type TestConnector struct{}
 
-// Capabilities 返回测试渠道的能力：支持单聊、群内 @、引用与提及、评价与留资，没有已读回执。
+var _ MessageMutator = TestConnector{}
+
+// Capabilities 返回测试渠道的能力：支持单聊、群内 @、引用与提及、编辑与删除、评价与留资，没有已读回执。
 func (TestConnector) Capabilities() Capabilities {
 	return Capabilities{
-		Transport:        TransportVirtual,
-		MessageTypes:     []string{"text", "image", "video", "audio", "file"},
-		SupportsDirect:   true,
-		SupportsGroup:    true,
-		SupportsMention:  true,
-		SupportsReplyTo:  true,
-		SupportsRating:   true,
-		SupportsLeadForm: true,
+		Transport:          TransportVirtual,
+		MessageTypes:       []string{"text", "image", "video", "audio", "file"},
+		SupportsDirect:     true,
+		SupportsGroup:      true,
+		SupportsMention:    true,
+		SupportsReplyTo:    true,
+		SupportsEdit:       true,
+		SupportsDelete:     true,
+		SupportsDeleteMode: true,
+		SupportsRating:     true,
+		SupportsLeadForm:   true,
 	}
 }
 
 // Send 不发送，用时间线中的消息 ID 作为外部编号，并报告已送达。
-func (TestConnector) Send(_ context.Context, m Outgoing) (string, bool, error) {
-	return "test-" + m.ItemID, true, nil
+func (TestConnector) Send(_ context.Context, m Outgoing) (SendResult, error) {
+	id := "test-" + m.ItemID
+	return SendResult{
+		ExternalID: id,
+		Refs:       []ExternalRef{{ScopeKey: "test", MessageID: id, Seq: 0}},
+		Delivered:  true,
+	}, nil
+}
+
+// EditMessage 直接确认测试渠道中的消息编辑。
+func (TestConnector) EditMessage(_ context.Context, _ EditMessageRequest) (time.Time, error) {
+	return time.Now().UTC(), nil
+}
+
+// DeleteMessages 直接确认测试渠道中的消息删除。
+func (TestConnector) DeleteMessages(_ context.Context, _ DeleteMessagesRequest) error {
+	return nil
 }
 
 // DefaultRegistry 返回不依赖其他资源的内置连接器：测试渠道。需要资源的连接器（网页聊天插件、Telegram、企微等）由入口加入。

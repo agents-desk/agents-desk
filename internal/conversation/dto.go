@@ -53,7 +53,6 @@ type ConversationDTO struct {
 	// PreviewItemID 和 PreviewUntranslated 让会话列表也按“看到时补译”：这一行出现在页面上时请求补译 PreviewItemID
 	PreviewItemID       string         `json:"preview_item_id,omitempty" doc:"最后一条消息的 ID，只在它还缺我的语言的译文时给出"`
 	PreviewUntranslated bool           `json:"preview_untranslated,omitempty" doc:"最后一条消息是对方发来、还缺我的语言的译文的：preview 是原文，页面看到这一行时请求补译"`
-	PreviewRecalled     bool           `json:"preview_recalled,omitempty" doc:"最后一条消息是否已撤回"`
 	Unread              bool           `json:"unread" doc:"有我还没读到的消息或内部备注（不算我自己写的）"`
 	ReadSeq             int64          `json:"read_seq" doc:"我读到的位置：序号不大于它的项已读；会话页在它之后显示“新消息”分隔线"`
 	Muted               bool           `json:"muted" doc:"当前成员是否已将该会话设为静音免打扰"`
@@ -71,35 +70,32 @@ type ConversationOutput struct {
 
 // ItemDTO 是接口中时间线的一项。
 type ItemDTO struct {
-	ID            string           `json:"id"`
-	Seq           int64            `json:"seq"`
-	Kind          ItemKind         `json:"kind"`
-	Actor         Actor            `json:"actor" doc:"发起者"`
-	Visibility    Visibility       `json:"visibility"`
-	Channel       *channel.Summary `json:"channel,omitempty" doc:"该消息来自或发往的渠道"`
-	ReplyToItemID *string          `json:"reply_to_item_id,omitempty" doc:"引用回复的时间线项 ID"`
-	Content       Content          `json:"content"`
-	Attachments   []AttachmentDTO  `json:"attachments,omitempty" doc:"附带的图片和文件"`
-	Derived       map[string]any   `json:"derived" doc:"派生内容，例如按语言的译文，由后台补上"`
-	Delivery      *DeliveryStatus  `json:"delivery,omitempty" doc:"发给对方的消息的送达状态"`
-	DeliveryError string           `json:"delivery_error,omitempty" doc:"发给对方的消息送达失败时的原因"`
-	CreatedAt     time.Time        `json:"created_at"`
+	ID             string           `json:"id"`
+	Seq            int64            `json:"seq"`
+	Kind           ItemKind         `json:"kind"`
+	Actor          Actor            `json:"actor" doc:"发起者"`
+	Visibility     Visibility       `json:"visibility"`
+	Channel        *channel.Summary `json:"channel,omitempty" doc:"该消息来自或发往的渠道"`
+	ReplyToItemID  *string          `json:"reply_to_item_id,omitempty" doc:"引用回复的时间线项 ID"`
+	ReplyToDeleted bool             `json:"reply_to_deleted,omitempty" doc:"被引用的原消息是否已被删除"`
+	Content        Content          `json:"content"`
+	Attachments    []AttachmentDTO  `json:"attachments,omitempty" doc:"附带的图片和文件"`
+	Derived        map[string]any   `json:"derived" doc:"派生内容，例如按语言的译文，由后台补上"`
+	Delivery       *DeliveryStatus  `json:"delivery,omitempty" doc:"发给对方的消息的送达状态"`
+	DeliveryError  string           `json:"delivery_error,omitempty" doc:"发给对方的消息送达失败时的原因"`
+	CreatedAt      time.Time        `json:"created_at"`
 	// Untranslated 只在读取时间线时给出，按读取的成员的语言
 	Untranslated bool `json:"untranslated,omitempty" doc:"对方发来、还没有我的语言的译文、也不是我的语言的消息：翻译可用时页面显示“翻译中”，并请求补译"`
 	// Revision 是编辑次数；0 表示没有编辑过。正文已经是最新一版
 	Revision int `json:"revision,omitempty" doc:"编辑次数；0 表示没有编辑过"`
 	// EditedAt 是最近一次编辑的时间
 	EditedAt *time.Time `json:"edited_at,omitempty" doc:"最近一次编辑的时间"`
-	// Recalled 表示消息已撤回：正文、附件和译文不再返回
-	Recalled bool `json:"recalled,omitempty" doc:"消息已撤回；正文和附件不再返回"`
-	// RecalledAt 是撤回的时间
-	RecalledAt *time.Time `json:"recalled_at,omitempty" doc:"撤回时间"`
-	// CorrectedBy 是更正这条消息的新消息 ID；非空表示这条消息已被更正
-	CorrectedBy *string `json:"corrected_by,omitempty" doc:"更正这条消息的新消息 ID；非空表示这条消息已被更正"`
-	// CorrectedAt 是被更正的时间
-	CorrectedAt *time.Time `json:"corrected_at,omitempty" doc:"被更正的时间"`
-	// CorrectsItemID 是这条消息更正的原消息 ID
-	CorrectsItemID *string `json:"corrects_item_id,omitempty" doc:"这条消息更正的原消息 ID"`
+	// CanEdit 表示当前查看者是否可以原地编辑这条消息
+	CanEdit bool `json:"can_edit,omitempty" doc:"当前查看者是否可以原地编辑这条消息"`
+	// CanDelete 表示当前查看者是否可以删除这条消息
+	CanDelete bool `json:"can_delete,omitempty" doc:"当前查看者是否可以删除这条消息"`
+	// DeleteModes 列出允许的删除作用范围（如 everyone 或 everyone+self），供前端渲染删除确认弹窗
+	DeleteModes []channel.DeleteScope `json:"delete_modes,omitempty" doc:"允许的删除作用范围列表"`
 }
 
 // ItemOutput 是返回时间线一项的响应。
@@ -109,6 +105,11 @@ type ItemOutput struct {
 
 // toItemDTOs 把时间线的各项转换为接口中的形式，一次读出它们的送达状态、所属渠道、发起者名称和附件。
 func toItemDTOs(ctx context.Context, db bun.IDB, media Media, items []Item) ([]ItemDTO, error) {
+	return toItemDTOsWithContext(ctx, db, media, items, nil)
+}
+
+// toItemDTOsWithContext 把时间线项转为 ItemDTO，并在传入 mc 时一并计算每条消息的编辑和删除能力。
+func toItemDTOsWithContext(ctx context.Context, db bun.IDB, media Media, items []Item, mc *itemMutationContext) ([]ItemDTO, error) {
 	out := make([]ItemDTO, len(items))
 	if len(items) == 0 {
 		return out, nil
@@ -210,15 +211,17 @@ func toItemDTOs(ctx context.Context, db bun.IDB, media Media, items []Item) ([]I
 	if err != nil {
 		return nil, err
 	}
-	// 编辑过的消息取最新一版正文；时间线项本身保持原样
+	// 编辑过的消息取最新一版正文及译文原文；时间线项本身保持原样
 	type revisionRow struct {
-		ItemID    string    `bun:"item_id"`
-		Revision  int       `bun:"revision"`
-		Text      string    `bun:"text"`
-		CreatedAt time.Time `bun:"created_at"`
+		ItemID       string    `bun:"item_id"`
+		Revision     int       `bun:"revision"`
+		Text         string    `bun:"text"`
+		OriginalText string    `bun:"original_text"`
+		Language     string    `bun:"language"`
+		CreatedAt    time.Time `bun:"created_at"`
 	}
 	var revisions []revisionRow
-	if err := db.NewRaw(`SELECT DISTINCT ON (item_id) item_id, revision, text, created_at
+	if err := db.NewRaw(`SELECT DISTINCT ON (item_id) item_id, revision, text, original_text, language, created_at
 		FROM message_revisions WHERE item_id IN (?) ORDER BY item_id, revision DESC`, bun.In(ids)).
 		Scan(ctx, &revisions); err != nil {
 		return nil, errors.Wrap(err, "load message revisions")
@@ -227,24 +230,24 @@ func toItemDTOs(ctx context.Context, db bun.IDB, media Media, items []Item) ([]I
 	for _, r := range revisions {
 		latestRevision[r.ItemID] = r
 	}
-	// 撤回的消息只返回撤回状态，正文、附件和译文都不再给出
-	type recallRow struct {
-		ItemID    string    `bun:"item_id"`
-		CreatedAt time.Time `bun:"created_at"`
+	// 检查被引用回复的原消息是否已被删除，以便前端渲染“原消息已删除”占位
+	var replyIDs []string
+	seenReply := map[string]bool{}
+	for i := range items {
+		if items[i].ReplyToItemID != nil && *items[i].ReplyToItemID != "" && !seenReply[*items[i].ReplyToItemID] {
+			seenReply[*items[i].ReplyToItemID] = true
+			replyIDs = append(replyIDs, *items[i].ReplyToItemID)
+		}
 	}
-	var recalls []recallRow
-	if err := db.NewRaw(`SELECT item_id, created_at FROM message_recalls WHERE item_id IN (?)`, bun.In(ids)).
-		Scan(ctx, &recalls); err != nil {
-		return nil, errors.Wrap(err, "load message recalls")
-	}
-	recalledAt := make(map[string]time.Time, len(recalls))
-	for _, r := range recalls {
-		recalledAt[r.ItemID] = r.CreatedAt
-	}
-	// 更正关系：原消息标出被哪条新消息更正，更正消息标出更正的是哪条原消息
-	correctedBy, correctsItem, err := loadCorrections(ctx, db, ids)
-	if err != nil {
-		return nil, err
+	deletedReplies := map[string]bool{}
+	if len(replyIDs) > 0 {
+		var delIDs []string
+		if err := db.NewRaw(`SELECT item_id FROM message_deletions WHERE item_id IN (?)`, bun.In(replyIDs)).Scan(ctx, &delIDs); err != nil {
+			return nil, errors.Wrap(err, "load deleted reply targets")
+		}
+		for _, id := range delIDs {
+			deletedReplies[id] = true
+		}
 	}
 	for i, it := range items {
 		actor := Actor{Type: it.ActorType, ID: it.ActorID}
@@ -262,7 +265,8 @@ func toItemDTOs(ctx context.Context, db bun.IDB, media Media, items []Item) ([]I
 		out[i] = ItemDTO{
 			ID: it.ID, Seq: it.Seq, Kind: it.Kind, Actor: actor,
 			Visibility: it.Visibility, ReplyToItemID: it.ReplyToItemID,
-			Content: it.Content, Attachments: attachments[it.ID], Derived: it.Derived, CreatedAt: it.CreatedAt,
+			ReplyToDeleted: it.ReplyToItemID != nil && deletedReplies[*it.ReplyToItemID],
+			Content:        it.Content, Attachments: attachments[it.ID], Derived: it.Derived, CreatedAt: it.CreatedAt,
 		}
 		if it.ChannelID != nil {
 			if s, ok := channels[*it.ChannelID]; ok {
@@ -277,29 +281,17 @@ func toItemDTOs(ctx context.Context, db bun.IDB, media Media, items []Item) ([]I
 		}
 		if rev, ok := latestRevision[it.ID]; ok {
 			out[i].Content.Text = rev.Text
+			out[i].Content.Original = rev.OriginalText
+			out[i].Content.Language = rev.Language
 			out[i].Revision = rev.Revision
 			editedAt := rev.CreatedAt
 			out[i].EditedAt = &editedAt
 		}
-		if at, ok := recalledAt[it.ID]; ok {
-			out[i].Recalled = true
-			recalled := at
-			out[i].RecalledAt = &recalled
-			out[i].Content = Content{}
-			out[i].Attachments = nil
-			out[i].Derived = map[string]any{}
-			out[i].Delivery = nil
-			out[i].DeliveryError = ""
-		}
-		if corr, ok := correctedBy[it.ID]; ok {
-			by := corr.CorrectionItemID
-			at := corr.CreatedAt
-			out[i].CorrectedBy = &by
-			out[i].CorrectedAt = &at
-		}
-		if origID, ok := correctsItem[it.ID]; ok {
-			orig := origID
-			out[i].CorrectsItemID = &orig
+		if mc != nil {
+			ab := computeItemMutationAbility(&items[i], mc)
+			out[i].CanEdit = ab.CanEdit
+			out[i].CanDelete = ab.CanDelete
+			out[i].DeleteModes = ab.DeleteModes
 		}
 	}
 	return out, nil
@@ -420,13 +412,14 @@ func toDTOs(ctx context.Context, db bun.IDB, sub identity.Subject, convs []Conve
 		return nil, err
 	}
 	var lasts []Item
-	err = db.NewRaw(`SELECT DISTINCT ON (conversation_id) * FROM timeline_items
-		WHERE conversation_id IN (?) AND kind = ? ORDER BY conversation_id, (actor_type = ?), seq DESC`, bun.In(ids), Message, SystemActor).Scan(ctx, &lasts)
+	err = db.NewRaw(`SELECT DISTINCT ON (ti.conversation_id) ti.* FROM timeline_items ti
+		WHERE ti.conversation_id IN (?) AND ti.kind = ?
+			AND NOT EXISTS (SELECT 1 FROM message_deletions md WHERE md.item_id = ti.id)
+		ORDER BY ti.conversation_id, (ti.actor_type = ?), ti.seq DESC`, bun.In(ids), Message, SystemActor).Scan(ctx, &lasts)
 	if err != nil {
 		return nil, errors.Wrap(err, "load previews")
 	}
-	previewRecalled, err := applyPreviewProjections(ctx, db, lasts)
-	if err != nil {
+	if err := applyPreviewRevisions(ctx, db, lasts); err != nil {
 		return nil, err
 	}
 	previews := make(map[string]*Item, len(lasts))
@@ -539,14 +532,10 @@ func toDTOs(ctx context.Context, db bun.IDB, sub identity.Subject, convs []Conve
 				actor.Name = convBotNames[p.ActorID]
 			}
 			d.PreviewActor = &actor
-			if previewRecalled[p.ID] {
-				d.PreviewRecalled = true
-			} else {
-				d.Preview = previewText(p, sub.ID, language)
-				d.PreviewAttachment = previewAttachments[p.ID]
-				if untranslated(p, sub.ID, language) {
-					d.PreviewItemID, d.PreviewUntranslated = p.ID, true
-				}
+			d.Preview = previewText(p, sub.ID, language)
+			d.PreviewAttachment = previewAttachments[p.ID]
+			if untranslated(p, sub.ID, language) {
+				d.PreviewItemID, d.PreviewUntranslated = p.ID, true
 			}
 		}
 		if c.ChannelID != nil {
@@ -625,43 +614,40 @@ func previewText(it *Item, viewerID, language string) string {
 	return it.SourceText()
 }
 
-// applyPreviewProjections 批量加载列表最后一条消息 lasts 的撤回与最新编辑修订：
-// 已撤回的消息记录在返回集合中；未撤回但编辑过的消息就地替换为最新修订正文。
-func applyPreviewProjections(ctx context.Context, db bun.IDB, lasts []Item) (map[string]bool, error) {
-	recalled := map[string]bool{}
+// applyPreviewRevisions 批量加载列表最后一条未删除消息 lasts 的最新编辑修订，就地替换为最新正文与译文原文。
+func applyPreviewRevisions(ctx context.Context, db bun.IDB, lasts []Item) error {
 	if len(lasts) == 0 {
-		return recalled, nil
+		return nil
 	}
 	ids := make([]string, len(lasts))
 	for i := range lasts {
 		ids[i] = lasts[i].ID
 	}
-	var recallIDs []string
-	if err := db.NewRaw(`SELECT item_id FROM message_recalls WHERE item_id IN (?)`, bun.In(ids)).Scan(ctx, &recallIDs); err != nil {
-		return nil, errors.Wrap(err, "load preview recalls")
-	}
-	for _, id := range recallIDs {
-		recalled[id] = true
-	}
 	var revisions []struct {
-		ItemID string `bun:"item_id"`
-		Text   string `bun:"text"`
+		ItemID       string `bun:"item_id"`
+		Text         string `bun:"text"`
+		OriginalText string `bun:"original_text"`
+		Language     string `bun:"language"`
 	}
-	if err := db.NewRaw(`SELECT DISTINCT ON (item_id) item_id, text
+	if err := db.NewRaw(`SELECT DISTINCT ON (item_id) item_id, text, original_text, language
 		FROM message_revisions WHERE item_id IN (?) ORDER BY item_id, revision DESC`, bun.In(ids)).Scan(ctx, &revisions); err != nil {
-		return nil, errors.Wrap(err, "load preview revisions")
+		return errors.Wrap(err, "load preview revisions")
 	}
-	revByItem := make(map[string]string, len(revisions))
+	type revVal struct {
+		text     string
+		original string
+		language string
+	}
+	revByItem := make(map[string]revVal, len(revisions))
 	for _, r := range revisions {
-		revByItem[r.ItemID] = r.Text
+		revByItem[r.ItemID] = revVal{text: r.Text, original: r.OriginalText, language: r.Language}
 	}
 	for i := range lasts {
-		if recalled[lasts[i].ID] {
-			continue
-		}
-		if text, ok := revByItem[lasts[i].ID]; ok {
-			lasts[i].Content.Text = text
+		if r, ok := revByItem[lasts[i].ID]; ok {
+			lasts[i].Content.Text = r.text
+			lasts[i].Content.Original = r.original
+			lasts[i].Content.Language = r.language
 		}
 	}
-	return recalled, nil
+	return nil
 }

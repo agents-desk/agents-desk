@@ -264,22 +264,22 @@ func mergePair(ctx context.Context, tx database.Tx, down Downstream, sub identit
 		return nil, errors.Wrap(err, "migrate merged ticket source conversations")
 	}
 	if _, err := tx.NewRaw(
-		`UPDATE message_corrections SET conversation_id = ? WHERE tenant_id = ? AND conversation_id = ?`,
-		target.ID, sub.Tenant, source.ID,
-	).Exec(ctx); err != nil {
-		return nil, errors.Wrap(err, "migrate merged message corrections")
-	}
-	if _, err := tx.NewRaw(
 		`UPDATE message_revisions SET conversation_id = ? WHERE tenant_id = ? AND conversation_id = ?`,
 		target.ID, sub.Tenant, source.ID,
 	).Exec(ctx); err != nil {
 		return nil, errors.Wrap(err, "migrate merged message revisions")
 	}
 	if _, err := tx.NewRaw(
-		`UPDATE message_recalls SET conversation_id = ? WHERE tenant_id = ? AND conversation_id = ?`,
+		`UPDATE message_deletions SET conversation_id = ? WHERE tenant_id = ? AND conversation_id = ?`,
 		target.ID, sub.Tenant, source.ID,
 	).Exec(ctx); err != nil {
-		return nil, errors.Wrap(err, "migrate merged message recalls")
+		return nil, errors.Wrap(err, "migrate merged message deletions")
+	}
+	if _, err := tx.NewRaw(
+		`UPDATE timeline_item_external_refs SET conversation_id = ? WHERE tenant_id = ? AND conversation_id = ?`,
+		target.ID, sub.Tenant, source.ID,
+	).Exec(ctx); err != nil {
+		return nil, errors.Wrap(err, "migrate merged external refs")
 	}
 	if err := mergeRounds(ctx, tx, sub.Tenant, target.ID, source.ID, at); err != nil {
 		return nil, err

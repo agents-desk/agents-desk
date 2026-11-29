@@ -350,7 +350,7 @@ func (a *Preview) detect(ctx context.Context, sub identity.Subject, id, memberLa
 	err := a.db.NewSelect().Table("timeline_items").Column("id").
 		Where("tenant_id = ? AND conversation_id = ? AND kind = ? AND actor_type IN (?) AND visibility = ?",
 			sub.Tenant, id, conversation.Message, bun.In([]conversation.ActorType{conversation.ContactActor, conversation.ExternalUserActor}), conversation.Everyone).
-		Where("NOT EXISTS (SELECT 1 FROM message_recalls rc WHERE rc.item_id = timeline_items.id)").
+		Where("NOT EXISTS (SELECT 1 FROM message_deletions md WHERE md.item_id = timeline_items.id)").
 		Where("content->>'text' <> '' AND COALESCE(derived->>'language', '') = ''").
 		OrderExpr("seq DESC").Limit(3).Scan(ctx, &ids)
 	if err != nil {

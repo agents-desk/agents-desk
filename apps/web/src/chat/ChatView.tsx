@@ -1,4 +1,5 @@
 import type {
+  ChannelDeleteScope,
   ConversationAutoTranslateRequest,
   ConversationChatDTO,
   ConversationItemDTO,
@@ -17,7 +18,6 @@ import {
   Indicator,
   Loader,
   Menu,
-  Modal,
   Paper,
   SegmentedControl,
   Stack,
@@ -29,7 +29,7 @@ import {
 import { useOs } from "@mantine/hooks"
 import { notifications } from "@mantine/notifications"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { IconArrowBackUp, IconLanguage, IconLayoutSidebarRight, IconLock, IconPaperclip, IconPencil, IconUsersGroup, IconX } from "@tabler/icons-react"
+import { IconCheckbox, IconLanguage, IconLayoutSidebarRight, IconLock, IconPaperclip, IconPencil, IconTrash, IconUsersGroup, IconX } from "@tabler/icons-react"
 import {
   AsidePane,
   EmptyState,
@@ -76,6 +76,7 @@ import { clock, dayLabel, fullDateTime, sameDay } from "../inbox/format"
 import {
   ActorAvatar,
   canGroupItems,
+  DeleteMessagesModal,
   DeliveryStatus,
   isExternalActor,
   MessageBubble,
@@ -126,7 +127,7 @@ export function ChatView({
   const { typing, notifyTyping, clearTyping } = useConversationChannel(tenantId, id, me.data?.id)
 
   const details = useAsidePaneState("chat-details", { compactQuery: NARROW_QUERY })
-  const [correctingItem, setCorrectingItem] = useState<ConversationItemDTO | null>(null)
+  const [editingItem, setEditingItem] = useState<ConversationItemDTO | null>(null)
 
   const toggleAutoTranslate = useMutation({
     mutationFn: (enabled: boolean) => tenantApi.chat.autoTranslate(id, { auto_translate: enabled }),
@@ -139,7 +140,7 @@ export function ChatView({
   })
 
   useEffect(() => {
-    setCorrectingItem(null)
+    setEditingItem(null)
   }, [id])
 
   const chat = chatQuery.data
@@ -308,14 +309,14 @@ export function ChatView({
           chat={chat}
           readSeq={readAtOpen.current ?? 0}
           typingNames={typing.map((x) => (x.contact ? title : (x.name ?? ""))).filter(Boolean)}
-          onCorrect={setCorrectingItem}
+          onEdit={setEditingItem}
         />
 
         <ChatComposer
           key={chat.id}
           chat={chat}
-          correcting={correctingItem}
-          onClearCorrecting={() => setCorrectingItem(null)}
+          editing={editingItem}
+          onClearEditing={() => setEditingItem(null)}
           onTyping={notifyTyping}
         />
       </Box>
@@ -343,12 +344,12 @@ function ChatTimeline({
   chat,
   readSeq,
   typingNames,
-  onCorrect,
+  onEdit,
 }: {
   chat: ConversationChatDTO
   readSeq: number
   typingNames: string[]
-  onCorrect: (item: ConversationItemDTO) => void
+  onEdit: (item: ConversationItemDTO) => void
 }): ReactNode {
   const t = useT()
   const ui = useLanguage()
@@ -364,11 +365,29 @@ function ChatTimeline({
   const autoTranslating = translating && (!isTelegramAccount || chat.auto_translate)
   const watch = useFillVisible(autoTranslating, me.data?.language)
   const [lightbox, setLightbox] = useState<LightboxImage | null>(null)
-  const [pulseSeq, setPulseSeq] = useState<number | undefined>(undefined)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; modes: ChannelDeleteScope[] } | null>(null)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [localExhausted, setLocalExhausted] = useState(false)
   const [remoteExhausted, setRemoteExhausted] = useState(!isTelegramAccount || chat.history_exhausted)
   const loadingOlderRef = useRef(false)
+
+  useEffect(() => {
+    setSelectedIds([])
+    setDeleteTarget(null)
+  }, [chat.id])
+
+  const deleteMutation = useMutation({
+    mutationFn: ({ ids, scope }: { ids: string[]; scope: ChannelDeleteScope }) =>
+      tenantApi.conversation.itemsDelete(chat.id, { item_ids: ids, scope }),
+    onSuccess: () => {
+      setDeleteTarget(null)
+      setSelectedIds([])
+      void queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() })
+      void queryClient.invalidateQueries({ queryKey: [...kit.queries.conversation.key(), "timeline", chat.id] })
+    },
+    onError: (err) => notifyError(err),
+  })
   const initialFetchedRef = useRef<Set<string>>(new Set())
   const list = items.data ?? []
   const isExternal = chat.scope === "external"
@@ -479,13 +498,16 @@ function ChatTimeline({
 
   const firstNew = firstUnread(list, readSeq, me.data?.id)
   const byItemId = new Map(list.map((item) => [item.id, item]))
-  const jumpToItem = (targetId: string) => {
-    const target = byItemId.get(targetId)
-    const el = stick.scroller.current?.querySelector<HTMLElement>(`[data-item-id="${targetId}"]`)
-    if (!target || !el) return
-    el.scrollIntoView({ block: "center", behavior: "smooth" })
-    setPulseSeq(target.seq)
-    setTimeout(() => setPulseSeq((cur) => (cur === target.seq ? undefined : cur)), 2500)
+  const selecting = selectedIds.length > 0
+  const toggleSelect = (itemId: string) => {
+    setSelectedIds((prev) => (prev.includes(itemId) ? prev.filter((id) => id !== itemId) : [...prev, itemId]))
+  }
+  const openBatchDelete = () => {
+    const selectedItems = list.filter((it) => selectedIds.includes(it.id) && it.can_delete)
+    if (selectedItems.length === 0) return
+    const lists: ChannelDeleteScope[][] = selectedItems.map((it) => it.delete_modes ?? ["everyone"])
+    const common = lists[0].filter((mode) => lists.every((l) => l.includes(mode)))
+    setDeleteTarget({ ids: selectedItems.map((it) => it.id), modes: common.length > 0 ? common : ["everyone"] })
   }
   const bothMessages = (a: ConversationItemDTO, b: ConversationItemDTO) => a.kind === "message" && b.kind === "message"
   const memberOf = (memberId: string) =>
@@ -495,6 +517,28 @@ function ChatTimeline({
 
   return (
     <Box className="inbox-timeline-wrap">
+      {selecting && (
+        <Paper
+          px="var(--tn-pane-px)"
+          py={6}
+          radius={0}
+          style={{ borderBottom: "1px solid var(--tn-border)", background: "var(--tn-surface)" }}
+        >
+          <Group justify="space-between" gap="xs">
+            <Text size="xs" fw={600}>
+              {t("inbox.message_selected_count", { n: selectedIds.length })}
+            </Text>
+            <Group gap="xs">
+              <Button size="compact-xs" color="red" leftSection={<IconTrash size={13} />} onClick={openBatchDelete}>
+                {t("inbox.message_delete")}
+              </Button>
+              <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => setSelectedIds([])} aria-label={t("inbox.cancel")}>
+                <IconX size={14} />
+              </ActionIcon>
+            </Group>
+          </Group>
+        </Paper>
+      )}
       <Box ref={stick.scroller} className="inbox-timeline" onScroll={handleScroll}>
         <Stack gap={0} px="var(--tn-pane-px)" py="md">
           {loadingOlder ? (
@@ -537,15 +581,15 @@ function ChatTimeline({
             const isOwn = it.actor.type === "member" && it.actor.id === me.data?.id
             const mine = isExternal ? !isExternalActor(it.actor.type) : isOwn
             const author = authorOf(it)
-            const correctedOrig = it.corrects_item_id ? byItemId.get(it.corrects_item_id) : undefined
-            const correction = it.corrects_item_id
+            const quotedItem = it.reply_to_item_id ? byItemId.get(it.reply_to_item_id) : undefined
+            const quote = quotedItem
               ? {
-                  text: correctedOrig ? (correctedOrig.content.original || correctedOrig.content.text || "…") : undefined,
-                  onJump: correctedOrig ? () => jumpToItem(correctedOrig.id) : undefined,
+                  author: authorOf(quotedItem),
+                  text: quotedItem.content.text || quotedItem.content.original || "…",
                 }
-              : undefined
-            const onViewCorrection =
-              it.corrected_by && byItemId.has(it.corrected_by) ? () => jumpToItem(it.corrected_by!) : undefined
+              : it.reply_to_deleted
+                ? { author: "", text: t("inbox.message_deleted_quote") }
+                : undefined
             return (
               <Fragment key={it.id}>
                 {showDay && <Divider my={i === 0 ? 4 : 12} label={dayLabel(it.created_at, ui, t, zone)} labelPosition="center" />}
@@ -587,6 +631,7 @@ function ChatTimeline({
                     }
                     time={clock(it.created_at, ui, zone)}
                     fullTime={fullDateTime(it.created_at, ui, zone)}
+                    editedTime={it.edited_at ? fullDateTime(it.edited_at, ui, zone) : undefined}
                     first={!groupedWithPrev}
                     last={!groupedWithNext}
                     lang={me.data?.language}
@@ -594,10 +639,16 @@ function ChatTimeline({
                     autoTranslating={autoTranslating}
                     watch={watch}
                     mt={gapTop}
-                    focused={pulseSeq === it.seq}
-                    correction={correction}
-                    onViewCorrection={onViewCorrection}
-                    onCorrect={onCorrect}
+                    quote={quote}
+                    selecting={selecting}
+                    selected={selectedIds.includes(it.id)}
+                    onToggleSelect={it.can_delete ? () => toggleSelect(it.id) : undefined}
+                    onEdit={onEdit}
+                    onDelete={
+                      it.can_delete
+                        ? () => setDeleteTarget({ ids: [it.id], modes: it.delete_modes ?? ["everyone"] })
+                        : undefined
+                    }
                     onPreview={setLightbox}
                   />
                 )}
@@ -609,11 +660,21 @@ function ChatTimeline({
       </Box>
       <ScrollToBottomButton stick={stick} />
       <ImageLightbox src={lightbox?.src ?? null} filename={lightbox?.filename} onClose={() => setLightbox(null)} />
+      <DeleteMessagesModal
+        opened={Boolean(deleteTarget)}
+        count={deleteTarget?.ids.length ?? 0}
+        modes={deleteTarget?.modes ?? ["everyone"]}
+        loading={deleteMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={(scope) => {
+          if (deleteTarget) deleteMutation.mutate({ ids: deleteTarget.ids, scope })
+        }}
+      />
     </Box>
   )
 }
 
-/** ChatBubble 渲染聊天中的单条气泡消息，自动展示跨语言译文并支持单条切换原文、发送译文展开以及外部渠道送达状态与失败重发。 */
+/** ChatBubble 渲染聊天中的单条气泡消息，自动展示跨语言译文并支持单条切换原文、发送译文展开、原地编辑与删除以及外部渠道送达状态与失败重发。 */
 function ChatBubble({
   chat,
   it,
@@ -623,6 +684,7 @@ function ChatBubble({
   avatar,
   time,
   fullTime,
+  editedTime,
   first,
   last,
   lang,
@@ -630,10 +692,12 @@ function ChatBubble({
   autoTranslating,
   watch,
   mt,
-  focused,
-  correction,
-  onViewCorrection,
-  onCorrect,
+  quote,
+  selecting,
+  selected,
+  onToggleSelect,
+  onEdit,
+  onDelete,
   onPreview,
 }: {
   chat: ConversationChatDTO
@@ -644,6 +708,7 @@ function ChatBubble({
   avatar: ReactNode
   time: string
   fullTime: string
+  editedTime?: string
   first: boolean
   last: boolean
   lang: string | undefined
@@ -651,10 +716,12 @@ function ChatBubble({
   autoTranslating: boolean
   watch: FillWatcher
   mt: number
-  focused?: boolean
-  correction?: { text?: string; onJump?: () => void }
-  onViewCorrection?: () => void
-  onCorrect: (item: ConversationItemDTO) => void
+  quote?: { author: string; text: string }
+  selecting?: boolean
+  selected?: boolean
+  onToggleSelect?: () => void
+  onEdit: (item: ConversationItemDTO) => void
+  onDelete?: () => void
   onPreview: (img: LightboxImage) => void
 }): ReactNode {
   const t = useT()
@@ -673,38 +740,6 @@ function ChatBubble({
     },
   })
 
-  const [editing, setEditing] = useState(false)
-  const [editText, setEditText] = useState("")
-  const edit = useMutation({
-    mutationFn: (text: string) => tenantApi.conversation.itemEdit(chat.id, it.id, { text }),
-    onSuccess: () => {
-      setEditing(false)
-      void queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() })
-      void queryClient.invalidateQueries({ queryKey: [...kit.queries.conversation.key(), "timeline", chat.id] })
-    },
-    onError: (err) => notifyError(err),
-  })
-  // 内部聊天的自己消息 15 分钟内可编辑、24 小时内可撤回，超过编辑时间窗可发送更正；外部商务聊天发出的消息直接发送更正
-  const recalled = Boolean(it.recalled)
-  const isInternalOwn = isOwn && it.actor.type === "member" && chat.scope === "internal"
-  const withinEditWindow = Date.now() - new Date(it.created_at).getTime() <= 15 * 60 * 1000
-  const canEdit = isInternalOwn && withinEditWindow && !recalled
-  const canRecall = isInternalOwn && !recalled
-  const canCorrect =
-    !recalled &&
-    ((chat.scope === "external" && (it.actor.type === "member" || it.actor.type === "bot")) ||
-      (isInternalOwn && !withinEditWindow))
-  const [recalling, setRecalling] = useState(false)
-  const recall = useMutation({
-    mutationFn: () => tenantApi.conversation.itemRecall(chat.id, it.id),
-    onSuccess: () => {
-      setRecalling(false)
-      void queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() })
-      void queryClient.invalidateQueries({ queryKey: [...kit.queries.conversation.key(), "timeline", chat.id] })
-    },
-    onError: (err) => notifyError(err),
-  })
-
   const retry = useMutation({
     mutationFn: ({ skipTranslation }: { skipTranslation?: boolean } = {}) =>
       tenantApi.conversation.retry(chat.id, it.id, skipTranslation ? { skip_translation: true } : {}),
@@ -721,18 +756,12 @@ function ChatBubble({
   const translated = translatableForViewer ? translationOf(it, lang) : undefined
   const sentAs = isExternal && mine && it.content.original ? it.content.language : undefined
   const verified = !sentAs && isOwn ? verifiedTranslationOf(it) : undefined
-  const shown = recalled
-    ? t("inbox.message_recalled")
-    : translated && !showOriginal
-      ? translated
-      : sentAs
-        ? (it.content.original ?? "")
-        : raw
+  const shown = translated && !showOriginal ? translated : sentAs ? (it.content.original ?? "") : raw
   const fromLang = it.derived.language as string | undefined
   const sameAsViewer = Boolean(fromLang && lang && sameLanguage(fromLang, lang))
   const needFill = translatableForViewer && autoTranslating && it.untranslated
   const canManualTranslate =
-    translatableForViewer && translating && !autoTranslating && !translated && !sameAsViewer && !recalled && Boolean(raw.trim())
+    translatableForViewer && translating && !autoTranslating && !translated && !sameAsViewer && Boolean(raw.trim())
 
   useEffect(() => {
     if (manualPending && (Boolean(translated) || sameAsViewer)) {
@@ -768,12 +797,14 @@ function ChatBubble({
   const expandedTranslation =
     sentAs && showSentTranslation ? { language: sentAs, text: raw } : verified && showVerified ? verified : undefined
 
+  const canEdit = Boolean(it.can_edit)
+  const canDelete = Boolean(it.can_delete && onDelete)
+
   return (
-    <>
     <MessageBubble
       conversationId={chat.id}
       itemId={it.id}
-      attachments={recalled ? undefined : it.attachments}
+      attachments={it.attachments}
       seq={it.seq}
       watchRef={needFill ? watch(it.id) : undefined}
       mine={mine}
@@ -786,18 +817,18 @@ function ChatBubble({
       fullTime={fullTime}
       text={shown || undefined}
       mentions
-      focused={focused}
+      quote={quote}
       original={Boolean(translated && showOriginal)}
       expandedTranslation={expandedTranslation}
-      caption={recalled ? undefined : caption}
-      footerExtra={recalled ? undefined : deliveryNode}
-      copyValue={recalled ? "" : undefined}
-      edited={Boolean(it.revision) && !recalled}
-      corrected={Boolean(it.corrected_by) && !recalled}
-      onViewCorrection={recalled ? undefined : onViewCorrection}
-      correction={recalled ? undefined : correction}
+      caption={caption}
+      footerExtra={deliveryNode}
+      edited={Boolean(it.revision)}
+      editedTime={editedTime}
+      selecting={selecting}
+      selected={selected}
+      onToggleSelect={onToggleSelect}
       extraActions={
-        canEdit || canRecall || canCorrect ? (
+        canEdit || canDelete ? (
           <Group gap={2} wrap="nowrap">
             {canEdit && (
               <Tooltip label={t("inbox.message_edit")}>
@@ -806,89 +837,58 @@ function ChatBubble({
                   variant="subtle"
                   color="gray"
                   aria-label={t("inbox.message_edit")}
-                  onClick={() => {
-                    setEditText(it.content.text ?? "")
-                    setEditing(true)
-                  }}
+                  onClick={() => onEdit(it)}
                 >
                   <IconPencil size={12} />
                 </ActionIcon>
               </Tooltip>
             )}
-            {canCorrect && (
-              <Tooltip label={t("inbox.message_correct")}>
-                <ActionIcon
-                  size="xs"
-                  variant="subtle"
-                  color="gray"
-                  aria-label={t("inbox.message_correct")}
-                  onClick={() => onCorrect(it)}
-                >
-                  <IconPencil size={12} />
-                </ActionIcon>
-              </Tooltip>
-            )}
-            {canRecall && (
-              <Tooltip label={t("inbox.message_recall")}>
-                <ActionIcon
-                  size="xs"
-                  variant="subtle"
-                  color="gray"
-                  aria-label={t("inbox.message_recall")}
-                  onClick={() => setRecalling(true)}
-                >
-                  <IconArrowBackUp size={12} />
-                </ActionIcon>
-              </Tooltip>
+            {canDelete && onDelete && (
+              <>
+                <Tooltip label={t("inbox.message_delete")}>
+                  <ActionIcon
+                    size="xs"
+                    variant="subtle"
+                    color="gray"
+                    aria-label={t("inbox.message_delete")}
+                    onClick={onDelete}
+                  >
+                    <IconTrash size={12} />
+                  </ActionIcon>
+                </Tooltip>
+                {onToggleSelect && (
+                  <Tooltip label={t("inbox.message_select")}>
+                    <ActionIcon
+                      size="xs"
+                      variant="subtle"
+                      color="gray"
+                      aria-label={t("inbox.message_select")}
+                      onClick={onToggleSelect}
+                    >
+                      <IconCheckbox size={12} />
+                    </ActionIcon>
+                  </Tooltip>
+                )}
+              </>
             )}
           </Group>
         ) : undefined
       }
       onPreview={onPreview}
     />
-    <Modal opened={editing} onClose={() => setEditing(false)} title={t("inbox.message_edit_title")} centered>
-      <Textarea
-        value={editText}
-        onChange={(e) => setEditText(e.currentTarget.value)}
-        autosize
-        minRows={3}
-        maxRows={10}
-        data-autofocus
-      />
-      <Group justify="flex-end" mt="md">
-        <Button variant="default" onClick={() => setEditing(false)}>
-          {t("inbox.cancel")}
-        </Button>
-        <Button onClick={() => edit.mutate(editText.trim())} loading={edit.isPending} disabled={!editText.trim()}>
-          {t("inbox.message_edit_save")}
-        </Button>
-      </Group>
-    </Modal>
-    <Modal opened={recalling} onClose={() => setRecalling(false)} title={t("inbox.message_recall_title")} centered>
-      <Text size="sm">{t("inbox.message_recall_confirm")}</Text>
-      <Group justify="flex-end" mt="md">
-        <Button variant="default" onClick={() => setRecalling(false)}>
-          {t("inbox.cancel")}
-        </Button>
-        <Button color="red" onClick={() => recall.mutate()} loading={recall.isPending}>
-          {t("inbox.message_recall")}
-        </Button>
-      </Group>
-    </Modal>
-    </>
   )
 }
 
-/** ChatComposer 是聊天底部的统一输入卡片：商务沟通支持“回复 / 内部备注”切换与对外自动翻译，支持 @ 提及、拖拽/粘贴附件、译文校对及快捷键发送。 */
+/** ChatComposer 是聊天底部的统一输入卡片：商务沟通支持“回复 / 内部备注”切换、Telegram 风格底部编辑条与对外自动翻译，支持 @ 提及、拖拽/粘贴附件、译文校对及快捷键发送。 */
 function ChatComposer({
   chat,
-  correcting,
-  onClearCorrecting,
+  editing,
+  onClearEditing,
   onTyping,
 }: {
   chat: ConversationChatDTO
-  correcting?: ConversationItemDTO | null
-  onClearCorrecting?: () => void
+  editing?: ConversationItemDTO | null
+  onClearEditing?: () => void
   onTyping: () => void
 }): ReactNode {
   const t = useT()
@@ -918,13 +918,13 @@ function ChatComposer({
     saveDraft(chat.id, { text, mode: replyMode, mentionIds })
   }, [chat.id, text, replyMode, mentionIds])
 
-  // 选定更正目标时切回回复模式、聚焦输入框，并在输入框为空时带入原消息正文
-  const prevCorrectingRef = useRef<string | null>(null)
+  // 选定编辑目标时切回回复模式、聚焦输入框，并带入原消息正文（有译文原文时带入原文）
+  const prevEditingRef = useRef<string | null>(null)
   useEffect(() => {
-    const nextId = correcting?.id ?? null
-    if (nextId && nextId !== prevCorrectingRef.current) {
+    const nextId = editing?.id ?? null
+    if (nextId && nextId !== prevEditingRef.current) {
       setReplyMode("reply")
-      setText((cur) => (cur.trim() === "" ? (correcting?.content.original || correcting?.content.text || "") : cur))
+      setText(editing?.content.original || editing?.content.text || "")
       requestAnimationFrame(() => {
         const el = area.current
         if (!el) return
@@ -933,8 +933,8 @@ function ChatComposer({
         el.setSelectionRange(end, end)
       })
     }
-    prevCorrectingRef.current = nextId
-  }, [correcting])
+    prevEditingRef.current = nextId
+  }, [editing])
 
   const attachmentLimits = useAttachmentLimits()
   const queue = useUploadQueue<UploadedMedia>({
@@ -946,7 +946,8 @@ function ChatComposer({
   })
   const attachmentInputs = queue.ready.map(toAttachmentInput)
   const value = text.trim()
-  const hasContent = Boolean(value) || attachmentInputs.length > 0
+  const editingHasMedia = Boolean(editing?.attachments?.length)
+  const hasContent = Boolean(value) || attachmentInputs.length > 0 || Boolean(editing && editingHasMedia)
 
   // 内部聊天仅提示当前参与者；商务沟通的内部备注可 @ 全部同事，对外回复不触发内部 @ 列表
   const participantMemberIds = useMemo(() => {
@@ -1001,7 +1002,7 @@ function ChatComposer({
     previewMode: isExternal && !note ? "outbound" : "internal",
     mentions: !isExternal || note ? mentionIds : undefined,
   })
-  const hasActiveComposerContext = Boolean(correcting || queue.items.length > 0 || preview.expanded || dragging)
+  const hasActiveComposerContext = Boolean(editing || queue.items.length > 0 || preview.expanded || dragging)
   const mobile = useMobileComposer({
     textareaRef: area,
     activeContext: hasActiveComposerContext,
@@ -1010,11 +1011,17 @@ function ChatComposer({
 
   const send = useMutation({
     mutationFn: (vars: { translation?: ConversationTranslation; autoTranslate?: ConversationAutoTranslateRequest }) => {
+      if (editing && !note) {
+        return tenantApi.conversation.itemEdit(chat.id, editing.id, {
+          text: value,
+          translation: vars.translation,
+          auto_translate: vars.autoTranslate,
+        })
+      }
       const ids = mentionCandidates.filter((m) => mentionIds.includes(m.id) && value.includes(`@${m.name}`)).map((m) => m.id)
       return tenantApi.chat.messageSend(chat.id, {
         text: value || undefined,
         mentions: ids.length > 0 ? ids : undefined,
-        corrects_item_id: !note ? correcting?.id : undefined,
         attachments: attachmentInputs.length > 0 ? attachmentInputs : undefined,
         note: note || undefined,
         translation: vars.translation,
@@ -1025,7 +1032,7 @@ function ChatComposer({
       clearDraft(chat.id)
       setText("")
       setMentionIds([])
-      onClearCorrecting?.()
+      onClearEditing?.()
       queue.clear()
       preview.reset()
       if (mobile.isMobile) mobile.collapse()
@@ -1174,16 +1181,28 @@ function ChatComposer({
         />
       ) : (
         <>
-          {!note && correcting && (
-        <Paper withBorder radius="md" px="xs" py={6} mb={8} bg="var(--mantine-color-deep-orange-light)">
+          {!note && editing && (
+        <Paper withBorder radius="md" px="xs" py={6} mb={8} bg="var(--mantine-color-bright-blue-light)">
           <Group gap={6} wrap="nowrap">
-            <IconPencil size={13} style={{ flex: "none", color: "var(--mantine-color-deep-orange-6)" }} />
-            <Text size="xs" c="deep-orange" truncate style={{ flex: 1, minWidth: 0 }}>
-              {t("inbox.correcting_message", {
-                text: (correcting.content.original || correcting.content.text || "…").slice(0, 60),
-              })}
-            </Text>
-            <ActionIcon size={18} variant="subtle" color="gray" onClick={onClearCorrecting} aria-label={t("inbox.cancel")}>
+            <IconPencil size={13} style={{ flex: "none", color: "var(--mantine-color-bright-blue-6)" }} />
+            <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
+              <Text size="xs" fw={600} c="bright-blue">
+                {t("inbox.editing_message")}
+              </Text>
+              <Text size="xs" c="dimmed" truncate>
+                {(editing.content.original || editing.content.text || "…").slice(0, 80)}
+              </Text>
+            </Stack>
+            <ActionIcon
+              size={18}
+              variant="subtle"
+              color="gray"
+              onClick={() => {
+                onClearEditing?.()
+                setText("")
+              }}
+              aria-label={t("inbox.cancel")}
+            >
               <IconX size={12} />
             </ActionIcon>
           </Group>

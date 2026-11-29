@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -165,6 +166,8 @@ type Manager struct {
 	hub        *broadcast.Hub
 	tgCreds    *settings.Group[Credentials]
 	receive    *conversation.Receive
+	syncEdit   *conversation.SyncExternalEdit
+	syncDelete *conversation.SyncExternalDelete
 	backend    Backend
 	checkQuota func(ctx context.Context, sub identity.Subject, isReconnect bool) error
 
@@ -258,8 +261,15 @@ func (m *Manager) SetNATS(nc *nats.Conn) { m.nc = nc }
 // SetHub 绑定实时广播中心，供 Telegram 官方客户端静音状态实时同步后刷新成员多端红标。
 func (m *Manager) SetHub(h *broadcast.Hub) { m.hub = h }
 
-// SetReceive 绑定消息入库动作（因 channel.Registry 与 conversation.Receive 存在初始化顺序依赖，由入口装配完成后注入）。
-func (m *Manager) SetReceive(r *conversation.Receive) { m.receive = r }
+// SetReceive 绑定消息入库动作，并复用同一份下游配置初始化外部编辑与删除同步动作。
+func (m *Manager) SetReceive(r *conversation.Receive) {
+	m.receive = r
+	if r != nil {
+		down := r.Downstream()
+		m.syncEdit = conversation.NewSyncExternalEdit(m.db, down)
+		m.syncDelete = conversation.NewSyncExternalDelete(m.db, down)
+	}
+}
 
 // SetPolicyChecker 绑定工作区商务策略与配额校验函数。
 func (m *Manager) SetPolicyChecker(fn func(ctx context.Context, sub identity.Subject, isReconnect bool) error) {
@@ -1437,6 +1447,42 @@ func (m *Manager) runAccount(runCtx context.Context, id string, spec tgSpec, rea
 			_, ingestErr := m.ingestMessage(msgCtx, &ch, runner.getSync(), runner, peer, msg, false)
 			return ingestErr
 		},
+		OnMessageEdited: func(editCtx context.Context, ev MessageEditEvent) error {
+			if m.syncEdit == nil || ev.MessageID <= 0 {
+				return nil
+			}
+			_, err := m.syncEdit.Handle(editCtx, conversation.SyncExternalEditParams{
+				TenantID:      ch.TenantID,
+				ChannelID:     ch.ID,
+				ScopeKey:      ev.ScopeKey,
+				ExternalMsgID: strconv.Itoa(ev.MessageID),
+				Text:          ev.Text,
+				EditedAt:      ev.EditedAt,
+			})
+			return err
+		},
+		OnMessagesDeleted: func(delCtx context.Context, ev MessageDeleteEvent) error {
+			if m.syncDelete == nil || len(ev.MessageIDs) == 0 {
+				return nil
+			}
+			ids := make([]string, 0, len(ev.MessageIDs))
+			for _, mid := range ev.MessageIDs {
+				if mid > 0 {
+					ids = append(ids, strconv.Itoa(mid))
+				}
+			}
+			if len(ids) == 0 {
+				return nil
+			}
+			_, err := m.syncDelete.Handle(delCtx, conversation.SyncExternalDeleteParams{
+				TenantID:       ch.TenantID,
+				ChannelID:      ch.ID,
+				ScopeKey:       ev.ScopeKey,
+				ExternalMsgIDs: ids,
+				DeletedAt:      database.Now(),
+			})
+			return err
+		},
 		OnNotify: func(notifyCtx context.Context, upd NotifyUpdate) error {
 			return m.handleNotifyUpdate(notifyCtx, &ch, runner, upd)
 		},
@@ -1548,11 +1594,10 @@ func (m *Manager) ingestMessage(ctx context.Context, ch *channel.Channel, syncCf
 	}
 
 	extID := formatExternalMessageID(peer.ExternalChatID, msg.MessageID)
-	// 若本平台刚通过 Connector.Send 发出该消息，message_deliveries 已记录相同 external_id，跳过回声避免重复
-	if msg.FromOwner {
-		alreadySent, err := m.db.NewSelect().TableExpr("message_deliveries AS d").
-			Join("JOIN timeline_items AS ti ON ti.id = d.item_id").
-			Where("ti.tenant_id = ? AND ti.channel_id = ? AND d.external_id = ?", ch.TenantID, ch.ID, extID).
+	// 若本平台刚通过 Connector.Send 发出该消息，timeline_item_external_refs 已记录相同外部编号，跳过回声避免重复
+	if msg.FromOwner && msg.MessageID > 0 {
+		alreadySent, err := m.db.NewSelect().Table("timeline_item_external_refs").
+			Where("channel_id = ? AND scope_key = ? AND external_msg_id = ?", ch.ID, peer.scopeKey(), strconv.Itoa(msg.MessageID)).
 			Exists(ctx)
 		if err != nil {
 			return false, errors.Wrap(err, "check outgoing telegram echo")
@@ -1599,6 +1644,14 @@ func (m *Manager) ingestMessage(ctx context.Context, ch *channel.Channel, syncCf
 		}
 	}
 
+	var refs []channel.ExternalRef
+	if msg.MessageID > 0 {
+		refs = []channel.ExternalRef{{
+			ScopeKey:  peer.scopeKey(),
+			MessageID: strconv.Itoa(msg.MessageID),
+			Seq:       0,
+		}}
+	}
 	createdAt := msg.CreatedAt
 	sys := identity.Subject{Type: identity.System, ID: "tgaccount:" + ch.ID, Tenant: ch.TenantID}
 	rec, err := m.receive.Handle(ctx, sys, conversation.ReceiveParams{
@@ -1611,6 +1664,8 @@ func (m *Manager) ingestMessage(ctx context.Context, ch *channel.Channel, syncCf
 		ChatTitle:           peer.Title,
 		FromOwner:           msg.FromOwner,
 		CreatedAt:           &createdAt,
+		EditedAt:            msg.EditedAt,
+		ExternalRefs:        refs,
 		Text:                msg.Text,
 		IncomingAttachments: incomingAtts,
 		Backfill:            backfill,
@@ -1637,15 +1692,22 @@ type connector struct {
 	mgr *Manager
 }
 
-var _ channel.MediaFetcher = connector{}
+var (
+	_ channel.MediaFetcher   = connector{}
+	_ channel.MessageMutator = connector{}
+)
 
 func (connector) Capabilities() channel.Capabilities {
 	return channel.Capabilities{
-		Transport:      channel.TransportLongConnection,
-		MessageTypes:   []string{"text", "image", "video", "audio", "file"},
-		SupportsDirect: true,
-		SupportsGroup:  true,
-		ReadReceipts:   false,
+		Transport:          channel.TransportLongConnection,
+		MessageTypes:       []string{"text", "image", "video", "audio", "file"},
+		SupportsDirect:     true,
+		SupportsGroup:      true,
+		SupportsReplyTo:    true,
+		SupportsEdit:       true,
+		SupportsDelete:     true,
+		SupportsDeleteMode: true,
+		ReadReceipts:       false,
 	}
 }
 
@@ -1725,36 +1787,37 @@ func (c connector) fetchMediaOneShot(ctx context.Context, ch *channel.Channel, r
 }
 
 // Send 将时间线中的商务回复（文字及可选附件）经成员绑定的 Telegram 个人号发往目标 1:1 单聊或外部群聊。
-func (c connector) Send(ctx context.Context, m channel.Outgoing) (string, bool, error) {
+func (c connector) Send(ctx context.Context, m channel.Outgoing) (channel.SendResult, error) {
 	if strings.TrimSpace(m.ExternalTo) == "" {
-		return "", false, errors.New("tgaccount: empty external recipient")
+		return channel.SendResult{}, errors.New("tgaccount: empty external recipient")
 	}
 	cfg, err := settingsOf(m.Channel)
 	if err != nil {
-		return "", false, err
+		return channel.SendResult{}, err
 	}
 	if cfg.SessionCipher == "" {
-		return "", false, ErrNotConnected.New()
+		return channel.SendResult{}, ErrNotConnected.New()
 	}
 	peer, err := c.mgr.lookupChatPeer(ctx, m.Channel.TenantID, m.Channel.ID, m.ExternalTo)
 	if err != nil {
-		return "", false, err
+		return channel.SendResult{}, err
 	}
 
-	sendOnce := func(p Peer) (int, error) {
+	replyToMsgID, _ := parseExternalMessageID(m.ReplyToExternalID)
+	sendOnce := func(p Peer) ([]int, error) {
 		switch {
 		case c.mgr.localClient(m.Channel.ID) != nil:
-			return c.sendWithClient(ctx, c.mgr.localClient(m.Channel.ID), p, m)
+			return c.sendWithClient(ctx, c.mgr.localClient(m.Channel.ID), p, m, replyToMsgID)
 		case c.mgr.nc != nil:
-			return c.sendViaRPC(ctx, m.Channel.ID, p, m)
+			return c.sendViaRPC(ctx, m.Channel.ID, p, m, replyToMsgID)
 		default:
-			var msgID int
+			var msgIDs []int
 			sendErr := c.mgr.withOneShotClient(ctx, m.Channel, func(ctx context.Context, cli LiveClient) error {
 				var err error
-				msgID, err = c.sendWithClient(ctx, cli, p, m)
+				msgIDs, err = c.sendWithClient(ctx, cli, p, m, replyToMsgID)
 				return err
 			})
-			return msgID, sendErr
+			return msgIDs, sendErr
 		}
 	}
 
@@ -1763,87 +1826,241 @@ func (c connector) Send(ctx context.Context, m channel.Outgoing) (string, bool, 
 			peer = refreshed
 		}
 	}
-	lastMsgID, err := sendOnce(peer)
+	sentIDs, err := sendOnce(peer)
 	if err != nil && tgerr.Is(err, "PEER_ID_INVALID") {
 		if refreshed, ok := c.mgr.refreshPeerAccessHash(ctx, m.Channel, peer); ok {
 			peer = refreshed
-			lastMsgID, err = sendOnce(peer)
+			sentIDs, err = sendOnce(peer)
 		}
 	}
 	if err != nil {
-		return "", false, err
+		return channel.SendResult{}, err
 	}
-	if lastMsgID <= 0 {
-		return fmt.Sprintf("%s:%s", peer.ExternalChatID, m.ItemID), true, nil
+	scopeKey := peer.scopeKey()
+	refs := make([]channel.ExternalRef, 0, len(sentIDs))
+	for i, id := range sentIDs {
+		if id > 0 {
+			refs = append(refs, channel.ExternalRef{
+				ScopeKey:  scopeKey,
+				MessageID: strconv.Itoa(id),
+				Seq:       i,
+			})
+		}
 	}
-	return formatExternalMessageID(peer.ExternalChatID, lastMsgID), true, nil
+	if len(sentIDs) == 0 || sentIDs[0] <= 0 {
+		return channel.SendResult{
+			ExternalID: fmt.Sprintf("%s:%s", peer.ExternalChatID, m.ItemID),
+			Refs:       refs,
+			Delivered:  true,
+		}, nil
+	}
+	return channel.SendResult{
+		ExternalID: formatExternalMessageID(peer.ExternalChatID, sentIDs[0]),
+		Refs:       refs,
+		Delivered:  true,
+	}, nil
 }
 
-func (c connector) sendWithClient(ctx context.Context, cli LiveClient, target Peer, m channel.Outgoing) (int, error) {
+// EditMessage 实现 channel.MessageMutator：经 Telegram 个人号原地修改已发出消息的正文或媒体说明。
+func (c connector) EditMessage(ctx context.Context, req channel.EditMessageRequest) (time.Time, error) {
+	extTo := strings.TrimSpace(req.Target.ExternalTo)
+	if extTo == "" {
+		return time.Time{}, errors.New("tgaccount: empty external peer for edit")
+	}
+	msgID, err := strconv.Atoi(strings.TrimSpace(req.ExternalMsgID))
+	if err != nil || msgID <= 0 {
+		return time.Time{}, errors.New("tgaccount: invalid external message id for edit")
+	}
+	cfg, err := settingsOf(req.Channel)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if cfg.SessionCipher == "" {
+		return time.Time{}, ErrNotConnected.New()
+	}
+	peer, err := c.mgr.lookupChatPeer(ctx, req.Channel.TenantID, req.Channel.ID, extTo)
+	if err != nil {
+		return time.Time{}, err
+	}
+	editOnce := func(p Peer) (time.Time, error) {
+		switch {
+		case c.mgr.localClient(req.Channel.ID) != nil:
+			return c.mgr.localClient(req.Channel.ID).EditMessage(ctx, p, msgID, req.Text)
+		case c.mgr.nc != nil:
+			resp, err := c.mgr.requestAccountRPC(ctx, req.Channel.ID, accountRPCRequest{
+				Op:        "edit_message",
+				Peer:      p,
+				MessageID: msgID,
+				Text:      req.Text,
+			}, rpcCallTimeout)
+			if err != nil {
+				return time.Time{}, err
+			}
+			if resp.EditedAt != nil {
+				return *resp.EditedAt, nil
+			}
+			return time.Now().UTC(), nil
+		default:
+			var editedAt time.Time
+			editErr := c.mgr.withOneShotClient(ctx, req.Channel, func(ctx context.Context, cli LiveClient) error {
+				var err error
+				editedAt, err = cli.EditMessage(ctx, p, msgID, req.Text)
+				return err
+			})
+			return editedAt, editErr
+		}
+	}
+	if peer.AccessHash == 0 && needsAccessHash(peer.PeerType) {
+		if refreshed, ok := c.mgr.refreshPeerAccessHash(ctx, req.Channel, peer); ok {
+			peer = refreshed
+		}
+	}
+	editedAt, err := editOnce(peer)
+	if err != nil && tgerr.Is(err, "PEER_ID_INVALID") {
+		if refreshed, ok := c.mgr.refreshPeerAccessHash(ctx, req.Channel, peer); ok {
+			peer = refreshed
+			editedAt, err = editOnce(peer)
+		}
+	}
+	return editedAt, err
+}
+
+// DeleteMessages 实现 channel.MessageMutator：经 Telegram 个人号删除一条或多条消息，单聊/普通群支持按 Scope 控制是否双向删除。
+func (c connector) DeleteMessages(ctx context.Context, req channel.DeleteMessagesRequest) error {
+	extTo := strings.TrimSpace(req.Target.ExternalTo)
+	if extTo == "" {
+		return errors.New("tgaccount: empty external peer for delete")
+	}
+	ids := make([]int, 0, len(req.ExternalMsgIDs))
+	for _, raw := range req.ExternalMsgIDs {
+		id, err := strconv.Atoi(strings.TrimSpace(raw))
+		if err == nil && id > 0 {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	cfg, err := settingsOf(req.Channel)
+	if err != nil {
+		return err
+	}
+	if cfg.SessionCipher == "" {
+		return ErrNotConnected.New()
+	}
+	peer, err := c.mgr.lookupChatPeer(ctx, req.Channel.TenantID, req.Channel.ID, extTo)
+	if err != nil {
+		return err
+	}
+	revoke := req.Scope != channel.DeleteForSelf
+	deleteOnce := func(p Peer) error {
+		switch {
+		case c.mgr.localClient(req.Channel.ID) != nil:
+			return c.mgr.localClient(req.Channel.ID).DeleteMessages(ctx, p, ids, revoke)
+		case c.mgr.nc != nil:
+			_, err := c.mgr.requestAccountRPC(ctx, req.Channel.ID, accountRPCRequest{
+				Op:         "delete_messages",
+				Peer:       p,
+				MessageIDs: ids,
+				Revoke:     revoke,
+			}, rpcCallTimeout)
+			return err
+		default:
+			return c.mgr.withOneShotClient(ctx, req.Channel, func(ctx context.Context, cli LiveClient) error {
+				return cli.DeleteMessages(ctx, p, ids, revoke)
+			})
+		}
+	}
+	if peer.AccessHash == 0 && needsAccessHash(peer.PeerType) {
+		if refreshed, ok := c.mgr.refreshPeerAccessHash(ctx, req.Channel, peer); ok {
+			peer = refreshed
+		}
+	}
+	err = deleteOnce(peer)
+	if err != nil && tgerr.Is(err, "PEER_ID_INVALID") {
+		if refreshed, ok := c.mgr.refreshPeerAccessHash(ctx, req.Channel, peer); ok {
+			peer = refreshed
+			err = deleteOnce(peer)
+		}
+	}
+	return err
+}
+
+func (c connector) sendWithClient(ctx context.Context, cli LiveClient, target Peer, m channel.Outgoing, replyToMsgID int) ([]int, error) {
 	if len(m.Attachments) == 0 {
-		return cli.SendText(ctx, target, m.Text, deterministicRandomID(m.ItemID, 0))
+		msgID, err := cli.SendText(ctx, target, m.Text, replyToMsgID, deterministicRandomID(m.ItemID, 0))
+		if err != nil {
+			return nil, err
+		}
+		return []int{msgID}, nil
 	}
 	if c.mgr.files == nil {
-		return 0, errors.New("tgaccount: filesystem service is required to send attachments")
+		return nil, errors.New("tgaccount: filesystem service is required to send attachments")
 	}
-	var lastMsgID int
+	ids := make([]int, 0, len(m.Attachments))
 	for i, att := range m.Attachments {
 		fileUUID, err := uuid.Parse(att.FileID)
 		if err != nil {
-			return 0, errors.Wrap(err, "parse attachment file id")
+			return nil, errors.Wrap(err, "parse attachment file id")
 		}
 		rc, _, err := c.mgr.files.Open(ctx, fileUUID)
 		if err != nil {
-			return 0, errors.Wrap(err, "open attachment file")
+			return nil, errors.Wrap(err, "open attachment file")
 		}
 		caption := ""
+		attReplyID := 0
 		if i == 0 {
 			caption = m.Text
+			attReplyID = replyToMsgID
 		}
-		msgID, sendErr := cli.SendMedia(ctx, target, att, rc, caption, deterministicRandomID(m.ItemID, i))
+		msgID, sendErr := cli.SendMedia(ctx, target, att, rc, caption, attReplyID, deterministicRandomID(m.ItemID, i))
 		_ = rc.Close()
 		if sendErr != nil {
-			return 0, sendErr
+			return nil, sendErr
 		}
-		lastMsgID = msgID
+		ids = append(ids, msgID)
 	}
-	return lastMsgID, nil
+	return ids, nil
 }
 
-func (c connector) sendViaRPC(ctx context.Context, channelID string, target Peer, m channel.Outgoing) (int, error) {
+func (c connector) sendViaRPC(ctx context.Context, channelID string, target Peer, m channel.Outgoing, replyToMsgID int) ([]int, error) {
 	if len(m.Attachments) == 0 {
 		resp, err := c.mgr.requestAccountRPC(ctx, channelID, accountRPCRequest{
-			Op:       "send_text",
-			Peer:     target,
-			Text:     m.Text,
-			RandomID: deterministicRandomID(m.ItemID, 0),
+			Op:           "send_text",
+			Peer:         target,
+			Text:         m.Text,
+			ReplyToMsgID: replyToMsgID,
+			RandomID:     deterministicRandomID(m.ItemID, 0),
 		}, rpcCallTimeout)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
-		return resp.MessageID, nil
+		return []int{resp.MessageID}, nil
 	}
 	if c.mgr.files == nil {
-		return 0, errors.New("tgaccount: filesystem service is required to send attachments")
+		return nil, errors.New("tgaccount: filesystem service is required to send attachments")
 	}
-	var lastMsgID int
+	ids := make([]int, 0, len(m.Attachments))
 	for i, att := range m.Attachments {
 		attCopy := att
 		caption := ""
+		attReplyID := 0
 		if i == 0 {
 			caption = m.Text
+			attReplyID = replyToMsgID
 		}
 		resp, err := c.mgr.requestAccountRPC(ctx, channelID, accountRPCRequest{
-			Op:         "send_media",
-			Peer:       target,
-			Attachment: &attCopy,
-			Caption:    caption,
-			RandomID:   deterministicRandomID(m.ItemID, i),
+			Op:           "send_media",
+			Peer:         target,
+			Attachment:   &attCopy,
+			Caption:      caption,
+			ReplyToMsgID: attReplyID,
+			RandomID:     deterministicRandomID(m.ItemID, i),
 		}, mediaRPCTimeout)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
-		lastMsgID = resp.MessageID
+		ids = append(ids, resp.MessageID)
 	}
-	return lastMsgID, nil
+	return ids, nil
 }

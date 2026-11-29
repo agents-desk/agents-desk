@@ -115,8 +115,8 @@ export function Composer({
   c,
   replyTo,
   onClearReplyTo,
-  correcting,
-  onClearCorrecting,
+  editing,
+  onClearEditing,
   adoptedDraft,
   onClearAdoptedDraft,
   extMentions,
@@ -129,8 +129,8 @@ export function Composer({
   c: ConversationDTO
   replyTo?: ConversationItemDTO | null
   onClearReplyTo?: () => void
-  correcting?: ConversationItemDTO | null
-  onClearCorrecting?: () => void
+  editing?: ConversationItemDTO | null
+  onClearEditing?: () => void
   adoptedDraft?: { generationId: string; text: string } | null
   onClearAdoptedDraft?: () => void
   extMentions?: ChannelExternalMention[]
@@ -243,9 +243,10 @@ export function Composer({
     onError: (message) => notifications.show({ color: "red", message }),
   })
   const attachmentInputs = queue.ready.map(toAttachmentInput)
-  const hasContent = Boolean(value) || attachmentInputs.length > 0
+  const editingHasMedia = Boolean(editing?.attachments?.length)
+  const hasContent = Boolean(value) || attachmentInputs.length > 0 || Boolean(editing && editingHasMedia)
   const hasActiveComposerContext = Boolean(
-    (!note && (replyTo || correcting || adoptedDraft || activeExtMentions.length > 0 || hasPending)) ||
+    (!note && (replyTo || editing || adoptedDraft || activeExtMentions.length > 0 || hasPending)) ||
       queue.items.length > 0 ||
       preview.expanded ||
       dragging,
@@ -256,15 +257,16 @@ export function Composer({
     canAutoCollapse: !value && !hasActiveComposerContext && !preview.confirming,
   })
 
-  // 选定更正目标且输入框为空时，自动带入原消息正文方便直接修改
-  const prevCorrectingRef = useRef<string | null>(null)
+  // 进入编辑模式时切回回复模式并带入原消息正文（有译文原文时带入原文）
+  const prevEditingRef = useRef<string | null>(null)
   useEffect(() => {
-    const nextId = correcting?.id ?? null
-    if (nextId && nextId !== prevCorrectingRef.current) {
-      setText((cur) => (cur.trim() === "" ? (correcting?.content.original || correcting?.content.text || "") : cur))
+    const nextId = editing?.id ?? null
+    if (nextId && nextId !== prevEditingRef.current) {
+      setMode("reply")
+      setText(editing?.content.original || editing?.content.text || "")
     }
-    prevCorrectingRef.current = nextId
-  }, [correcting])
+    prevEditingRef.current = nextId
+  }, [editing])
 
   // 采纳 AI 副驾驶草稿时，切回回复模式并将建议文本填入输入框
   const prevAdoptedRef = useRef<string | null>(null)
@@ -313,13 +315,20 @@ export function Composer({
       } else if (after.kind === "snooze") {
         actions = { ...(actions ?? {}), status: { kind: "snooze", until: after.until.toISOString() } }
       }
+      if (editing && sendMode === "reply") {
+        await tenantApi.conversation.itemEdit(c.id, editing.id, {
+          text: value,
+          translation,
+          auto_translate: autoTranslate,
+        })
+        return
+      }
       if (value || attachments) {
         const channel_id = selectedChannelId && selectedChannelId !== defaultReplyChannelId ? selectedChannelId : undefined
         await tenantApi.conversation.reply(c.id, {
           text: value || undefined,
           channel_id,
           reply_to_item_id: replyTo?.id,
-          corrects_item_id: correcting?.id,
           source_generation_id: adoptedDraft?.generationId,
           external_mentions: activeExtMentions.length > 0 ? activeExtMentions : undefined,
           translation,
@@ -339,7 +348,7 @@ export function Composer({
       setMacroWarnings([])
       if (variables.mode === "reply") {
         onClearReplyTo?.()
-        onClearCorrecting?.()
+        onClearEditing?.()
         onClearAdoptedDraft?.()
         onChangeExtMentions?.([])
       }
@@ -605,16 +614,28 @@ export function Composer({
         />
       ) : (
         <>
-          {!note && correcting && (
-        <Paper withBorder radius="md" px="xs" py={6} mb={8} bg="var(--mantine-color-deep-orange-light)">
+          {!note && editing && (
+        <Paper withBorder radius="md" px="xs" py={6} mb={8} bg="var(--mantine-color-bright-blue-light)">
           <Group gap={6} wrap="nowrap">
-            <IconPencil size={13} style={{ flex: "none", color: "var(--mantine-color-deep-orange-6)" }} />
-            <Text size="xs" c="deep-orange" truncate style={{ flex: 1, minWidth: 0 }}>
-              {t("inbox.correcting_message", {
-                text: (correcting.content.original || correcting.content.text || "…").slice(0, 60),
-              })}
-            </Text>
-            <ActionIcon size={18} variant="subtle" color="gray" onClick={onClearCorrecting} aria-label={t("inbox.cancel")}>
+            <IconPencil size={13} style={{ flex: "none", color: "var(--mantine-color-bright-blue-6)" }} />
+            <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
+              <Text size="xs" fw={600} c="bright-blue">
+                {t("inbox.editing_message")}
+              </Text>
+              <Text size="xs" c="dimmed" truncate>
+                {(editing.content.original || editing.content.text || "…").slice(0, 80)}
+              </Text>
+            </Stack>
+            <ActionIcon
+              size={18}
+              variant="subtle"
+              color="gray"
+              onClick={() => {
+                onClearEditing?.()
+                setText("")
+              }}
+              aria-label={t("inbox.cancel")}
+            >
               <IconX size={12} />
             </ActionIcon>
           </Group>

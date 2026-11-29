@@ -63,6 +63,13 @@ func (a *Deliver) Job(ctx context.Context, p Appended) error {
 	if it.Kind != Message || it.Visibility != Everyone || it.ActorType.IsExternal() || it.ChannelID == nil {
 		return nil
 	}
+	deleted, err := a.db.NewSelect().Table("message_deletions").Where("item_id = ?", it.ID).Exists(ctx)
+	if err != nil {
+		return errors.Wrap(err, "check message deletion before deliver")
+	}
+	if deleted {
+		return nil
+	}
 	var d Delivery
 	err = a.db.NewSelect().Model(&d).Where("item_id = ?", it.ID).Scan(ctx)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && d.Status == Delivered) {
@@ -149,7 +156,7 @@ func (a *Deliver) Job(ctx context.Context, p Appended) error {
 	if err != nil {
 		return err
 	}
-	externalID, delivered, err := connector.Send(ctx, channel.Outgoing{
+	sendRes, err := connector.Send(ctx, channel.Outgoing{
 		Channel:           ch,
 		ConversationID:    c.ID,
 		ConversationKind:  string(c.Kind),
@@ -168,10 +175,10 @@ func (a *Deliver) Job(ctx context.Context, p Appended) error {
 		return err
 	}
 	status := Sending
-	if delivered {
+	if sendRes.Delivered {
 		status = Delivered
 	}
-	return a.markAndNotify(ctx, p.TenantID, c.ID, it.ID, status, externalID, "", delivered)
+	return a.markAndNotify(ctx, p.TenantID, c.ID, ch.ID, it.ID, status, sendRes.ExternalID, sendRes.Refs, "", sendRes.Delivered)
 }
 
 // resolveDeliveryTarget 按统一模型解析出站目标地址、引用外部消息 ID 与短期回复协议上下文，不针对具体渠道种类特判。
@@ -223,20 +230,12 @@ func resolveDeliveryTarget(ctx context.Context, db bun.IDB, c *Conversation, ch 
 		}
 	}
 
-	// 解析引用回复（或更正原消息）的外部消息 ID 与对应的短期协议回复上下文（如企微长连接 req_id）
+	// 解析引用回复的外部消息 ID 与对应的短期协议回复上下文（如企微长连接 req_id）
 	var replyToExtID string
 	var replyCtx map[string]any
 	refItemID := ""
 	if it.ReplyToItemID != nil && *it.ReplyToItemID != "" {
 		refItemID = *it.ReplyToItemID
-	} else {
-		var origID string
-		err := db.NewSelect().Table("message_corrections").Column("original_item_id").
-			Where("correction_item_id = ?", it.ID).Scan(ctx, &origID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return target, "", nil, errors.Wrap(err, "load correction original item")
-		}
-		refItemID = origID
 	}
 	if refItemID != "" {
 		var ref Item
@@ -379,15 +378,15 @@ func (a *Deliver) OnDead(ctx context.Context, p Appended, cause error) error {
 	if cause != nil {
 		reason = cause.Error()
 	}
-	err := a.markAndNotify(ctx, p.TenantID, p.ConversationID, p.ItemID, Failed, "", reason, true)
+	err := a.markAndNotify(ctx, p.TenantID, p.ConversationID, "", p.ItemID, Failed, "", nil, reason, true)
 	if a.down.OnDeadAlert != nil {
 		a.down.OnDeadAlert(ctx, string(DeliverTopic), cause)
 	}
 	return err
 }
 
-// markAndNotify 在事务中更新消息 itemID 的送达状态，需要时在提交后向能看到会话的成员推送变更事件。
-func (a *Deliver) markAndNotify(ctx context.Context, tenantID, conversationID, itemID string, status DeliveryStatus, externalID, reason string, notify bool) error {
+// markAndNotify 在事务中更新消息 itemID 的送达状态并写入外部消息映射，需要时在提交后向能看到会话的成员推送变更事件。
+func (a *Deliver) markAndNotify(ctx context.Context, tenantID, conversationID, channelID, itemID string, status DeliveryStatus, externalID string, refs []channel.ExternalRef, reason string, notify bool) error {
 	return database.RunInTx(ctx, a.db, nil, func(ctx context.Context, tx database.Tx) error {
 		var lockedItem *Item
 		if status == Failed {
@@ -402,8 +401,9 @@ func (a *Deliver) markAndNotify(ctx context.Context, tenantID, conversationID, i
 				return errors.Wrap(err, "lock item for dead delivery")
 			}
 		}
+		at := database.Now()
 		q := tx.NewUpdate().Model((*Delivery)(nil)).
-			Set("status = ?", status).Set("external_id = ?", externalID).Set("error = ?", reason).Set("updated_at = ?", database.Now()).
+			Set("status = ?", status).Set("external_id = ?", externalID).Set("error = ?", reason).Set("updated_at = ?", at).
 			Where("item_id = ?", itemID)
 		if status == Failed {
 			q = q.Where("status = ?", Sending)
@@ -418,6 +418,11 @@ func (a *Deliver) markAndNotify(ctx context.Context, tenantID, conversationID, i
 		}
 		if affected == 0 {
 			return nil
+		}
+		if channelID != "" && len(refs) > 0 {
+			if err := insertExternalRefs(ctx, tx, tenantID, conversationID, channelID, itemID, refs, at); err != nil {
+				return err
+			}
 		}
 		if status == Failed && lockedItem != nil && pendingTranslationOf(lockedItem.Derived) != nil {
 			if lockedItem.Derived == nil {

@@ -642,8 +642,8 @@ func (stubWidgetConnector) Capabilities() channel.Capabilities {
 	return channel.Capabilities{}
 }
 
-func (stubWidgetConnector) Send(_ context.Context, m channel.Outgoing) (string, bool, error) {
-	return "widget-" + m.ItemID, true, nil
+func (stubWidgetConnector) Send(_ context.Context, m channel.Outgoing) (channel.SendResult, error) {
+	return channel.SendResult{ExternalID: "widget-" + m.ItemID, Delivered: true}, nil
 }
 
 // TestCustomerLanguage 检查客户的语言：判断不出语言的消息（ok）记为 und、不翻译、不改客户的语言；一段英文不改，连续两段英文才改。
@@ -1107,8 +1107,8 @@ func TestEditRecallHistoryExternalGroupAndCrossTenantMentions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	edit := conversation.NewEditMessage(f.env.DB, f.down)
-	if _, err := edit.Handle(ctx, f.agent, cust.ConversationID, note.ID, "备注修改后 v2"); err != nil {
+	edit := conversation.NewEditMessage(f.env.DB, channel.DefaultRegistry(), f.down)
+	if _, err := edit.Handle(ctx, f.agent, cust.ConversationID, note.ID, conversation.EditMessageBody{Text: "备注修改后 v2"}); err != nil {
 		t.Fatal(err)
 	}
 	beforeCalls := f.model.count()
@@ -1123,16 +1123,18 @@ func TestEditRecallHistoryExternalGroupAndCrossTenantMentions(t *testing.T) {
 		t.Fatalf("重译应使用最新修订正文，实际 %q", lastUser)
 	}
 
-	// 撤回后调用 Incoming.Job 不再调用模型
-	if err := conversation.NewRecallMessage(f.env.DB, f.down).Handle(ctx, f.agent, cust.ConversationID, note.ID); err != nil {
+	// 删除后调用 Incoming.Job 不再调用模型
+	if err := conversation.NewDeleteMessages(f.env.DB, channel.DefaultRegistry(), f.down).Handle(ctx, f.agent, cust.ConversationID, conversation.DeleteMessagesBody{
+		ItemIDs: []string{note.ID},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	afterRecallBefore := f.model.count()
+	afterDeleteBefore := f.model.count()
 	if err := incoming.Job(ctx, conversation.Appended{TenantID: f.system.Tenant, ConversationID: cust.ConversationID, ItemID: note.ID, Seq: note.Seq}); err != nil {
 		t.Fatal(err)
 	}
-	if f.model.count() != afterRecallBefore {
-		t.Fatalf("已撤回消息不应触发翻译")
+	if f.model.count() != afterDeleteBefore {
+		t.Fatalf("已删除消息不应触发翻译")
 	}
 
 	// 3. 外部群会话（ExternalUserActor + external_groups.language）：

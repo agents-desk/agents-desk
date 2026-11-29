@@ -25,9 +25,9 @@ func (c *omniStubConnector) Capabilities() channel.Capabilities {
 	return channel.Capabilities{MessageTypes: []string{"text"}}
 }
 
-func (c *omniStubConnector) Send(_ context.Context, m channel.Outgoing) (string, bool, error) {
+func (c *omniStubConnector) Send(_ context.Context, m channel.Outgoing) (channel.SendResult, error) {
 	c.sent = append(c.sent, m)
-	return "ext-" + m.ItemID, true, nil
+	return channel.SendResult{ExternalID: "ext-" + m.ItemID, Delivered: true}, nil
 }
 
 func TestOmnichannelAutoMergeReplyAndContactView(t *testing.T) {

@@ -76,11 +76,27 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
     message: {
       /** message 分组全部查询的 key 前缀。 */
       key: () => key("message"),
+      /** PATCH /messages/{item_id} */
+      edit: () => ({
+        mutationFn: (variables: Parameters<Client["message"]["edit"]>) => client.message.edit(...variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "message"),
+      }),
       /** POST /messages */
       send: () => ({
         mutationFn: (variables: Parameters<Client["message"]["send"]>[0]) => client.message.send(variables),
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "message"),
+      }),
+    },
+    messages: {
+      /** messages 分组全部查询的 key 前缀。 */
+      key: () => key("messages"),
+      /** POST /messages/delete */
+      delete: () => ({
+        mutationFn: (variables: Parameters<Client["messages"]["delete"]>[0]) => client.messages.delete(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "messages"),
       }),
     },
     ticket: {

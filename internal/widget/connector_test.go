@@ -30,7 +30,7 @@ func TestConnectorSendUsesConversationKind(t *testing.T) {
 		{"ticket", push.Ticket},
 		{"", push.Conversation},
 	} {
-		if _, _, err := conn.Send(context.Background(), channel.Outgoing{
+		if _, err := conn.Send(context.Background(), channel.Outgoing{
 			Channel: ch, ConversationID: "conv-1", ConversationKind: tc.kind,
 			ItemID: "item-1", ContactID: "contact-1", Seq: 7,
 		}); err != nil {

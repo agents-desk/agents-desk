@@ -79,22 +79,22 @@ export function ConversationView({ id, tenantId, highlight, focusSeq, focusField
   const [spamBlockContact, setSpamBlockContact] = useState(false)
   const [spamReason, setSpamReason] = useState("")
   const [replyToItem, setReplyToItem] = useState<ConversationItemDTO | null>(null)
-  const [correctingItem, setCorrectingItem] = useState<ConversationItemDTO | null>(null)
+  const [editingItem, setEditingItem] = useState<ConversationItemDTO | null>(null)
   const [adoptedDraft, setAdoptedDraft] = useState<{ generationId: string; text: string } | null>(null)
   const [extMentions, setExtMentions] = useState<ChannelExternalMention[]>([])
   const { ref: mainRef, width: mainWidth } = useElementSize()
   const composerRef = useRef<ComposerHandle>(null)
 
-  // 切换会话时清空引用回复、更正目标、已采纳草稿与群 @ 列表
+  // 切换会话时清空引用回复、编辑目标、已采纳草稿与群 @ 列表
   useEffect(() => {
     setReplyToItem(null)
-    setCorrectingItem(null)
+    setEditingItem(null)
     setAdoptedDraft(null)
     setExtMentions([])
   }, [id])
 
   const handleReplyTo = useCallback((item: ConversationItemDTO) => {
-    setCorrectingItem(null)
+    setEditingItem(null)
     setReplyToItem(item)
     if (item.actor.type === "external_user" && item.actor.external_id) {
       const target: ChannelExternalMention = {
@@ -107,9 +107,9 @@ export function ConversationView({ id, tenantId, highlight, focusSeq, focusField
     composerRef.current?.focus("reply")
   }, [])
 
-  const handleCorrect = useCallback((item: ConversationItemDTO) => {
+  const handleEdit = useCallback((item: ConversationItemDTO) => {
     setReplyToItem(null)
-    setCorrectingItem(item)
+    setEditingItem(item)
     composerRef.current?.focus("reply")
   }, [])
 
@@ -491,7 +491,7 @@ export function ConversationView({ id, tenantId, highlight, focusSeq, focusField
           focusSeq={focusSeq}
           focusField={focusField}
           onReplyTo={c.external_group ? handleReplyTo : undefined}
-          onCorrect={can("conversations:reply") ? handleCorrect : undefined}
+          onEdit={can("conversations:reply") ? handleEdit : undefined}
         />
         {generations.length > 0 && (
           <Stack gap={6} px="md" py={8} bg="var(--tn-canvas)" style={{ borderTop: "1px solid var(--tn-border)" }}>
@@ -626,8 +626,8 @@ export function ConversationView({ id, tenantId, highlight, focusSeq, focusField
           c={c}
           replyTo={replyToItem}
           onClearReplyTo={() => setReplyToItem(null)}
-          correcting={correctingItem}
-          onClearCorrecting={() => setCorrectingItem(null)}
+          editing={editingItem}
+          onClearEditing={() => setEditingItem(null)}
           adoptedDraft={adoptedDraft}
           onClearAdoptedDraft={() => setAdoptedDraft(null)}
           extMentions={extMentions}

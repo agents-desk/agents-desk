@@ -69,6 +69,26 @@ type SendMessageInput struct {
 	Body MessageBody
 }
 
+// EditMessageInput 是客户编辑自己已发出消息的请求。
+type EditMessageInput struct {
+	ItemID string `path:"item_id" format:"uuid"`
+	Body   struct {
+		Text string `json:"text" maxLength:"10000" doc:"新的正文或媒体说明"`
+	}
+}
+
+// EditedMessageOutput 是客户编辑消息后的响应。
+type EditedMessageOutput struct {
+	Body conversation.ContactItemDTO
+}
+
+// DeleteMessagesInput 是客户删除自己发出的一条或多条消息的请求。
+type DeleteMessagesInput struct {
+	Body struct {
+		ItemIDs []string `json:"item_ids" minItems:"1" maxItems:"100" uniqueItems:"true" doc:"要删除的消息 ID 列表"`
+	}
+}
+
 // TicketInput 是指定客户的一张工单的请求。
 type TicketInput struct {
 	ID string `path:"id" format:"uuid"`
@@ -139,6 +159,9 @@ func RegisterVisitorRoutes(api *rest.API, requireContact func(*huma.Operation), 
 	public := rest.Public()
 	streamSendOp := route(requireContact, "message-send", http.MethodPost, "/messages", "发送消息")
 	streamSendOp.DefaultStatus = http.StatusCreated
+	messageEditOp := route(requireContact, "message-edit", http.MethodPatch, "/messages/{item_id}", "编辑自己发出的消息")
+	messagesDeleteOp := route(requireContact, "messages-delete", http.MethodPost, "/messages/delete", "删除自己发出的消息")
+	messagesDeleteOp.DefaultStatus = http.StatusNoContent
 	streamReadOp := route(requireContact, "timeline-read", http.MethodPost, "/read", "标记连续时间线已读")
 	streamReadOp.DefaultStatus = http.StatusNoContent
 	streamTypingOp := route(requireContact, "timeline-typing", http.MethodPost, "/typing", "在当前活跃会话中正在输入")
@@ -149,6 +172,8 @@ func RegisterVisitorRoutes(api *rest.API, requireContact func(*huma.Operation), 
 	contactLangOp := route(requireContact, "contact-language", http.MethodPut, "/contact/language", "更新访客冷启动语言偏好")
 
 	sendMessage := NewSendMessage(db, receive, down.Media.Crypt)
+	editMessage := conversation.NewEditMessageByContact(db, down)
+	deleteMessages := conversation.NewDeleteMessagesByContact(db, down)
 	leaveEmail := NewLeaveEmail(db, down)
 	submitIntake := NewSubmitIntake(db, down)
 	updateLang := NewUpdateLanguage(db)
@@ -198,6 +223,24 @@ func RegisterVisitorRoutes(api *rest.API, requireContact func(*huma.Operation), 
 			return nil, err
 		}
 		return &SentOutput{Body: *out}, nil
+	})
+	rest.Register(api, messageEditOp, func(ctx context.Context, in *EditMessageInput) (*EditedMessageOutput, error) {
+		sub, ch, err := visitor(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out, err := editMessage.Handle(ctx, sub, ch, in.ItemID, in.Body.Text)
+		if err != nil {
+			return nil, err
+		}
+		return &EditedMessageOutput{Body: *out}, nil
+	})
+	rest.Register(api, messagesDeleteOp, func(ctx context.Context, in *DeleteMessagesInput) (*struct{}, error) {
+		sub, ch, err := visitor(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return nil, deleteMessages.Handle(ctx, sub, ch, in.Body.ItemIDs)
 	})
 	rest.Register(api, streamReadOp, func(ctx context.Context, in *StreamReadInput) (*struct{}, error) {
 		sub, ch, err := visitor(ctx)

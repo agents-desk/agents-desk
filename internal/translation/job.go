@@ -322,18 +322,18 @@ func loadLatestItemForTranslation(ctx context.Context, db bun.IDB, tenant, itemI
 	if err != nil {
 		return nil, false, errors.Wrap(err, "load timeline item")
 	}
-	recalled, err := db.NewSelect().Table("message_recalls").Where("item_id = ?", it.ID).Exists(ctx)
+	deleted, err := db.NewSelect().Table("message_deletions").Where("item_id = ?", it.ID).Exists(ctx)
 	if err != nil {
-		return nil, false, errors.Wrap(err, "check message recall before translation")
+		return nil, false, errors.Wrap(err, "check message deletion before translation")
 	}
-	if recalled {
+	if deleted {
 		return nil, false, nil
 	}
 	var revText string
 	err = db.NewRaw(`SELECT text FROM message_revisions WHERE item_id = ? ORDER BY revision DESC LIMIT 1`, it.ID).Scan(ctx, &revText)
-	if err == nil && revText != "" {
+	if err == nil {
 		it.Content.Text = revText
-	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, false, errors.Wrap(err, "load latest revision for translation")
 	}
 	return &it, true, nil

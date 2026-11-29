@@ -91,6 +91,10 @@ type fakeLiveClient struct {
 	muteCalls      []muteRecord
 	muteErr        error
 	sent           []sentRecord
+	edits          []editRecord
+	editErr        error
+	deletes        []deleteRecord
+	deleteErr      error
 	nextID         int
 }
 
@@ -100,9 +104,22 @@ type muteRecord struct {
 }
 
 type sentRecord struct {
-	Peer     Peer
-	Text     string
-	RandomID int64
+	Peer         Peer
+	Text         string
+	ReplyToMsgID int
+	RandomID     int64
+}
+
+type editRecord struct {
+	Peer      Peer
+	MessageID int
+	Text      string
+}
+
+type deleteRecord struct {
+	Peer       Peer
+	MessageIDs []int
+	Revoke     bool
 }
 
 func (c *fakeLiveClient) ListDialogs(_ context.Context, limit int) ([]DialogEntry, error) {
@@ -155,19 +172,45 @@ func (c *fakeLiveClient) DownloadMedia(_ context.Context, ref string, _ int64) (
 	}, nil
 }
 
-func (c *fakeLiveClient) SendText(_ context.Context, peer Peer, text string, randomID int64) (int, error) {
+func (c *fakeLiveClient) SendText(_ context.Context, peer Peer, text string, replyToMsgID int, randomID int64) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if want, ok := c.expectedHashes[peer.ExternalChatID]; ok && peer.AccessHash != want {
 		return 0, wrapTGError(tgerr.New(400, "PEER_ID_INVALID"), "telegram send message")
 	}
 	c.nextID++
-	c.sent = append(c.sent, sentRecord{Peer: peer, Text: text, RandomID: randomID})
+	c.sent = append(c.sent, sentRecord{Peer: peer, Text: text, ReplyToMsgID: replyToMsgID, RandomID: randomID})
 	return 500 + c.nextID, nil
 }
 
-func (c *fakeLiveClient) SendMedia(_ context.Context, peer Peer, _ channel.Attachment, _ io.Reader, caption string, randomID int64) (int, error) {
-	return c.SendText(context.Background(), peer, caption, randomID)
+func (c *fakeLiveClient) SendMedia(_ context.Context, peer Peer, _ channel.Attachment, _ io.Reader, caption string, replyToMsgID int, randomID int64) (int, error) {
+	return c.SendText(context.Background(), peer, caption, replyToMsgID, randomID)
+}
+
+func (c *fakeLiveClient) EditMessage(_ context.Context, peer Peer, msgID int, text string) (time.Time, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.editErr != nil {
+		return time.Time{}, c.editErr
+	}
+	if want, ok := c.expectedHashes[peer.ExternalChatID]; ok && peer.AccessHash != want {
+		return time.Time{}, wrapTGError(tgerr.New(400, "PEER_ID_INVALID"), "telegram edit message")
+	}
+	c.edits = append(c.edits, editRecord{Peer: peer, MessageID: msgID, Text: text})
+	return time.Now().UTC(), nil
+}
+
+func (c *fakeLiveClient) DeleteMessages(_ context.Context, peer Peer, msgIDs []int, revoke bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.deleteErr != nil {
+		return c.deleteErr
+	}
+	if want, ok := c.expectedHashes[peer.ExternalChatID]; ok && peer.AccessHash != want {
+		return wrapTGError(tgerr.New(400, "PEER_ID_INVALID"), "telegram delete messages")
+	}
+	c.deletes = append(c.deletes, deleteRecord{Peer: peer, MessageIDs: append([]int(nil), msgIDs...), Revoke: revoke})
+	return nil
 }
 
 func (c *fakeLiveClient) GetNotifyDefaults(_ context.Context) (NotifyDefaults, error) {
@@ -214,6 +257,8 @@ type fakeBackend struct {
 	lastProxy   string
 	live        *fakeLiveClient
 	onMessages  map[string]func(context.Context, IncomingMessage) error
+	onEdits     map[string]func(context.Context, MessageEditEvent) error
+	onDeletes   map[string]func(context.Context, MessageDeleteEvent) error
 	onNotifies  map[string]func(context.Context, NotifyUpdate) error
 	startedCh   chan string
 }
@@ -255,10 +300,18 @@ func (b *fakeBackend) RunAccount(ctx context.Context, cfg MTProtoConfig, storage
 	if b.onMessages == nil {
 		b.onMessages = map[string]func(context.Context, IncomingMessage) error{}
 	}
+	if b.onEdits == nil {
+		b.onEdits = map[string]func(context.Context, MessageEditEvent) error{}
+	}
+	if b.onDeletes == nil {
+		b.onDeletes = map[string]func(context.Context, MessageDeleteEvent) error{}
+	}
 	if b.onNotifies == nil {
 		b.onNotifies = map[string]func(context.Context, NotifyUpdate) error{}
 	}
 	b.onMessages[key] = cb.OnMessage
+	b.onEdits[key] = cb.OnMessageEdited
+	b.onDeletes[key] = cb.OnMessagesDeleted
 	b.onNotifies[key] = cb.OnNotify
 	live := b.live
 	ch := b.startedCh

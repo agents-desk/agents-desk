@@ -31,9 +31,9 @@ func (r *b2bRecordingConnector) Capabilities() channel.Capabilities {
 	return channel.Capabilities{MessageTypes: []string{"text", "image", "file"}, SupportsDirect: true, SupportsGroup: true}
 }
 
-func (r *b2bRecordingConnector) Send(_ context.Context, m channel.Outgoing) (string, bool, error) {
+func (r *b2bRecordingConnector) Send(_ context.Context, m channel.Outgoing) (channel.SendResult, error) {
 	r.sent = append(r.sent, m)
-	return "ext-" + m.ItemID, true, nil
+	return channel.SendResult{ExternalID: "ext-" + m.ItemID, Delivered: true}, nil
 }
 
 func TestExternalBusinessChatLifecycle(t *testing.T) {

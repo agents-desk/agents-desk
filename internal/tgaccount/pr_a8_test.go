@@ -417,14 +417,14 @@ func TestCrossInstanceNATSRPCControlAndLogin(t *testing.T) {
 	if muteCount != 1 || !gotMuted {
 		t.Fatalf("跨实例 SyncMute 未通过 NATS RPC 到达持有实例：count=%d muted=%v", muteCount, gotMuted)
 	}
-	extID, ok, err := mgr2.Connector().Send(ctx, channel.Outgoing{
+	sendRes, err := mgr2.Connector().Send(ctx, channel.Outgoing{
 		Channel:    chModel,
 		ExternalTo: peer1.ExternalChatID,
 		ItemID:     "item-rpc-001",
 		Text:       "hello over nats rpc",
 	})
-	if err != nil || !ok || extID == "" {
-		t.Fatalf("跨实例 Send 失败：extID=%q ok=%v err=%v", extID, ok, err)
+	if err != nil || !sendRes.Delivered || sendRes.ExternalID == "" {
+		t.Fatalf("跨实例 Send 失败：res=%+v err=%v", sendRes, err)
 	}
 	live1.mu.Lock()
 	sentCount := len(live1.sent)

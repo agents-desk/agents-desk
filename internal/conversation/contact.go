@@ -28,12 +28,15 @@ type ContactItemDTO struct {
 	Kind           ItemKind         `json:"kind"`
 	Author         ContactAuthor    `json:"author"`
 	Channel        *channel.Summary `json:"channel,omitempty" doc:"该消息来自或发往的渠道"`
+	ReplyToItemID  *string          `json:"reply_to_item_id,omitempty" doc:"引用回复的时间线项 ID"`
+	ReplyToDeleted bool             `json:"reply_to_deleted,omitempty" doc:"被引用的原消息是否已被删除"`
 	Text           string           `json:"text"`
 	Attachments    []AttachmentDTO  `json:"attachments,omitempty" doc:"附带的图片和文件"`
 	Prompt         *Prompt          `json:"prompt,omitempty" doc:"系统发出的结构化提示或交互卡片"`
-	CorrectedBy    *string          `json:"corrected_by,omitempty" doc:"更正这条消息的新消息 ID；非空表示这条消息已被更正"`
-	CorrectedAt    *time.Time       `json:"corrected_at,omitempty" doc:"被更正的时间"`
-	CorrectsItemID *string          `json:"corrects_item_id,omitempty" doc:"这条消息更正的原消息 ID"`
+	Revision       int              `json:"revision,omitempty" doc:"编辑次数；0 表示没有编辑过"`
+	EditedAt       *time.Time       `json:"edited_at,omitempty" doc:"最近一次编辑的时间"`
+	CanEdit        bool             `json:"can_edit,omitempty" doc:"联系人是否可以编辑这条消息"`
+	CanDelete      bool             `json:"can_delete,omitempty" doc:"联系人是否可以删除这条消息"`
 	CreatedAt      time.Time        `json:"created_at"`
 }
 
@@ -148,29 +151,60 @@ func toContactItemDTOs(ctx context.Context, db bun.IDB, media Media, channelID s
 	if err != nil {
 		return nil, err
 	}
-	correctedBy, correctsItem, err := loadCorrections(ctx, db, itemIDs)
-	if err != nil {
-		return nil, err
+	type revRow struct {
+		ItemID    string    `bun:"item_id"`
+		Revision  int       `bun:"revision"`
+		Text      string    `bun:"text"`
+		CreatedAt time.Time `bun:"created_at"`
+	}
+	latestRev := map[string]revRow{}
+	if len(itemIDs) > 0 {
+		var revs []revRow
+		if err := db.NewRaw(`SELECT DISTINCT ON (item_id) item_id, revision, text, created_at
+			FROM message_revisions WHERE item_id IN (?) ORDER BY item_id, revision DESC`, bun.In(itemIDs)).Scan(ctx, &revs); err != nil {
+			return nil, errors.Wrap(err, "load contact item revisions")
+		}
+		for _, r := range revs {
+			latestRev[r.ItemID] = r
+		}
+	}
+	var replyIDs []string
+	seenReply := map[string]bool{}
+	for _, it := range items {
+		if it.ReplyToItemID != nil && *it.ReplyToItemID != "" && !seenReply[*it.ReplyToItemID] {
+			seenReply[*it.ReplyToItemID] = true
+			replyIDs = append(replyIDs, *it.ReplyToItemID)
+		}
+	}
+	deletedReplies := map[string]bool{}
+	if len(replyIDs) > 0 {
+		var delIDs []string
+		if err := db.NewRaw(`SELECT item_id FROM message_deletions WHERE item_id IN (?)`, bun.In(replyIDs)).Scan(ctx, &delIDs); err != nil {
+			return nil, errors.Wrap(err, "load contact deleted reply targets")
+		}
+		for _, id := range delIDs {
+			deletedReplies[id] = true
+		}
 	}
 	for i, it := range items {
+		isOwnContact := it.Kind == Message && it.ActorType == ContactActor && it.Content.Prompt == nil
 		out[i] = ContactItemDTO{
 			ID: it.ID, ConversationID: it.ConversationID, Seq: it.Seq, Kind: it.Kind, Author: ContactAuthor{Type: it.ActorType, Name: names[it.ActorID]},
-			Text: it.Content.Text, Attachments: SignContactAttachments(attachments[it.ID], channelID, media.Crypt), Prompt: it.Content.Prompt, CreatedAt: it.CreatedAt,
+			ReplyToItemID:  it.ReplyToItemID,
+			ReplyToDeleted: it.ReplyToItemID != nil && deletedReplies[*it.ReplyToItemID],
+			Text:           it.Content.Text, Attachments: SignContactAttachments(attachments[it.ID], channelID, media.Crypt), Prompt: it.Content.Prompt,
+			CanEdit: isOwnContact, CanDelete: isOwnContact, CreatedAt: it.CreatedAt,
 		}
 		if it.ChannelID != nil {
 			if s, ok := channels[*it.ChannelID]; ok {
 				out[i].Channel = &s
 			}
 		}
-		if corr, ok := correctedBy[it.ID]; ok {
-			by := corr.CorrectionItemID
-			at := corr.CreatedAt
-			out[i].CorrectedBy = &by
-			out[i].CorrectedAt = &at
-		}
-		if origID, ok := correctsItem[it.ID]; ok {
-			orig := origID
-			out[i].CorrectsItemID = &orig
+		if rev, ok := latestRev[it.ID]; ok {
+			out[i].Text = rev.Text
+			out[i].Revision = rev.Revision
+			editedAt := rev.CreatedAt
+			out[i].EditedAt = &editedAt
 		}
 	}
 	return out, nil
@@ -178,10 +212,13 @@ func toContactItemDTOs(ctx context.Context, db bun.IDB, media Media, channelID s
 
 // ForContact 返回联系人自己发的消息 d 在联系人看到的形式，例如聊天插件发消息后的响应。
 func (d ItemDTO) ForContact() ContactItemDTO {
+	isOwnContact := d.Kind == Message && d.Actor.Type == ContactActor && d.Content.Prompt == nil
 	return ContactItemDTO{
 		ID: d.ID, Seq: d.Seq, Kind: d.Kind, Author: ContactAuthor{Type: d.Actor.Type}, Channel: d.Channel,
+		ReplyToItemID: d.ReplyToItemID, ReplyToDeleted: d.ReplyToDeleted,
 		Text: d.Content.Text, Attachments: d.Attachments, Prompt: d.Content.Prompt,
-		CorrectedBy: d.CorrectedBy, CorrectedAt: d.CorrectedAt, CorrectsItemID: d.CorrectsItemID,
+		Revision: d.Revision, EditedAt: d.EditedAt,
+		CanEdit: isOwnContact, CanDelete: isOwnContact,
 		CreatedAt: d.CreatedAt,
 	}
 }

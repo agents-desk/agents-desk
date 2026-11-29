@@ -78,7 +78,7 @@ func (h *historyStore) Load(ctx context.Context, c chat.Conversation) (chat.Hist
 			WHERE mr.item_id = t.id ORDER BY mr.revision DESC LIMIT 1
 		) rev ON true`).
 		Where("t.tenant_id = ? AND t.conversation_id = ? AND t.actor_type <> ?", c.UserID, c.ID, conversation.SystemActor).
-		Where("NOT EXISTS (SELECT 1 FROM message_recalls rc WHERE rc.item_id = t.id)").
+		Where("NOT EXISTS (SELECT 1 FROM message_deletions md WHERE md.item_id = t.id)").
 		Where("COALESCE(rev.text, t.content->>'text', '') <> ''").
 		OrderExpr("t.seq DESC").Limit(historyLimit)
 

@@ -187,13 +187,13 @@ func TestPeerAccessHashPrecisionAndSelfHeal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := mgr.Connector().Send(ctx, channel.Outgoing{
+	if res, err := mgr.Connector().Send(ctx, channel.Outgoing{
 		Channel:    chModel,
 		ExternalTo: userPeer.ExternalChatID,
 		ItemID:     "item-exact-hash",
 		Text:       "exact hash message",
-	}); err != nil || !ok {
-		t.Fatalf("精确 access_hash 发送失败：ok=%v err=%v", ok, err)
+	}); err != nil || !res.Delivered {
+		t.Fatalf("精确 access_hash 发送失败：res=%+v err=%v", res, err)
 	}
 
 	// 2. 模拟存量损坏数据：将 chats.peer_meta 改写为被浮点截断/归零的 access_hash
@@ -211,13 +211,13 @@ func TestPeerAccessHashPrecisionAndSelfHeal(t *testing.T) {
 	}
 
 	// 发送命中 PEER_ID_INVALID 后应自动刷新 access_hash、写回 chats.peer_meta 并重试成功
-	if _, ok, err := mgr.Connector().Send(ctx, channel.Outgoing{
+	if res, err := mgr.Connector().Send(ctx, channel.Outgoing{
 		Channel:    chModel,
 		ExternalTo: userPeer.ExternalChatID,
 		ItemID:     "item-self-heal",
 		Text:       "healed message",
-	}); err != nil || !ok {
-		t.Fatalf("PEER_ID_INVALID 自愈发送失败：ok=%v err=%v", ok, err)
+	}); err != nil || !res.Delivered {
+		t.Fatalf("PEER_ID_INVALID 自愈发送失败：res=%+v err=%v", res, err)
 	}
 
 	// 向上加载历史遇到失真 access_hash 应自动刷新并成功拉取
@@ -243,7 +243,7 @@ func TestPeerAccessHashPrecisionAndSelfHeal(t *testing.T) {
 	}
 
 	// 3. 无法在对话框列表中找到新 access_hash 的对端应原样返回 PEER_ID_INVALID 永久失败
-	_, _, sendErr := mgr.Connector().Send(ctx, channel.Outgoing{
+	_, sendErr := mgr.Connector().Send(ctx, channel.Outgoing{
 		Channel:    chModel,
 		ExternalTo: unrecoverablePeer.ExternalChatID,
 		ItemID:     "item-unrecoverable",

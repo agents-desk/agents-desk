@@ -457,6 +457,28 @@ func (p Peer) toInputPeer() (tg.InputPeerClass, error) {
 	}
 }
 
+// toInputChannel 将超级群/频道 Peer 转换为 MTProto 的 tg.InputChannel。
+func (p Peer) toInputChannel() (*tg.InputChannel, error) {
+	if p.PeerType != "channel" {
+		return nil, errors.Newf("peer %q is not a telegram channel", p.PeerType)
+	}
+	return &tg.InputChannel{ChannelID: p.PeerID, AccessHash: int64(p.AccessHash)}, nil
+}
+
+// scopeKey 返回该 Peer 在 timeline_item_external_refs 中的命名空间：
+// 单聊和普通群共用账号全局消息 ID 空间（"account"），超级群与频道使用独立命名空间（"channel:<id>"）。
+func (p Peer) scopeKey() string {
+	if p.PeerType == "channel" {
+		return fmt.Sprintf("channel:%d", p.PeerID)
+	}
+	return "account"
+}
+
+// channelScopeKey 返回指定超级群/频道 ID 对应的外部消息命名空间。
+func channelScopeKey(channelID int64) string {
+	return fmt.Sprintf("channel:%d", channelID)
+}
+
 // formatExternalMessageID 生成与 Deliver 与 Receive 统一的消息去重外部编号。
 func formatExternalMessageID(extChatID string, msgID int) string {
 	return extChatID + ":" + strconv.Itoa(msgID)

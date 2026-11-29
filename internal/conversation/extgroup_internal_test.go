@@ -34,9 +34,9 @@ func (c *botRecordingConnector) Capabilities() channel.Capabilities {
 	}
 }
 
-func (c *botRecordingConnector) Send(_ context.Context, m channel.Outgoing) (string, bool, error) {
+func (c *botRecordingConnector) Send(_ context.Context, m channel.Outgoing) (channel.SendResult, error) {
 	c.sent = append(c.sent, m)
-	return "bot-ext-" + m.ItemID, true, nil
+	return channel.SendResult{ExternalID: "bot-ext-" + m.ItemID, Delivered: true}, nil
 }
 
 func TestInternalContactsAndExternalGroupConversations(t *testing.T) {
