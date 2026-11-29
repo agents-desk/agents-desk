@@ -1765,7 +1765,6 @@ export const messages = {
     "tickets.contact_section": "Tickets",
     "tickets.conversation_empty": "No tickets linked to this customer",
     "tickets.conversation_section": "Tickets",
-    "tickets.count_unresolved": "{{.n}} unresolved",
     "tickets.create": "New ticket",
     "tickets.create_from_conversation": "Create ticket",
     "tickets.create_from_conversation_title": "Create ticket from conversation",
@@ -3824,7 +3823,6 @@ export const messages = {
     "tickets.contact_section": "关联工单",
     "tickets.conversation_empty": "此客户还没有关联工单",
     "tickets.conversation_section": "关联工单",
-    "tickets.count_unresolved": "未解决 {{.n}}",
     "tickets.create": "新建工单",
     "tickets.create_from_conversation": "转成工单",
     "tickets.create_from_conversation_title": "从会话转成工单",
@@ -5886,7 +5884,6 @@ export type MessageId =
   | "tickets.contact_section"
   | "tickets.conversation_empty"
   | "tickets.conversation_section"
-  | "tickets.count_unresolved"
   | "tickets.create"
   | "tickets.create_from_conversation"
   | "tickets.create_from_conversation_title"

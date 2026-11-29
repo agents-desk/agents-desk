@@ -17,11 +17,10 @@ import {
   UnstyledButton,
 } from "@mantine/core"
 import { useDebouncedValue } from "@mantine/hooks"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 import { IconBellOff, IconFlame, IconLink, IconLock, IconPlus, IconSearch } from "@tabler/icons-react"
 import { EmptyState, PaneBody, PaneHeader, PaneToolbar, StatusDot, useCan, useLanguage, useT, useTimeZone } from "@go-tenon/ui"
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { kit } from "../api"
 import { useMe, useMembers, useTeams } from "../inbox/data"
 import { useDraft } from "../inbox/drafts"
 import { activity } from "../inbox/format"
@@ -40,13 +39,12 @@ interface TicketListProps {
 
 /**
  * TicketList 是收件箱二级导航“工单”分组对应的工单列表栏：
- * 顶部展示当前分组名称、未解决计数和“新建工单”入口；工具条支持按 #编号/标题搜索、状态筛选与工单类型筛选；
+ * 顶部展示当前分组名称和“新建工单”入口；工具条支持按 #编号/标题搜索、状态筛选与工单类型筛选；
  * 列表按游标无限滚动，每行显示 #编号、状态、高优标记、标题、类型、关联会话数和最近活动时间。
  */
 export function TicketList({ search, openId, go, open, onCreate }: TicketListProps): ReactNode {
   const t = useT()
   const can = useCan()
-  const inbox = useQuery(kit.queries.conversation.inbox())
   const list = useTicketList(search)
   const types = useTicketTypes(false)
   const items = flattenTickets(list.data?.pages)
@@ -94,7 +92,6 @@ export function TicketList({ search, openId, go, open, onCreate }: TicketListPro
   }, [list])
 
   const boxTitle = t(`tickets.box_${search.box}` as const)
-  const unresolvedCount = inbox.data?.tickets[search.box]
   const hasFilters = Boolean(search.q?.trim() || search.type || search.status !== "unresolved")
 
   const statusOptions = [
@@ -112,13 +109,6 @@ export function TicketList({ search, openId, go, open, onCreate }: TicketListPro
           <Text fw={600} size="sm" truncate lh={1.25}>
             {boxTitle}
           </Text>
-        }
-        subtitle={
-          unresolvedCount !== undefined ? (
-            <Text size="xs" c="dimmed" truncate lh={1.25} style={{ fontVariantNumeric: "tabular-nums" }}>
-              {t("tickets.count_unresolved", { n: unresolvedCount })}
-            </Text>
-          ) : undefined
         }
         actions={
           can("conversations:reply") ? (
