@@ -142,6 +142,7 @@ type Summary struct {
 	Name           string                `json:"name"`
 	Company        string                `json:"company,omitempty" doc:"所属公司或组织名称"`
 	Email          string                `json:"email"`
+	ExternalUserID string                `json:"external_user_id,omitempty" doc:"产品后端传来的用户编号；未强认证时为空"`
 	Language       string                `json:"language" doc:"对方的语言：按最近几条确定了语言的消息判断，或者成员手动设置的；还没有时为空"`
 	LanguageManual bool                  `json:"language_manual" doc:"对方的语言是成员手动设置的：收到的消息不再改它"`
 	Location       string                `json:"location,omitempty" doc:"所在地"`
@@ -161,7 +162,7 @@ func (c *Contact) Summary() Summary {
 	return Summary{
 		ID: c.ID, Number: c.Number, Audiences: normalizeAudiences(c.Audiences...), Verified: c.IsVerified(),
 		MemberID: c.MemberID, OrganizationID: c.OrganizationID, Name: c.Name, Company: c.Company, Email: c.Email,
-		Language: c.Language, LanguageManual: c.LanguageManual,
+		ExternalUserID: c.ExternalUserID, Language: c.Language, LanguageManual: c.LanguageManual,
 		Location: c.Location, TimeZone: c.TimeZone,
 		BlockedAt: c.BlockedAt, BlockedReason: c.BlockedReason,
 		Tags: []tag.Summary{}, Attributes: attrs,

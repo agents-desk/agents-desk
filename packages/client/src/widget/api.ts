@@ -28,6 +28,8 @@ export interface ContactSummary {
   /** 所属公司或组织名称 */
   company?: string
   email: string
+  /** 产品后端传来的用户编号；未强认证时为空 */
+  external_user_id?: string
   id: string
   /** 对方的语言：按最近几条确定了语言的消息判断，或者成员手动设置的；还没有时为空 */
   language: string
