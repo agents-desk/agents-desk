@@ -146,7 +146,7 @@ export function BusinessDetails({ chat, onClose, onLeft }: BusinessDetailsProps)
   return (
     <Stack gap={0} h="100%" className="inbox-details">
       <PaneHeader
-        title={t("chat.business_details")}
+        title={t(chat.mode === "group" ? "chat.business_group_details" : "chat.business_contact_details")}
         actions={
           <ActionIcon variant="subtle" color="gray" size="sm" aria-label={t("inbox.close_details")} onClick={onClose}>
             <IconX size={16} />
