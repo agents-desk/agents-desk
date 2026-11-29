@@ -29,7 +29,7 @@ import {
   Tooltip,
   UnstyledButton,
 } from "@mantine/core"
-import { useDebouncedValue } from "@mantine/hooks"
+import { useDebouncedValue, useMergedRef } from "@mantine/hooks"
 import { notifications } from "@mantine/notifications"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -51,6 +51,7 @@ import { EmptyState, notifyError, notifySuccess, PaneBody, PaneHeader, PaneToolb
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { kit, tenantApi } from "../api"
 import { ContactAvatar, contactDisplayName } from "../contacts/display"
+import { useConversationContextMenu } from "../context-menus"
 import { previewSummary } from "./Attachments"
 import { MultiChannelBadge } from "./channel-badge"
 import { flatten, flattenSearchHits, prefetchConversation, useConversationList, useConversationSearch, useMe, useMembers, useTeams, useThresholds } from "./data"
@@ -664,8 +665,10 @@ function SearchRow({ hit, active, onClick }: { hit: ConversationSearchHitDTO; ac
   const warm = () => {
     if (!active) void prefetchConversation(queryClient, c.id, m.seq)
   }
+  const menuRef = useConversationContextMenu<HTMLButtonElement>(c, { active, onOpen: onClick })
   return (
     <UnstyledButton
+      ref={menuRef}
       onClick={onClick}
       onMouseEnter={warm}
       onFocus={warm}
@@ -770,12 +773,17 @@ function Row({
   const warm = () => {
     if (!active && !selecting) void prefetchConversation(queryClient, c.id)
   }
+  const menuRef = useConversationContextMenu<HTMLButtonElement>(c, { active, onOpen: onClick })
+  const rowRef = useMergedRef(
+    c.preview_untranslated && c.preview_item_id ? watch(c.preview_item_id) : undefined,
+    menuRef,
+  )
   return (
     <UnstyledButton
       onClick={onClick}
       onMouseEnter={warm}
       onFocus={warm}
-      ref={c.preview_untranslated && c.preview_item_id ? watch(c.preview_item_id) : undefined}
+      ref={rowRef}
       className="inbox-row"
       data-active={active || undefined}
       data-flash={flash || undefined}

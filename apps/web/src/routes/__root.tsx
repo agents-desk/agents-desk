@@ -72,7 +72,7 @@ function Document({ children }: { children: ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        <UIProvider theme={theme} icons={icons} colorSchemeKey={colorScheme}>
+        <UIProvider theme={theme} icons={icons} colorSchemeKey={colorScheme} contextMenu="global">
           {children}
         </UIProvider>
         <Scripts />

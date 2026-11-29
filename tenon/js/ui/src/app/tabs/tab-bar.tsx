@@ -9,7 +9,8 @@ import { closestCenter, DndContext, type DragEndEvent, PointerSensor, useSensor,
 import { restrictToHorizontalAxis, restrictToParentElement } from "@dnd-kit/modifiers"
 import { horizontalListSortingStrategy, SortableContext, useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
-import { ActionIcon, Menu, UnstyledButton } from "@mantine/core"
+import { ActionIcon, UnstyledButton } from "@mantine/core"
+import { useMergedRef } from "@mantine/hooks"
 import {
   IconArrowBarToRight,
   IconChevronLeft,
@@ -23,6 +24,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { useText } from "../../i18n/i18n"
+import { useContextMenu } from "../../theme/context-menu"
 import { Icon } from "../../theme/icons"
 import { useOptionalApp } from "../app"
 import { reloadWithProgress, useContentTransition } from "./progress"
@@ -35,7 +37,6 @@ export function TabBar(): ReactNode {
   const scroller = useRef<HTMLDivElement>(null)
   // 拖动 6px 以上才算拖动，点击、中键照常。
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
-  const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null)
   const queryClient = useQueryClient()
   const app = useOptionalApp()
   const transition = useContentTransition()
@@ -101,19 +102,12 @@ export function TabBar(): ReactNode {
         <SortableContext items={list.map((t) => t.key)} strategy={horizontalListSortingStrategy}>
           <div className="tn-tab-group">
             {list.map((t) => (
-              <TabItem
-                key={t.key}
-                tab={t}
-                tabs={tabs}
-                separator={separated(tabs.tabs.indexOf(t))}
-                onMenu={(x, y) => setMenu({ key: t.key, x, y })}
-              />
+              <TabItem key={t.key} tab={t} tabs={tabs} separator={separated(tabs.tabs.indexOf(t))} reload={reload} />
             ))}
           </div>
         </SortableContext>
       </DndContext>
     )
-  const target = tabs.tabs.find((t) => t.key === menu?.key)
 
   return (
     <div className="tn-tabbar">
@@ -160,55 +154,7 @@ export function TabBar(): ReactNode {
       >
         <IconRefresh size={16} stroke={1.6} />
       </ActionIcon>
-      <Menu
-        opened={Boolean(target)}
-        onChange={(o) => !o && setMenu(null)}
-        position="bottom-start"
-        offset={2}
-        width={190}
-      >
-        <Menu.Target>
-          <div style={{ position: "fixed", left: menu?.x ?? 0, top: menu?.y ?? 0, width: 1, height: 1 }} />
-        </Menu.Target>
-        {target && <TabMenu tab={target} tabs={tabs} reload={reload} />}
-      </Menu>
     </div>
-  )
-}
-
-/** 标签的右键菜单。 */
-function TabMenu({ tab, tabs, reload }: { tab: TabView; tabs: Tabs; reload: (key: string) => void }): ReactNode {
-  const t = useText()
-  const index = tabs.tabs.indexOf(tab)
-  const others = tabs.tabs.some((o) => o.key !== tab.key && !o.pinned)
-  const right = tabs.tabs.slice(index + 1).some((o) => !o.pinned)
-  const icon = (C: typeof IconX) => <C size={15} stroke={1.6} />
-  return (
-    <Menu.Dropdown>
-      <Menu.Item leftSection={icon(IconX)} disabled={!tab.closable} onClick={() => void tabs.close(tab.key)}>
-        {t("tenon.common.close")}
-      </Menu.Item>
-      <Menu.Item
-        leftSection={icon(tab.pinned ? IconPinnedOff : IconPin)}
-        onClick={() => (tab.pinned ? tabs.unpin(tab.key) : tabs.pin(tab.key))}
-      >
-        {tab.pinned ? t("tenon.tabs.unpin") : t("tenon.tabs.pin")}
-      </Menu.Item>
-      <Menu.Item leftSection={icon(IconRefresh)} onClick={() => reload(tab.key)}>
-        {t("tenon.tabs.reload")}
-      </Menu.Item>
-      <Menu.Divider />
-      <Menu.Item leftSection={icon(IconSquareX)} disabled={!others} onClick={() => void tabs.closeOthers(tab.key)}>
-        {t("tenon.tabs.close_others")}
-      </Menu.Item>
-      <Menu.Item
-        leftSection={icon(IconArrowBarToRight)}
-        disabled={!right}
-        onClick={() => void tabs.closeRight(tab.key)}
-      >
-        {t("tenon.tabs.close_right")}
-      </Menu.Item>
-    </Menu.Dropdown>
   )
 }
 
@@ -216,18 +162,78 @@ function TabItem({
   tab,
   tabs,
   separator,
-  onMenu,
+  reload,
 }: {
   tab: TabView
   tabs: Tabs
   separator: boolean
-  onMenu: (x: number, y: number) => void
+  reload: (key: string) => void
 }): ReactNode {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: tab.key })
   const t = useText()
+  const menuRef = useContextMenu<HTMLButtonElement>(() => {
+    const index = tabs.tabs.indexOf(tab)
+    const others = tabs.tabs.some((o) => o.key !== tab.key && !o.pinned)
+    const right = tabs.tabs.slice(index + 1).some((o) => !o.pinned)
+    const icon = (C: typeof IconX) => <C size={15} stroke={1.6} />
+    return {
+      primitives: false,
+      sections: [
+        {
+          id: "tab.actions",
+          entries: [
+            {
+              type: "item",
+              id: "tab.close",
+              label: t("tenon.common.close"),
+              icon: icon(IconX),
+              disabled: !tab.closable,
+              onSelect: () => void tabs.close(tab.key),
+            },
+            {
+              type: "item",
+              id: "tab.pin",
+              label: tab.pinned ? t("tenon.tabs.unpin") : t("tenon.tabs.pin"),
+              icon: icon(tab.pinned ? IconPinnedOff : IconPin),
+              onSelect: () => (tab.pinned ? tabs.unpin(tab.key) : tabs.pin(tab.key)),
+            },
+            {
+              type: "item",
+              id: "tab.reload",
+              label: t("tenon.tabs.reload"),
+              icon: icon(IconRefresh),
+              onSelect: () => reload(tab.key),
+            },
+          ],
+        },
+        {
+          id: "tab.batch",
+          entries: [
+            {
+              type: "item",
+              id: "tab.close_others",
+              label: t("tenon.tabs.close_others"),
+              icon: icon(IconSquareX),
+              disabled: !others,
+              onSelect: () => void tabs.closeOthers(tab.key),
+            },
+            {
+              type: "item",
+              id: "tab.close_right",
+              label: t("tenon.tabs.close_right"),
+              icon: icon(IconArrowBarToRight),
+              disabled: !right,
+              onSelect: () => void tabs.closeRight(tab.key),
+            },
+          ],
+        },
+      ],
+    }
+  })
+  const mergedRef = useMergedRef(setNodeRef, menuRef)
   return (
     <UnstyledButton
-      ref={setNodeRef}
+      ref={mergedRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       {...attributes}
       {...listeners}
@@ -245,10 +251,6 @@ function TabItem({
           e.preventDefault()
           if (tab.closable) void tabs.close(tab.key)
         }
-      }}
-      onContextMenu={(e) => {
-        e.preventDefault()
-        onMenu(e.clientX, e.clientY)
       }}
     >
       {tab.icon && <Icon name={tab.icon} size={15} stroke={1.6} />}

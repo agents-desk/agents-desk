@@ -18,13 +18,14 @@ import {
   Tooltip,
   UnstyledButton,
 } from "@mantine/core"
-import { useDebouncedValue } from "@mantine/hooks"
+import { useDebouncedValue, useMergedRef } from "@mantine/hooks"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { IconBellOff, IconPlus, IconSearch, IconUsersGroup } from "@tabler/icons-react"
 import { EmptyState, PaneBody, PaneHeader, PaneToolbar, StatusDot, useLanguage, useT, useTimeZone } from "@go-tenon/ui"
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { kit } from "../api"
 import { ContactAvatar } from "../contacts/display"
+import { useChatContextMenu } from "../context-menus"
 import { previewSummary } from "../inbox/Attachments"
 import { channelColor, ChannelIcon } from "../inbox/channel-badge"
 import { useMe, useMembers } from "../inbox/data"
@@ -247,10 +248,15 @@ function ChatRow({
   }
 
   const autoTranslatePreview = chat.channel?.kind !== "telegram_account" || chat.auto_translate
+  const menuRef = useChatContextMenu<HTMLButtonElement>(chat, { active, onOpen: onClick })
+  const rowRef = useMergedRef(
+    autoTranslatePreview && chat.preview_untranslated && chat.preview_item_id ? watch(chat.preview_item_id) : undefined,
+    menuRef,
+  )
 
   return (
     <UnstyledButton
-      ref={autoTranslatePreview && chat.preview_untranslated && chat.preview_item_id ? watch(chat.preview_item_id) : undefined}
+      ref={rowRef}
       onClick={onClick}
       onMouseEnter={warm}
       onFocus={warm}

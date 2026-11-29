@@ -493,6 +493,14 @@ function Message({
       }
       caption={caption}
       footerExtra={deliveryNode}
+      contextMenuActions={{
+        onReply: onReplyTo ? () => onReplyTo(it) : undefined,
+        onEdit: canEdit && onEdit ? () => onEdit(it) : undefined,
+        onDelete: canDelete ? onDelete : undefined,
+        onToggleSelect: canDelete ? onToggleSelect : undefined,
+        onToggleOriginal: translated ? () => setShowOriginal((v) => !v) : undefined,
+        showOriginal,
+      }}
       onPreview={onPreview}
     />
   )

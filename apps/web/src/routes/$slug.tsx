@@ -1,11 +1,14 @@
 import { Alert, Button, Group, Stack, Text } from "@mantine/core"
 import { useDisclosure } from "@mantine/hooks"
-import { useQuery } from "@tanstack/react-query"
+import { spotlight } from "@mantine/spotlight"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, type ErrorComponentProps, useNavigate } from "@tanstack/react-router"
-import { IconAlertTriangle, IconBell, IconWifiOff } from "@tabler/icons-react"
+import { IconAlertTriangle, IconBell, IconKeyboard, IconRefresh, IconSearch, IconWifiOff } from "@tabler/icons-react"
 import {
+  CONTEXT_MENU_PRIORITY,
   enterTenant,
   Fill,
+  ImageLightbox,
   ImpersonationBanner,
   OperationsMenu,
   RailLayout,
@@ -15,12 +18,13 @@ import {
   UserMenu,
   useApp,
   useCan,
+  useContextMenuScope,
   useFavicon,
   useMenuBadge,
   useSignedIn,
   useT,
 } from "@go-tenon/ui"
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { apiKit, kit, tenantApi } from "../api"
 import { logout, me } from "../auth"
 import { CommandPalette, CommandSearchButton } from "../command-palette"
@@ -71,9 +75,51 @@ function TenantLayout() {
   const myStatus = useQuery({ queryKey: ["me", "status", tenant.slug], queryFn: () => tenantApi.member.myStatus() })
   const can = useCan()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const t = useT()
   const [shortcutsOpened, shortcutsHandlers] = useDisclosure(false)
+  const [contextLightbox, setContextLightbox] = useState<{ src: string; alt: string } | null>(null)
   const [exitingImpersonation, setExitingImpersonation] = useState(false)
+
+  // 工作区级上下文菜单作用域：空白处提供极简应用兜底菜单，图片原语联动全局灯箱预览。
+  const contextMenuScope = useMemo(
+    () => ({
+      onInspectImage: (src: string, alt: string) => setContextLightbox({ src, alt }),
+      fallback: () => [
+        {
+          id: "workspace.fallback",
+          priority: CONTEXT_MENU_PRIORITY.workspace,
+          entries: [
+            {
+              type: "item" as const,
+              id: "workspace.command_palette",
+              label: t("context_menu.command_palette"),
+              icon: <IconSearch size={15} stroke={1.6} />,
+              shortcut: "Mod+K",
+              onSelect: () => spotlight.open(),
+            },
+            {
+              type: "item" as const,
+              id: "workspace.refresh",
+              label: t("context_menu.refresh_view"),
+              icon: <IconRefresh size={15} stroke={1.6} />,
+              onSelect: () => void queryClient.invalidateQueries(),
+            },
+            {
+              type: "item" as const,
+              id: "workspace.shortcuts",
+              label: t("context_menu.shortcuts"),
+              icon: <IconKeyboard size={15} stroke={1.6} />,
+              shortcut: "?",
+              onSelect: () => shortcutsHandlers.open(),
+            },
+          ],
+        },
+      ],
+    }),
+    [queryClient, shortcutsHandlers, t],
+  )
+  useContextMenuScope(contextMenuScope)
   const [notifDismissed, setNotifDismissed] = useState(
     () => typeof window !== "undefined" && localStorage.getItem("agents-desk:notif-prompt-dismissed") === "1",
   )
@@ -272,6 +318,11 @@ function TenantLayout() {
         />
         <CommandPalette slug={tenant.slug} impersonation={Boolean(impersonation)} onShowShortcuts={shortcutsHandlers.open} />
         <ShortcutsModal opened={shortcutsOpened} onClose={shortcutsHandlers.close} onToggle={shortcutsHandlers.toggle} />
+        <ImageLightbox
+          src={contextLightbox?.src ?? null}
+          filename={contextLightbox?.alt || undefined}
+          onClose={() => setContextLightbox(null)}
+        />
         {/* 个人菜单中切换当前工作区与我在这个工作区的在线状态 */}
         <Fill name="user-menu">
           <WorkspaceMenuSection tenant={tenant} impersonation={Boolean(impersonation)} />

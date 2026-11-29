@@ -333,3 +333,31 @@ function TopLayout() {
 - `SessionBoundary` 只包住页面（`Outlet` 或 `TabsOutlet`），登录、退出、切换账号或租户时重新挂载其中的页面。包住布局或根路由的 HTML 文档时，每次打开已登录的页面，整个文档都会重建。
 - `TabsOutlet` 代替 `Outlet` 开启多标签；自己画标签栏时用 `useTabs()`。`useLayoutState()` 是侧栏收起、多标签开关这些按账号保存的状态，`useNarrow()` 判断窄屏。
 - `useFullBleed()` 是当前页面是否要求铺满（`staticData.fullBleed`），`useNavCollapseRequested()` 是是否有页面用 `useCollapseNav` 要求临时收起导航，`MenuBadge` 显示菜单项的徽标。
+
+<a id="context-menu"></a>
+## 上下文菜单
+
+`UIProvider` 内置全局单实例上下文菜单宿主，通过 `contextMenu` 选项切换模式：
+
+- 默认 `registered`：仅接管已用 `useContextMenu` 或 `DataTable` 的 `rowContextMenu` 声明的元素（包含多标签栏），其余区域保持浏览器原生右键菜单；
+- `global`：关闭浏览器默认右键菜单，沿 DOM 冒泡合并业务动作与内置原语（输入框剪切/复制/粘贴/全选、文本选区复制、链接打开与复制、图片查看与下载）。
+
+```tsx
+<UIProvider theme={theme} contextMenu="global">
+  {children}
+</UIProvider>
+```
+
+在业务元素上用 `useContextMenu` 绑定上下文解析函数，返回纯数据分组或动作数组；系统自动去重、排序、插分隔线、将 `danger: true` 归入底部危险段，并在菜单打开期间为目标元素标记 `data-context-menu-open="true"`：
+
+```tsx
+const menuRef = useContextMenu((snapshot) => [
+  { type: "item", id: "open", label: "打开", onSelect: open },
+  { type: "item", id: "delete", label: "删除", danger: true, onSelect: remove },
+])
+
+return <div ref={menuRef}>{title}</div>
+```
+
+- 在子路由中用 `useContextMenuScope({ fallback, onInspectImage })` 动态补充空白处兜底菜单或图片灯箱回调，离开路由后自动恢复；
+- 按住 `Shift + 右键` 或给容器添加 `data-native-context-menu` 属性时直接放行浏览器原生右键菜单；触屏粗指针设备保留系统原生选词菜单。
