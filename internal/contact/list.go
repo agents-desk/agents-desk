@@ -43,6 +43,7 @@ type ListInput struct {
 	ChannelID      string           `query:"channel_id" format:"uuid" doc:"只列出在该渠道有身份的联系人"`
 	TagID          string           `query:"tag_id" format:"uuid" doc:"只列出带有该标签的联系人"`
 	OrganizationID string           `query:"organization_id" format:"uuid" doc:"只列出归属于该客户组织的联系人"`
+	OwnerMemberID  string           `query:"owner_member_id" doc:"按归属成员筛选：成员 UUID、me（归属于我）或 unassigned（未分配归属）"`
 	Sort           Sort             `query:"sort" default:"recent" doc:"排序方式"`
 }
 
@@ -75,6 +76,7 @@ func (a *List) Handle(ctx context.Context, sub identity.Subject, in *ListInput) 
 		ChannelID:      in.ChannelID,
 		TagID:          in.TagID,
 		OrganizationID: in.OrganizationID,
+		OwnerMemberID:  in.OwnerMemberID,
 	}
 	sort := in.Sort
 	if in.ViewID != "" {
@@ -90,7 +92,7 @@ func (a *List) Handle(ctx context.Context, sub identity.Subject, in *ListInput) 
 	}
 
 	var rows []Contact
-	q := applyFilter(visible(a.db.NewSelect().Model(&rows).Where("contact.tenant_id = ?", sub.Tenant), sub), f).Limit(in.Limit())
+	q := applyFilter(visible(a.db.NewSelect().Model(&rows).Where("contact.tenant_id = ?", sub.Tenant), sub), f, sub).Limit(in.Limit())
 
 	var key func(ContactDTO) any
 	switch sort {

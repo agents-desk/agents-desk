@@ -39,15 +39,16 @@ var ExportJob = queue.Topic[ExportRequest]("contacts.export")
 // ExportStartInput 是发起后台导出联系人的 HTTP 请求。
 type ExportStartInput struct {
 	Body struct {
-		Format    sheet.Format     `json:"format,omitempty" enum:"xlsx,csv" doc:"导出格式，默认 xlsx"`
-		ViewID    string           `json:"view_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"基于指定联系人视图的筛选条件导出"`
-		Audience  channel.Audience `json:"audience,omitempty" doc:"按关系域筛选：customer、partner 或 internal"`
-		Verified  *bool            `json:"verified,omitempty" doc:"按强身份认证状态筛选：true 仅已认证客户，false 仅未认证联系人"`
-		Q         string           `json:"q,omitempty" maxLength:"100" doc:"关键词筛选"`
-		Language  string           `json:"language,omitempty" maxLength:"35" doc:"语言筛选"`
-		ChannelID string           `json:"channel_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"渠道筛选"`
-		TagID     string           `json:"tag_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"标签筛选"`
-		Sort      Sort             `json:"sort,omitempty" doc:"排序方式"`
+		Format        sheet.Format     `json:"format,omitempty" enum:"xlsx,csv" doc:"导出格式，默认 xlsx"`
+		ViewID        string           `json:"view_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"基于指定联系人视图的筛选条件导出"`
+		Audience      channel.Audience `json:"audience,omitempty" doc:"按关系域筛选：customer、partner 或 internal"`
+		Verified      *bool            `json:"verified,omitempty" doc:"按强身份认证状态筛选：true 仅已认证客户，false 仅未认证联系人"`
+		Q             string           `json:"q,omitempty" maxLength:"100" doc:"关键词筛选"`
+		Language      string           `json:"language,omitempty" maxLength:"35" doc:"语言筛选"`
+		ChannelID     string           `json:"channel_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"渠道筛选"`
+		TagID         string           `json:"tag_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"标签筛选"`
+		OwnerMemberID string           `json:"owner_member_id,omitempty" pattern:"^(|me|unassigned|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$" doc:"归属成员筛选：成员 UUID、me 或 unassigned"`
+		Sort          Sort             `json:"sort,omitempty" doc:"排序方式"`
 	}
 }
 
@@ -118,12 +119,13 @@ func formatContactExportProgress(ctx context.Context, exp *exports.Export) expor
 func (a *QueueExport) HTTP(ctx context.Context, in *ExportStartInput) (*ExportOutput, error) {
 	sub, _ := identity.FromContext(ctx)
 	f := Filter{
-		Audience:  in.Body.Audience,
-		Verified:  in.Body.Verified,
-		Q:         in.Body.Q,
-		Language:  in.Body.Language,
-		ChannelID: in.Body.ChannelID,
-		TagID:     in.Body.TagID,
+		Audience:      in.Body.Audience,
+		Verified:      in.Body.Verified,
+		Q:             in.Body.Q,
+		Language:      in.Body.Language,
+		ChannelID:     in.Body.ChannelID,
+		TagID:         in.Body.TagID,
+		OwnerMemberID: in.Body.OwnerMemberID,
 	}
 	exp, err := a.Handle(ctx, sub, in.Body.Format, f, in.Body.Sort, in.Body.ViewID)
 	if err != nil {
@@ -143,7 +145,7 @@ func (a *QueueExport) Job(ctx context.Context, req ExportRequest) error {
 	return a.exporter.Process(ctx, req.ID, func(ctx context.Context, _ *exports.Export, w *exports.Writer) error {
 		baseQuery := func() *bun.SelectQuery {
 			q := visible(a.db.NewSelect().Model((*Contact)(nil)).Where("contact.tenant_id = ?", req.Subject.Tenant), req.Subject)
-			return applyFilter(q, req.Filter)
+			return applyFilter(q, req.Filter, req.Subject)
 		}
 		total, err := baseQuery().Count(ctx)
 		if err != nil {
@@ -161,7 +163,7 @@ func (a *QueueExport) Job(ctx context.Context, req ExportRequest) error {
 			return errors.Wrap(err, "load contact attribute definitions for export")
 		}
 
-		headers := []any{"编号", "名字", "关系域", "已认证", "邮箱", "用户编号", "语言", "所在地", "时区", "来源页面", "标签", "内部备注", "最近活跃", "创建时间"}
+		headers := []any{"编号", "名字", "关系域", "归属成员", "已认证", "邮箱", "用户编号", "语言", "所在地", "时区", "来源页面", "标签", "内部备注", "最近活跃", "创建时间"}
 		for _, def := range attrDefs {
 			headers = append(headers, def.Name)
 		}
@@ -218,6 +220,10 @@ func (a *QueueExport) Job(ctx context.Context, req ExportRequest) error {
 			for _, tr := range tagRows {
 				tagsByContact[tr.ContactID] = append(tagsByContact[tr.ContactID], tr.TagName)
 			}
+			ownersByContact, err := loadOwnersByContact(ctx, a.db, req.Subject.Tenant, contactIDs)
+			if err != nil {
+				return err
+			}
 
 			for i := range rows {
 				c := &rows[i]
@@ -229,6 +235,12 @@ func (a *QueueExport) Job(ctx context.Context, req ExportRequest) error {
 				for j, a := range c.Audiences {
 					audParts[j] = string(a)
 				}
+				ownerNames := make([]string, 0, len(ownersByContact[c.ID]))
+				for _, o := range ownersByContact[c.ID] {
+					if o.Name != "" {
+						ownerNames = append(ownerNames, o.Name)
+					}
+				}
 				verifiedStr := "否"
 				if c.IsVerified() {
 					verifiedStr = "是"
@@ -237,6 +249,7 @@ func (a *QueueExport) Job(ctx context.Context, req ExportRequest) error {
 					c.Number,
 					c.Name,
 					strings.Join(audParts, ", "),
+					strings.Join(ownerNames, ", "),
 					verifiedStr,
 					c.Email,
 					c.ExternalUserID,

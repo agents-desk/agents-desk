@@ -239,6 +239,9 @@ export const schemas = {
             "format": "uuid",
             "type": "string"
           },
+          "owner_member_id": {
+            "type": "string"
+          },
           "per_page": {
             "default": 20,
             "format": "int64",
@@ -277,6 +280,11 @@ export const schemas = {
     merge: {
       body: {
         "$ref": "#/components/schemas/ContactMergeBody"
+      },
+    },
+    ownersSet: {
+      body: {
+        "$ref": "#/components/schemas/ContactSetOwnersBody"
       },
     },
     update: {
@@ -1999,6 +2007,10 @@ export const components = {
         "maxLength": 35,
         "type": "string"
       },
+      "owner_member_id": {
+        "pattern": "^(|me|unassigned|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
+        "type": "string"
+      },
       "q": {
         "maxLength": 100,
         "type": "string"
@@ -2030,6 +2042,25 @@ export const components = {
     },
     "required": [
       "source_id"
+    ],
+    "type": "object"
+  },
+  ContactSetOwnersBody: {
+    "additionalProperties": false,
+    "properties": {
+      "member_ids": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 20,
+        "type": "array"
+      },
+      "primary_member_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "member_ids"
     ],
     "type": "object"
   },
@@ -2096,6 +2127,10 @@ export const components = {
       },
       "organization_id": {
         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
+        "type": "string"
+      },
+      "owner_member_id": {
+        "pattern": "^(|me|unassigned|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
         "type": "string"
       },
       "q": {

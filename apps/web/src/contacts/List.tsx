@@ -1,13 +1,13 @@
 import type { ContactSort } from "@agents-desk/client/tenant"
-import { Badge, Box, Button, Center, CloseButton, Group, Loader, Select, Skeleton, Stack, Text, TextInput } from "@mantine/core"
+import { Badge, Box, Button, Center, CloseButton, Group, Loader, SegmentedControl, Select, Skeleton, Stack, Text, TextInput } from "@mantine/core"
 import { useDebouncedValue } from "@mantine/hooks"
 import { infiniteQueryOptions, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { IconBookmarkPlus, IconMessageCircle, IconSearch } from "@tabler/icons-react"
+import { IconBookmarkPlus, IconMessageCircle, IconSearch, IconUser } from "@tabler/icons-react"
 import { EmptyState, ExportButton, formatTimeZoneLocal, PaneBody, PaneHeader, PaneToolbar, useCan, useLanguage, useNarrow, useT, useTimeZone } from "@go-tenon/ui"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { kit, tenantApi } from "../api"
-import { useTags } from "../inbox/data"
+import { useMembers, useTags } from "../inbox/data"
 import { activity } from "../inbox/format"
 import { LanguageSelect } from "../LanguageSelect"
 import { languageName } from "../languages"
@@ -38,6 +38,8 @@ export function ContactDirectory({
   const { slug } = useParams({ from: "/$slug" })
   const navigate = useNavigate()
   const tags = useTags()
+  const { list: members } = useMembers()
+  const memberNameById = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members])
 
   const [keyword, setKeyword] = useState(search.q ?? "")
   const [debounced] = useDebouncedValue(keyword, 250)
@@ -83,7 +85,7 @@ export function ContactDirectory({
   useEffect(() => {
     autoPages.current = 0
     scrolledFor.current = undefined
-  }, [openId, search.view, search.audience, search.verified, search.q, search.language, search.channel, search.tag, search.sort])
+  }, [openId, search.view, search.audience, search.verified, search.owner, search.q, search.language, search.channel, search.tag, search.sort])
   useEffect(() => {
     if (!openId || scrolledFor.current === openId) return
     if (clickedId.current === openId) {
@@ -114,11 +116,24 @@ export function ContactDirectory({
           : search.audience === "internal"
             ? t("contacts.nav_internal")
             : t("nav.contacts")
-  const channels = (summary.data?.channels ?? []).map((ch) => ({ value: ch.id, label: ch.name }))
+  const channels = (summary.data?.channels ?? []).map((ch) => {
+    const ownerName = ch.owner_member_id ? memberNameById.get(ch.owner_member_id) : undefined
+    return { value: ch.id, label: ownerName ? `${ch.name} · ${ownerName}` : ch.name }
+  })
+  const ownerChoices = useMemo(
+    () => [
+      { value: "me", label: t("contacts.filter_owner_me") },
+      { value: "unassigned", label: t("contacts.filter_owner_unassigned") },
+      ...members.map((m) => ({ value: m.id, label: m.name })),
+    ],
+    [members, t],
+  )
   const tagChoices = tags.map((tg) => ({ value: tg.id, label: tg.name }))
   const activeLanguages = summary.data?.languages ?? []
   const sorts = kit.enums.ContactSort.values.map((v) => ({ value: v, label: kit.label("ContactSort", v) }))
-  const hasFilters = Boolean(search.q || search.language || search.channel || search.tag)
+  const showPartnerOwnerScope = !search.view && search.audience === "partner" && !search.verified
+  const isSimpleMyPartners = showPartnerOwnerScope && search.owner === "me"
+  const hasFilters = Boolean(search.q || search.language || search.channel || search.tag || (search.owner && !isSimpleMyPartners))
   const summaryCount = activeView
     ? activeView.count
     : summary.data
@@ -128,13 +143,15 @@ export function ContactDirectory({
           ? summary.data.leads
           : search.audience === "customer"
             ? summary.data.customers
-            : search.audience === "partner" && !search.verified
-              ? summary.data.partners
-              : search.audience === "internal" && !search.verified
-                ? summary.data.internal
-                : !search.audience && !search.verified
-                  ? summary.data.all
-                  : undefined
+            : isSimpleMyPartners
+              ? summary.data.my_partners
+              : search.audience === "partner" && !search.verified
+                ? summary.data.partners
+                : search.audience === "internal" && !search.verified
+                  ? summary.data.internal
+                  : !search.audience && !search.verified
+                    ? summary.data.all
+                    : undefined
       : undefined
   const badgeCount = hasFilters ? (list.data ? `${items.length}${list.hasNextPage ? "+" : ""}` : undefined) : summaryCount
   // 右侧分栏打开时空间收窄，自动隐藏中间列（右侧档案栏中已经完整展示地区与语言）
@@ -171,13 +188,13 @@ export function ContactDirectory({
                 color="gray"
                 onClick={() => {
                   setKeyword("")
-                  go({ q: undefined, language: undefined, channel: undefined, tag: undefined })
+                  go({ q: undefined, language: undefined, channel: undefined, tag: undefined, owner: undefined })
                 }}
               >
                 {t("contacts.clear_filters")}
               </Button>
             )}
-            {!search.view && (hasFilters || search.audience || search.verified) && (
+            {!search.view && (hasFilters || search.audience || search.verified || search.owner) && (
               <Button
                 size="compact-xs"
                 variant="light"
@@ -198,6 +215,7 @@ export function ContactDirectory({
                       view_id: search.view,
                       audience: search.audience,
                       verified: search.verified === "true" ? true : search.verified === "false" ? false : undefined,
+                      owner_member_id: search.owner,
                       q: search.q,
                       language: search.language,
                       channel_id: search.channel,
@@ -215,6 +233,17 @@ export function ContactDirectory({
       {/* 独立搜索与筛选工具条 */}
       <PaneToolbar>
         <Group gap="xs" wrap="wrap">
+          {showPartnerOwnerScope && (
+            <SegmentedControl
+              size="xs"
+              value={search.owner === "me" ? "me" : "all"}
+              onChange={(v) => go({ owner: v === "me" ? "me" : undefined })}
+              data={[
+                { value: "all", label: `${t("contacts.owner_scope_all")}${summary.data ? ` (${summary.data.partners})` : ""}` },
+                { value: "me", label: `${t("contacts.owner_scope_mine")}${summary.data ? ` (${summary.data.my_partners})` : ""}` },
+              ]}
+            />
+          )}
           <TextInput
             variant="filled"
             style={{ flex: 1, minWidth: 200 }}
@@ -230,6 +259,16 @@ export function ContactDirectory({
             aria-label={t("contacts.search_placeholder")}
             leftSection={<IconSearch size={14} stroke={1.6} />}
             rightSection={keyword ? <CloseButton size="xs" aria-label={t("common.clear_search")} onClick={() => setKeyword("")} /> : null}
+          />
+          <Select
+            w={compact ? 120 : 144}
+            clearable
+            searchable
+            placeholder={t("contacts.filter_owner")}
+            data={ownerChoices}
+            value={search.owner ?? null}
+            onChange={(v) => go({ owner: v || undefined })}
+            aria-label={t("contacts.filter_owner")}
           />
           <LanguageSelect
             w={compact ? 120 : 140}
@@ -321,7 +360,7 @@ export function ContactDirectory({
                   variant="light"
                   onClick={() => {
                     setKeyword("")
-                    go({ q: undefined, language: undefined, channel: undefined, tag: undefined })
+                    go({ q: undefined, language: undefined, channel: undefined, tag: undefined, owner: undefined })
                   }}
                 >
                   {t("contacts.clear_filters")}
@@ -373,6 +412,17 @@ export function ContactDirectory({
                           {displayName}
                         </Text>
                         <ContactBadges contact={c} t={t} />
+                        {c.owners.length > 0 && (
+                          <Badge
+                            size="xs"
+                            variant="light"
+                            color="gray"
+                            leftSection={<IconUser size={11} />}
+                            style={{ flex: "none" }}
+                          >
+                            {c.owners.length > 1 ? `${c.owners[0].name} +${c.owners.length - 1}` : c.owners[0].name}
+                          </Badge>
+                        )}
                       </Group>
                       {subline && (
                         <Text size="xs" c="dimmed" truncate mt={1}>
@@ -438,6 +488,7 @@ export function ContactDirectory({
         initialConfig={{
           audience: search.audience,
           verified: search.verified === "true" ? true : search.verified === "false" ? false : undefined,
+          owner_member_id: search.owner,
           q: search.q,
           language: search.language,
           channel_id: search.channel,
@@ -449,6 +500,7 @@ export function ContactDirectory({
             view: saved.id,
             audience: undefined,
             verified: undefined,
+            owner: undefined,
             q: undefined,
             language: undefined,
             channel: undefined,
@@ -470,6 +522,7 @@ export function contactListQuery(search: ContactsSearch) {
       search.view ?? "",
       search.audience ?? "",
       search.verified ?? "",
+      search.owner ?? "",
       search.q ?? "",
       search.language ?? "",
       search.channel ?? "",
@@ -481,6 +534,7 @@ export function contactListQuery(search: ContactsSearch) {
         view_id: search.view,
         audience: search.audience,
         verified: search.verified,
+        owner_member_id: search.owner,
         q: search.q,
         language: search.language,
         channel_id: search.channel,

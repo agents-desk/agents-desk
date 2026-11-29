@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { notifyError, notifySuccess, useCan, useT } from "@go-tenon/ui"
 import { type ReactNode, useEffect, useState } from "react"
 import { kit, tenantApi } from "../api"
-import { useTags } from "../inbox/data"
+import { useMembers, useTags } from "../inbox/data"
 import { LanguageSelect } from "../LanguageSelect"
 
 /** ContactViewModal 是新建或编辑联系人保存筛选视图的弹窗。 */
@@ -27,11 +27,13 @@ export function ContactViewModal({
   const queryClient = useQueryClient()
   const summary = useQuery(kit.queries.contact.summary())
   const tags = useTags()
+  const { list: members } = useMembers()
 
   const [name, setName] = useState("")
   const [scope, setScope] = useState<SavedviewScope>("personal")
   const [audience, setAudience] = useState<ChannelAudience | "">("")
   const [verified, setVerified] = useState<"" | "true" | "false">("")
+  const [ownerMemberId, setOwnerMemberId] = useState("")
   const [q, setQ] = useState("")
   const [language, setLanguage] = useState("")
   const [channelId, setChannelId] = useState("")
@@ -45,6 +47,7 @@ export function ContactViewModal({
     setScope(editing?.scope ?? "personal")
     setAudience(cfg?.audience ?? "")
     setVerified(cfg?.verified === true ? "true" : cfg?.verified === false ? "false" : "")
+    setOwnerMemberId(cfg?.owner_member_id ?? "")
     setQ(cfg?.q ?? "")
     setLanguage(cfg?.language ?? "")
     setChannelId(cfg?.channel_id ?? "")
@@ -55,6 +58,7 @@ export function ContactViewModal({
   const buildConfig = (): ContactViewConfig => ({
     audience: audience || undefined,
     verified: verified === "true" ? true : verified === "false" ? false : undefined,
+    owner_member_id: ownerMemberId || undefined,
     q: q.trim() || undefined,
     language: language || undefined,
     channel_id: channelId || undefined,
@@ -86,7 +90,16 @@ export function ContactViewModal({
     { value: "false", label: t("contacts.verified_no") },
   ]
   const activeLanguages = summary.data?.languages ?? []
-  const channelOptions = (summary.data?.channels ?? []).map((ch) => ({ value: ch.id, label: ch.name }))
+  const memberNameById = new Map(members.map((m) => [m.id, m.name]))
+  const ownerOptions = [
+    { value: "me", label: t("contacts.filter_owner_me") },
+    { value: "unassigned", label: t("contacts.filter_owner_unassigned") },
+    ...members.map((m) => ({ value: m.id, label: m.name })),
+  ]
+  const channelOptions = (summary.data?.channels ?? []).map((ch) => {
+    const ownerName = ch.owner_member_id ? memberNameById.get(ch.owner_member_id) : undefined
+    return { value: ch.id, label: ownerName ? `${ch.name} · ${ownerName}` : ch.name }
+  })
   const tagOptions = tags.map((tg) => ({ value: tg.id, label: tg.name }))
   const sortOptions = kit.enums.ContactSort.values.map((v) => ({ value: v, label: kit.label("ContactSort", v) }))
 
@@ -128,6 +141,15 @@ export function ContactViewModal({
           data={verifiedOptions}
           value={verified || null}
           onChange={(v) => setVerified((v as "" | "true" | "false") || "")}
+        />
+        <Select
+          label={t("contacts.owners")}
+          placeholder={t("contacts.filter_owner")}
+          clearable
+          searchable
+          data={ownerOptions}
+          value={ownerMemberId || null}
+          onChange={(v) => setOwnerMemberId(v || "")}
         />
         <TextInput
           label={t("contacts.view_keyword")}

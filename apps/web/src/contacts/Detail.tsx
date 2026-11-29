@@ -1,4 +1,4 @@
-import type { ContactDetailDTO, ContactIdentityDTO, ContactUpdateBody } from "@agents-desk/client/tenant"
+import type { ContactDetailDTO, ContactIdentityDTO, ContactSetOwnersBody, ContactUpdateBody } from "@agents-desk/client/tenant"
 import {
   ActionIcon,
   Alert,
@@ -20,7 +20,7 @@ import {
 } from "@mantine/core"
 import { type QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { IconArrowUpRight, IconBan, IconCheck, IconCopy, IconExternalLink, IconGitMerge, IconInfoCircle, IconPencil, IconShieldCheck, IconTrash, IconX } from "@tabler/icons-react"
+import { IconArrowUpRight, IconBan, IconCheck, IconCopy, IconExternalLink, IconGitMerge, IconInfoCircle, IconPencil, IconShieldCheck, IconStar, IconTrash, IconX } from "@tabler/icons-react"
 import { confirm, formatTimeZoneLocal, formatTimeZoneOffset, Inspector, InspectorField, InspectorSection, InspectorSkeleton, listTimeZones, notifyError, notifySuccess, PaneBody, PaneHeader, prefetchQueries, type PreloadQuery, StatusDot, useCan, useLanguage, useNarrow, useT, useTimeZone } from "@go-tenon/ui"
 import { type ReactNode, useEffect, useMemo, useState } from "react"
 import { kit, tenantApi } from "../api"
@@ -65,6 +65,15 @@ export function ContactDetailPanel({ slug, id, onClose }: { slug: string; id: st
       queryClient.setQueryData(kit.queries.contact.get(id).queryKey, saved)
       void queryClient.invalidateQueries({ queryKey: kit.queries.contact.key() })
       void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.key() })
+      notifySuccess(t("common.saved"))
+    },
+    onError: (err) => notifyError(err),
+  })
+  const setOwners = useMutation({
+    mutationFn: (body: ContactSetOwnersBody) => tenantApi.contact.ownersSet(id, body),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(kit.queries.contact.get(id).queryKey, saved)
+      void queryClient.invalidateQueries({ queryKey: kit.queries.contact.key() })
       notifySuccess(t("common.saved"))
     },
     onError: (err) => notifyError(err),
@@ -262,7 +271,13 @@ export function ContactDetailPanel({ slug, id, onClose }: { slug: string; id: st
           </Box>
 
           {/* 2. 可就地编辑的资料属性 */}
-          <PropertiesSection contact={c} editable={editable} saving={update.isPending} onUpdate={(patch) => update.mutateAsync(patch)} />
+          <PropertiesSection
+            contact={c}
+            editable={editable}
+            saving={update.isPending || setOwners.isPending}
+            onUpdate={(patch) => update.mutateAsync(patch)}
+            onSetOwners={(body) => setOwners.mutateAsync(body)}
+          />
 
           {/* 3. 历史会话流 */}
           <InspectorSection
@@ -534,11 +549,13 @@ function PropertiesSection({
   editable,
   saving,
   onUpdate,
+  onSetOwners,
 }: {
   contact: ContactDetailDTO
   editable: boolean
   saving: boolean
   onUpdate: (patch: ContactUpdateBody) => Promise<unknown>
+  onSetOwners: (body: ContactSetOwnersBody) => Promise<unknown>
 }): ReactNode {
   const t = useT()
   const ui = useLanguage()
@@ -559,6 +576,26 @@ function PropertiesSection({
   }, [orgsQuery.data?.items, c.organization])
   const detected = c.language ? languageName(c.language, ui) : ""
   const localTime = formatTimeZoneLocal(c.time_zone)
+  const ownerIdSet = useMemo(() => new Set(c.owners.map((o) => o.id)), [c.owners])
+  const addableOwners = useMemo(
+    () => members.filter((m) => !ownerIdSet.has(m.id)).map((m) => ({ value: m.id, label: m.email ? `${m.name} (${m.email})` : m.name })),
+    [members, ownerIdSet],
+  )
+  const primaryOwnerId = c.owners.find((o) => o.is_primary)?.id ?? c.owners[0]?.id
+
+  const handleAddOwner = (memberId: string | null) => {
+    if (!memberId) return
+    const nextIds = [...c.owners.map((o) => o.id), memberId]
+    void onSetOwners({ member_ids: nextIds, primary_member_id: primaryOwnerId || memberId })
+  }
+  const handleRemoveOwner = (memberId: string) => {
+    const nextIds = c.owners.map((o) => o.id).filter((id) => id !== memberId)
+    const nextPrimary = primaryOwnerId === memberId ? nextIds[0] : primaryOwnerId
+    void onSetOwners({ member_ids: nextIds, primary_member_id: nextPrimary || undefined })
+  }
+  const handleSetPrimaryOwner = (memberId: string) => {
+    void onSetOwners({ member_ids: c.owners.map((o) => o.id), primary_member_id: memberId })
+  }
 
   return (
     <InspectorSection title={t("contacts.profile")} withDivider={false}>
@@ -576,6 +613,74 @@ function PropertiesSection({
           />
         </InspectorField>
       )}
+      <InspectorField label={t("contacts.owners")} align="start" className="ct-field">
+        <Stack gap={6}>
+          {c.owners.length === 0 ? (
+            <Text size="sm" c="dimmed">
+              {t("contacts.owners_empty")}
+            </Text>
+          ) : (
+            <Stack gap={4}>
+              {c.owners.map((o) => (
+                <Group key={o.id} gap={6} justify="space-between" wrap="nowrap">
+                  <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+                    <Text size="sm" truncate>
+                      {o.name}
+                    </Text>
+                    {o.is_primary && (
+                      <Badge size="xs" variant="light" color="brand" style={{ flex: "none" }}>
+                        {t("contacts.owner_primary")}
+                      </Badge>
+                    )}
+                  </Group>
+                  {editable && (
+                    <Group gap={2} wrap="nowrap" style={{ flex: "none" }}>
+                      {!o.is_primary && (
+                        <Tooltip label={t("contacts.owner_set_primary")}>
+                          <ActionIcon
+                            size={22}
+                            variant="subtle"
+                            color="gray"
+                            disabled={saving}
+                            onClick={() => handleSetPrimaryOwner(o.id)}
+                            aria-label={t("contacts.owner_set_primary")}
+                          >
+                            <IconStar size={13} />
+                          </ActionIcon>
+                        </Tooltip>
+                      )}
+                      <Tooltip label={t("contacts.owner_remove")}>
+                        <ActionIcon
+                          size={22}
+                          variant="subtle"
+                          color="gray"
+                          disabled={saving}
+                          onClick={() => handleRemoveOwner(o.id)}
+                          aria-label={t("contacts.owner_remove")}
+                        >
+                          <IconX size={13} />
+                        </ActionIcon>
+                      </Tooltip>
+                    </Group>
+                  )}
+                </Group>
+              ))}
+            </Stack>
+          )}
+          {editable && addableOwners.length > 0 && (
+            <Select
+              size="xs"
+              searchable
+              placeholder={t("contacts.owners_add_placeholder")}
+              data={addableOwners}
+              value={null}
+              disabled={saving}
+              onChange={handleAddOwner}
+              aria-label={t("contacts.owners_add_placeholder")}
+            />
+          )}
+        </Stack>
+      </InspectorField>
       <InspectorField label={t("contacts.name")} className="ct-field">
         <InlineTextField
           value={c.name}
@@ -769,6 +874,8 @@ function IdentitiesSection({ identities }: { identities: ContactIdentityDTO[] })
   const t = useT()
   const ui = useLanguage()
   const zone = useTimeZone()
+  const { list: members } = useMembers()
+  const memberNameById = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members])
   return (
     <InspectorSection
       title={t("contacts.channel_identities")}
@@ -784,43 +891,51 @@ function IdentitiesSection({ identities }: { identities: ContactIdentityDTO[] })
         </Text>
       ) : (
         <Stack gap="xs">
-          {identities.map((ident) => (
-            <Box key={`${ident.channel.id}:${ident.external_id}`} className="ct-identity">
-              <Group justify="space-between" wrap="nowrap" gap={6}>
-                <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-                  <Text size="sm" fw={500} truncate>
-                    {ident.channel.name}
+          {identities.map((ident) => {
+            const ownerName = ident.channel.owner_member_id ? memberNameById.get(ident.channel.owner_member_id) : undefined
+            return (
+              <Box key={`${ident.channel.id}:${ident.external_id}`} className="ct-identity">
+                <Group justify="space-between" wrap="nowrap" gap={6}>
+                  <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+                    <Text size="sm" fw={500} truncate>
+                      {ident.channel.name}
+                    </Text>
+                    <Badge size="xs" variant="light" color="gray" style={{ flex: "none" }}>
+                      {kit.label("ChannelKind", ident.channel.kind)}
+                    </Badge>
+                    {ownerName && (
+                      <Badge size="xs" variant="light" color="brand" style={{ flex: "none" }}>
+                        {ownerName}
+                      </Badge>
+                    )}
+                  </Group>
+                  <Text size="xs" c="dimmed" style={{ flex: "none" }}>
+                    {activity(ident.created_at, ui, t, zone)}
                   </Text>
-                  <Badge size="xs" variant="light" color="gray" style={{ flex: "none" }}>
-                    {kit.label("ChannelKind", ident.channel.kind)}
-                  </Badge>
                 </Group>
-                <Text size="xs" c="dimmed" style={{ flex: "none" }}>
-                  {activity(ident.created_at, ui, t, zone)}
-                </Text>
-              </Group>
-              <Group gap={4} wrap="nowrap" mt={3} style={{ minWidth: 0 }}>
-                <Code className="ct-code">{ident.external_id}</Code>
-                <CopyButton value={ident.external_id} timeout={1500}>
-                  {({ copied, copy }) => (
-                    <Tooltip label={t(copied ? "contacts.copied" : "contacts.copy")}>
-                      <ActionIcon
-                        className="ct-hover-action"
-                        variant="subtle"
-                        color={copied ? "green" : "gray"}
-                        size={20}
-                        style={{ flex: "none" }}
-                        onClick={copy}
-                        aria-label={t("contacts.copy")}
-                      >
-                        {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
-                      </ActionIcon>
-                    </Tooltip>
-                  )}
-                </CopyButton>
-              </Group>
-            </Box>
-          ))}
+                <Group gap={4} wrap="nowrap" mt={3} style={{ minWidth: 0 }}>
+                  <Code className="ct-code">{ident.external_id}</Code>
+                  <CopyButton value={ident.external_id} timeout={1500}>
+                    {({ copied, copy }) => (
+                      <Tooltip label={t(copied ? "contacts.copied" : "contacts.copy")}>
+                        <ActionIcon
+                          className="ct-hover-action"
+                          variant="subtle"
+                          color={copied ? "green" : "gray"}
+                          size={20}
+                          style={{ flex: "none" }}
+                          onClick={copy}
+                          aria-label={t("contacts.copy")}
+                        >
+                          {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
+                        </ActionIcon>
+                      </Tooltip>
+                    )}
+                  </CopyButton>
+                </Group>
+              </Box>
+            )
+          })}
         </Stack>
       )}
     </InspectorSection>

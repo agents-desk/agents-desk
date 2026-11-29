@@ -7,11 +7,13 @@ import (
 
 	"github.com/go-tenon/tenon/v2/broadcast"
 	"github.com/go-tenon/tenon/v2/broadcast/broadcasttest"
+	"github.com/go-tenon/tenon/v2/database"
 	"github.com/go-tenon/tenon/v2/identity"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/auth"
 	"agents-desk/internal/channel"
+	"agents-desk/internal/contact"
 	"agents-desk/internal/conversation"
 	"agents-desk/internal/member"
 	"agents-desk/internal/role"
@@ -83,7 +85,25 @@ func TestMemberHandoverAndIsolation(t *testing.T) {
 	assign := conversation.NewAssign(env.DB, down)
 	closeAct := conversation.NewClose(env.DB, down)
 
-	// 创建 1 条打开会话 + 1 条已关闭会话 + 1 个未解决工单，全部指派给 Alice
+	// 创建 1 条打开会话 + 1 条已关闭会话 + 1 个未解决工单 + 1 位个人商务渠道联系人，全部归属/指派给 Alice
+	now := database.Now()
+	aliceBizCh := &channel.Channel{
+		ID: database.NewID(), TenantID: alpha.ID, Kind: channel.BusinessLink, Audience: channel.AudiencePartner,
+		Name: "Alice 商务链接", Settings: map[string]any{}, OwnerMemberID: &alice.ID, Enabled: true,
+	}
+	aliceBizCh.CreatedAt, aliceBizCh.UpdatedAt = now, now
+	if _, err := env.DB.NewInsert().Model(aliceBizCh).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var partnerContact *contact.Contact
+	if err := database.RunInTx(ctx, env.DB, nil, func(ctx context.Context, tx database.Tx) error {
+		var err error
+		partnerContact, _, err = contact.ResolveIdentity(ctx, tx, alpha.ID, aliceBizCh.ID, "biz-visitor-1", contact.Profile{Name: "合作方赵总"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	cOpen, err := receive.Handle(ctx, sysA, conversation.ReceiveParams{ChannelID: ch.ID, From: "u1", Text: "需要处理"})
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +129,7 @@ func TestMemberHandoverAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hooks := member.Hooks{Removed: []member.RemovedHook{conversation.OnMemberLeft(down)}}
+	hooks := member.Hooks{Removed: []member.RemovedHook{conversation.OnMemberLeft(down), contact.OnMemberRemoved}}
 	handover := conversation.NewHandover(env.DB, env.Roles, hooks, down)
 
 	// 参数与权限保护边界
@@ -139,8 +159,16 @@ func TestMemberHandoverAndIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.TransferredConversations != 1 || res.TransferredTickets != 1 || !res.Removed {
+	if res.TransferredConversations != 1 || res.TransferredTickets != 1 || res.TransferredContacts != 1 || !res.Removed {
 		t.Fatalf("交接结果异常：%+v", res)
+	}
+
+	gotPartner, err := contact.NewGet(env.DB).Handle(ctx, ownerSub, partnerContact.ID)
+	if err != nil || len(gotPartner.Owners) != 1 || gotPartner.Owners[0].ID != bob.ID || !gotPartner.Owners[0].IsPrimary {
+		t.Fatalf("商务联系人归属应已转移给 Bob 并成为主负责人：%+v err=%v", gotPartner, err)
+	}
+	if len(gotPartner.Identities) != 1 || gotPartner.Identities[0].Channel.ID != aliceBizCh.ID {
+		t.Fatalf("交接后历史渠道身份应原样保留，实际 %+v", gotPartner.Identities)
 	}
 
 	gotOpen, err := conversation.NewGet(env.DB).Handle(ctx, ownerSub, cOpen.ConversationID)

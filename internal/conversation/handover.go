@@ -19,6 +19,7 @@ import (
 	"github.com/go-tenon/tenon/v2/identity"
 
 	"agents-desk/internal/auth"
+	"agents-desk/internal/contact"
 	"agents-desk/internal/member"
 	"agents-desk/internal/team"
 )
@@ -47,6 +48,7 @@ type HandoverInput struct {
 type HandoverResult struct {
 	TransferredConversations int  `json:"transferred_conversations" doc:"转移的未关闭服务型会话数量"`
 	TransferredTickets       int  `json:"transferred_tickets" doc:"转移的未解决工单数量"`
+	TransferredContacts      int  `json:"transferred_contacts" doc:"转移归属的联系人数量"`
 	Removed                  bool `json:"removed" doc:"是否已移出工作区"`
 }
 
@@ -155,6 +157,14 @@ func (a *Handover) Handle(ctx context.Context, sub identity.Subject, memberID st
 			}
 		}
 
+		if p.TargetMemberID != "" {
+			movedContacts, err := contact.HandoverOwners(ctx, tx, sub.Tenant, memberID, p.TargetMemberID, database.Now())
+			if err != nil {
+				return err
+			}
+			result.TransferredContacts = movedContacts
+		}
+
 		if p.RemoveAfter {
 			if err := member.Leave(ctx, tx, roles, a.hooks, sub.Tenant, memberID); err != nil {
 				return err
@@ -171,6 +181,7 @@ func (a *Handover) Handle(ctx context.Context, sub identity.Subject, memberID st
 				"target_team_id":            p.TargetTeamID,
 				"transferred_conversations": result.TransferredConversations,
 				"transferred_tickets":       result.TransferredTickets,
+				"transferred_contacts":      result.TransferredContacts,
 				"removed":                   result.Removed,
 			},
 		})
@@ -180,7 +191,8 @@ func (a *Handover) Handle(ctx context.Context, sub identity.Subject, memberID st
 	}
 	slog.InfoContext(ctx, "completed member handover",
 		"tenant_id", sub.Tenant, "member_id", memberID,
-		"conversations", result.TransferredConversations, "tickets", result.TransferredTickets, "removed", result.Removed)
+		"conversations", result.TransferredConversations, "tickets", result.TransferredTickets,
+		"contacts", result.TransferredContacts, "removed", result.Removed)
 	return &result, nil
 }
 

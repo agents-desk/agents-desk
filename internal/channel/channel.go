@@ -110,17 +110,24 @@ func OnMemberRemoved(ctx context.Context, tx database.Tx, tenantID, memberID str
 	return errors.Wrap(err, "disable removed member channels")
 }
 
-// Summary 是接口中渠道的概要，显示在会话中。
+// Summary 是接口中渠道的概要，显示在会话、联系人渠道筛选与渠道身份中。
 type Summary struct {
-	ID       string   `json:"id"`
-	Kind     Kind     `json:"kind"`
-	Audience Audience `json:"audience"`
-	Name     string   `json:"name"`
+	ID            string   `json:"id"`
+	Kind          Kind     `json:"kind"`
+	Audience      Audience `json:"audience"`
+	Name          string   `json:"name"`
+	OwnerMemberID *string  `json:"owner_member_id,omitempty" doc:"个人商务渠道所属的成员 ID；公共渠道为空"`
 }
 
 // Summary 返回渠道 c 的概要。
 func (c *Channel) Summary() Summary {
-	return Summary{ID: c.ID, Kind: c.Kind, Audience: c.EffectiveAudience(), Name: c.Name}
+	return Summary{
+		ID:            c.ID,
+		Kind:          c.Kind,
+		Audience:      c.EffectiveAudience(),
+		Name:          c.Name,
+		OwnerMemberID: c.OwnerMemberID,
+	}
 }
 
 // Find 读取工作区 tenant 中的渠道 id，不存在或属于别的工作区时返回 ErrNotFound。

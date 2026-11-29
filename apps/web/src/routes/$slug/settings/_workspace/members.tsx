@@ -127,10 +127,12 @@ function MembersAndRolesPage(): ReactNode {
       handoverForm.reset()
       void queryClient.invalidateQueries({ queryKey: kit.queries.member.key() })
       void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.key() })
+      void queryClient.invalidateQueries({ queryKey: kit.queries.contact.key() })
       notifySuccess(
         t("members.handover_done", {
           convs: res.transferred_conversations,
           tickets: res.transferred_tickets,
+          contacts: res.transferred_contacts,
         }),
       )
     },

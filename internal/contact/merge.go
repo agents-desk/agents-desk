@@ -275,6 +275,9 @@ func (a *Merge) Handle(ctx context.Context, sub identity.Subject, targetID strin
 		).Exec(ctx); err != nil {
 			return errors.Wrap(err, "delete source contact tags")
 		}
+		if err := mergeOwners(ctx, tx, sub.Tenant, target.ID, source.ID); err != nil {
+			return err
+		}
 		if err := migrateTicketTargets(ctx, tx, sub.Tenant, source.ID, target.ID, at); err != nil {
 			return err
 		}
@@ -480,6 +483,9 @@ func MergeLead(ctx context.Context, tx bun.IDB, tenant, leadID, userID, consumeC
 		tenant, lead.ID,
 	).Exec(ctx); err != nil {
 		return nil, nil, errors.Wrap(err, "delete lead contact tags")
+	}
+	if err := mergeOwners(ctx, tx, tenant, user.ID, lead.ID); err != nil {
+		return nil, nil, err
 	}
 	if err := migrateTicketTargets(ctx, tx, tenant, lead.ID, user.ID, at); err != nil {
 		return nil, nil, err

@@ -105,6 +105,7 @@ export const required = {
     get: ["contacts:read"],
     list: ["contacts:read"],
     merge: ["contacts:update"],
+    ownersSet: ["contacts:update"],
     summary: ["contacts:read"],
     unblock: ["contacts:update"],
     update: ["contacts:update"],

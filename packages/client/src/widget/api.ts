@@ -14,6 +14,8 @@ export interface ChannelSummary {
   id: string
   kind: ChannelKind
   name: string
+  /** 个人商务渠道所属的成员 ID；公共渠道为空 */
+  owner_member_id?: string
 }
 
 export interface ContactSummary {
