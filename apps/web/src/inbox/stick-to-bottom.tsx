@@ -29,6 +29,7 @@ export function useStickToBottom({
   return useCoreStickToBottom({
     ready,
     items: list,
+    getKey: (it) => it.id,
     isOwn: (it) => it.actor.type === "member" && it.actor.id === myId,
     countItem: (it) => it.kind !== "event",
     followSignal: typingCount,

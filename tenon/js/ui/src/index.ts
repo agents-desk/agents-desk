@@ -31,7 +31,11 @@ export * from "./components/form-section"
 export * from "./components/inspector"
 export * from "./components/period/period"
 export * from "./components/row-actions"
-export * from "./components/stick-to-bottom"
+export {
+  type StickToBottom,
+  type StickToBottomOptions,
+  useStickToBottom,
+} from "./components/stick-to-bottom"
 export * from "./components/text-trigger/text-trigger"
 export * from "./components/timezone-select"
 export * from "./core"
