@@ -139,7 +139,7 @@ export function ChatSections({
           })}
 
           {accounts.map((acc) => {
-            const dotColor = !acc.enabled ? "gray" : acc.status === "connected" ? "green" : acc.status === "auth_expired" ? "red" : "gray"
+            const offline = !acc.enabled || acc.status !== "connected"
             const count = unreadByChannel.get(acc.id) ?? 0
             return (
               <NavLink
@@ -147,10 +147,12 @@ export function ChatSections({
                 label={acc.name}
                 leftSection={<ChannelIcon kind="telegram_account" size={16} />}
                 rightSection={
-                  <Group gap={6} wrap="nowrap">
-                    {count > 0 && <MenuBadge value={count} max={99} />}
-                    <StatusDot color={dotColor} />
-                  </Group>
+                  offline || count > 0 ? (
+                    <Group gap={6} wrap="nowrap">
+                      {offline && <StatusDot color="gray" />}
+                      {count > 0 && <MenuBadge value={count} max={99} />}
+                    </Group>
+                  ) : undefined
                 }
                 active={external && active?.channel === acc.id}
                 onClick={() => onSelect({ scope: "external", channel: acc.id })}
