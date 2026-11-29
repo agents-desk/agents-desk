@@ -430,6 +430,11 @@ export const messages = {
     "chat.auto_translate_enabled": "Auto-translate enabled for this chat",
     "chat.auto_translate_off": "Turn on auto-translate for this chat",
     "chat.auto_translate_on": "Auto-translate is on (click to turn off)",
+    "chat.bot_command_send_hint": "Click to send {command}",
+    "chat.bot_commands_empty": "No matching bot commands",
+    "chat.bot_commands_fill": "Insert into input (Tab)",
+    "chat.bot_commands_hint": "Enter to send · Tab to fill args",
+    "chat.bot_commands_menu": "Bot commands",
     "chat.business_colleagues": "Collaborators",
     "chat.business_colleagues_hint": "Invited teammates can view history, leave internal notes, or reply on this thread.",
     "chat.business_contact_details": "Contact details",
@@ -2507,6 +2512,11 @@ export const messages = {
     "chat.auto_translate_enabled": "已为此会话开启自动翻译",
     "chat.auto_translate_off": "开启此会话自动翻译",
     "chat.auto_translate_on": "自动翻译已开启（点击关闭）",
+    "chat.bot_command_send_hint": "点击发送 {command}",
+    "chat.bot_commands_empty": "未找到匹配的机器人命令",
+    "chat.bot_commands_fill": "填入输入框（Tab）",
+    "chat.bot_commands_hint": "Enter 发送 · Tab 补全参数",
+    "chat.bot_commands_menu": "机器人命令",
     "chat.business_colleagues": "协作成员",
     "chat.business_colleagues_hint": "同事加入后可以查看历史记录、写内部备注和回复。",
     "chat.business_contact_details": "联系人详情",
@@ -4587,6 +4597,11 @@ export type MessageId =
   | "chat.auto_translate_enabled"
   | "chat.auto_translate_off"
   | "chat.auto_translate_on"
+  | "chat.bot_command_send_hint"
+  | "chat.bot_commands_empty"
+  | "chat.bot_commands_fill"
+  | "chat.bot_commands_hint"
+  | "chat.bot_commands_menu"
   | "chat.business_colleagues"
   | "chat.business_colleagues_hint"
   | "chat.business_contact_details"

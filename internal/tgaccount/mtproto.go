@@ -114,10 +114,11 @@ type LoginDriver interface {
 	Close()
 }
 
-// LiveClient 封装单个已连接 Telegram 个人号的 MTProto 操作，供同步对话列表、静音状态、按需分页拉历史、媒体下载、发送、编辑与删除消息使用。
+// LiveClient 封装单个已连接 Telegram 个人号的 MTProto 操作，供同步对话列表、静音状态、群机器人命令、按需分页拉历史、媒体下载、发送、编辑与删除消息使用。
 type LiveClient interface {
 	ListDialogs(ctx context.Context, limit int) ([]DialogEntry, error)
 	FetchHistory(ctx context.Context, peer Peer, offsetID int, limit int) ([]IncomingMessage, error)
+	ListGroupBotCommands(ctx context.Context, peer Peer) ([]conversation.ExternalBotCommand, error)
 	DownloadMedia(ctx context.Context, ref string, maxBytes int64) (*channel.FetchedMedia, error)
 	SendText(ctx context.Context, peer Peer, text string, replyToMsgID int, randomID int64) (int, error)
 	SendMedia(ctx context.Context, peer Peer, att channel.Attachment, data io.Reader, caption string, replyToMsgID int, randomID int64) (int, error)
@@ -134,6 +135,7 @@ type AccountCallbacks struct {
 	OnMessageEdited   func(context.Context, MessageEditEvent) error
 	OnMessagesDeleted func(context.Context, MessageDeleteEvent) error
 	OnNotify          func(context.Context, NotifyUpdate) error
+	OnBotCommands     func(context.Context, string)
 	OnReady           func(LiveClient)
 }
 
@@ -260,6 +262,15 @@ func (GotdBackend) RunAccount(ctx context.Context, cfg MTProtoConfig, storage se
 			return nil
 		}
 		return cb.OnNotify(ctx, upd)
+	})
+	dispatcher.OnBotCommands(func(ctx context.Context, _ tg.Entities, u *tg.UpdateBotCommands) error {
+		if cb.OnBotCommands == nil || u == nil || u.Peer == nil {
+			return nil
+		}
+		if extChatID, _, _, ok := peerKeyFromTG(u.Peer); ok {
+			cb.OnBotCommands(ctx, extChatID)
+		}
+		return nil
 	})
 
 	gaps := updates.New(updates.Config{
@@ -821,6 +832,83 @@ func (c *gotdLiveClient) FetchHistory(ctx context.Context, peer Peer, offsetID i
 		out = append(out, parsed)
 	}
 	return out, nil
+}
+
+// ListGroupBotCommands 读取普通群或超级群的完整群信息，并提取群内所有机器人的可用斜杠命令列表。
+func (c *gotdLiveClient) ListGroupBotCommands(ctx context.Context, peer Peer) ([]conversation.ExternalBotCommand, error) {
+	var full *tg.MessagesChatFull
+	var err error
+	switch peer.PeerType {
+	case "chat":
+		full, err = c.api.MessagesGetFullChat(ctx, peer.PeerID)
+		if err != nil {
+			return nil, wrapTGError(err, "telegram get full chat")
+		}
+	case "channel":
+		inputCh, chErr := peer.toInputChannel()
+		if chErr != nil {
+			return nil, chErr
+		}
+		full, err = c.api.ChannelsGetFullChannel(ctx, inputCh)
+		if err != nil {
+			return nil, wrapTGError(err, "telegram get full channel")
+		}
+	default:
+		return nil, nil
+	}
+	return parseGroupBotCommands(full), nil
+}
+
+// parseGroupBotCommands 从 MTProto MessagesChatFull 中解析群内机器人的命令目录与所属机器人资料。
+func parseGroupBotCommands(full *tg.MessagesChatFull) []conversation.ExternalBotCommand {
+	if full == nil || full.FullChat == nil {
+		return nil
+	}
+	var botInfos []tg.BotInfo
+	switch fc := full.FullChat.(type) {
+	case *tg.ChatFull:
+		botInfos = fc.BotInfo
+	case *tg.ChannelFull:
+		botInfos = fc.BotInfo
+	default:
+		return nil
+	}
+	if len(botInfos) == 0 {
+		return nil
+	}
+	usersByID := make(map[int64]*tg.User, len(full.Users))
+	for _, uc := range full.Users {
+		if u, ok := uc.(*tg.User); ok && u != nil {
+			usersByID[u.ID] = u
+		}
+	}
+	var out []conversation.ExternalBotCommand
+	for _, bi := range botInfos {
+		if len(bi.Commands) == 0 {
+			continue
+		}
+		botID := formatPeerKey("user", bi.UserID)
+		botName := "Bot"
+		var botUsername string
+		if u, ok := usersByID[bi.UserID]; ok {
+			botName = formatUserName(u)
+			botUsername = strings.TrimPrefix(strings.TrimSpace(u.Username), "@")
+		}
+		for _, bc := range bi.Commands {
+			cmd := strings.TrimPrefix(strings.TrimSpace(bc.Command), "/")
+			if cmd == "" {
+				continue
+			}
+			out = append(out, conversation.ExternalBotCommand{
+				Command:     cmd,
+				Description: strings.TrimSpace(bc.Description),
+				BotID:       botID,
+				BotName:     botName,
+				BotUsername: botUsername,
+			})
+		}
+	}
+	return out
 }
 
 // mediaRef 是保存在 IncomingAttachment.SourceRef 中的 MTProto 文件下载定位信息。

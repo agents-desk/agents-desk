@@ -21,6 +21,7 @@ import (
 	"github.com/go-tenon/tenon/v2/queue"
 
 	"agents-desk/internal/channel"
+	"agents-desk/internal/conversation"
 )
 
 const (
@@ -80,15 +81,16 @@ type accountRPCRequest struct {
 }
 
 type accountRPCResponse struct {
-	MessageID   int               `json:"message_id,omitempty"`
-	EditedAt    *time.Time        `json:"edited_at,omitempty"`
-	Dialogs     []DialogEntry     `json:"dialogs,omitempty"`
-	History     []IncomingMessage `json:"history,omitempty"`
-	MediaFileID string            `json:"media_file_id,omitempty"`
-	Filename    string            `json:"filename,omitempty"`
-	ContentType string            `json:"content_type,omitempty"`
-	Size        int64             `json:"size,omitempty"`
-	Error       *rpcError         `json:"error,omitempty"`
+	MessageID   int                               `json:"message_id,omitempty"`
+	EditedAt    *time.Time                        `json:"edited_at,omitempty"`
+	Dialogs     []DialogEntry                     `json:"dialogs,omitempty"`
+	History     []IncomingMessage                 `json:"history,omitempty"`
+	BotCommands []conversation.ExternalBotCommand `json:"bot_commands,omitempty"`
+	MediaFileID string                            `json:"media_file_id,omitempty"`
+	Filename    string                            `json:"filename,omitempty"`
+	ContentType string                            `json:"content_type,omitempty"`
+	Size        int64                             `json:"size,omitempty"`
+	Error       *rpcError                         `json:"error,omitempty"`
 }
 
 type loginRPCRequest struct {
@@ -366,6 +368,13 @@ func (m *Manager) handleAccountRPC(ctx context.Context, ch *channel.Channel, cli
 			resp.Error = encodeRPCError(err)
 		} else {
 			resp.History = history
+		}
+	case "list_group_bot_commands":
+		cmds, err := cli.ListGroupBotCommands(callCtx, req.Peer)
+		if err != nil {
+			resp.Error = encodeRPCError(err)
+		} else {
+			resp.BotCommands = cmds
 		}
 	case "set_peer_muted":
 		if err := cli.SetPeerMuted(callCtx, req.Peer, req.Muted); err != nil {

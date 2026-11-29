@@ -85,6 +85,7 @@ export const required = {
   },
   chat: {
     autoTranslate: ["conversations:read"],
+    botCommands: ["conversations:read"],
     createDirect: ["conversations:read"],
     createGroup: ["conversations:read"],
     get: ["conversations:read"],

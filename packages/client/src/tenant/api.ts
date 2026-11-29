@@ -1112,6 +1112,19 @@ export interface ConversationEditMessageBody {
   translation?: ConversationTranslation
 }
 
+export interface ConversationExternalBotCommand {
+  /** 所属机器人的外部标识 */
+  bot_id: string
+  /** 所属机器人的显示名称 */
+  bot_name: string
+  /** 所属机器人的 @username（不含 @），多机器人群补全时拼接为 /cmd@username */
+  bot_username?: string
+  /** 不含前导斜杠的命令名，例如 start、help */
+  command: string
+  /** 命令功能说明 */
+  description: string
+}
+
 export type ConversationFetchStatus = "ready" | "remote" | "pending" | "fetching" | "unavailable"
 
 export type ConversationHandlingMode = "human" | "ai_auto" | "ai_copilot" | "ai_paused" | "waiting_approval"
@@ -4179,6 +4192,13 @@ export function createClient(options: ClientOptions) {
        */
       autoTranslate: (id: string, body: ConversationSetChatAutoTranslateBody): Promise<ConversationChatDTO> =>
         rt.request<ConversationChatDTO>({ method: "PUT", path: `/chats/${encodeURIComponent(id)}/auto-translate`, body }),
+      /**
+       * 读取外部群聊中可用的机器人命令列表
+       *
+       * GET /chats/{id}/bot-commands
+       */
+      botCommands: (id: string): Promise<ConversationExternalBotCommand[]> =>
+        rt.request<ConversationExternalBotCommand[]>({ method: "GET", path: `/chats/${encodeURIComponent(id)}/bot-commands` }),
       /**
        * 发起或打开单聊
        *

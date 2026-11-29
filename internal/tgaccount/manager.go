@@ -156,6 +156,14 @@ type UpdateAccountParams struct {
 	Business *channel.BusinessPolicy
 }
 
+// botCommandsCacheTTL 是群内机器人命令列表的进程内缓存有效期，减少反复切群触发 MTProto FloodWait。
+const botCommandsCacheTTL = 5 * time.Minute
+
+type botCommandsCacheEntry struct {
+	items     []conversation.ExternalBotCommand
+	expiresAt time.Time
+}
+
 // Manager 统一管理 Telegram 个人号交互式登录、长连接同步协程与出站消息投递连接器。
 type Manager struct {
 	db         *bun.DB
@@ -178,6 +186,9 @@ type Manager struct {
 	sup       *lock.Supervisor[string, tgSpec]
 	runnersMu sync.RWMutex
 	runners   map[string]*accountRunner
+
+	botCommandsMu sync.RWMutex
+	botCommands   map[string]botCommandsCacheEntry
 }
 
 // NewManager 返回 Telegram 个人号管理器；backend 为空时使用纯 Go GotdBackend。
@@ -186,19 +197,21 @@ func NewManager(db *bun.DB, c *crypt.Crypt, files *filesystem.Service, tgCreds *
 		backend = NewGotdBackend()
 	}
 	return &Manager{
-		db:      db,
-		crypt:   c,
-		files:   files,
-		tgCreds: tgCreds,
-		backend: backend,
-		logins:  map[string]*loginEntry{},
-		runners: map[string]*accountRunner{},
+		db:          db,
+		crypt:       c,
+		files:       files,
+		tgCreds:     tgCreds,
+		backend:     backend,
+		logins:      map[string]*loginEntry{},
+		runners:     map[string]*accountRunner{},
+		botCommands: map[string]botCommandsCacheEntry{},
 	}
 }
 
 var _ channel.Runner = (*Manager)(nil)
 var _ conversation.ExternalHistoryLoader = (*Manager)(nil)
 var _ conversation.ExternalMuteSyncer = (*Manager)(nil)
+var _ conversation.ExternalBotCommandsLoader = (*Manager)(nil)
 
 // Name 返回后台长连接运行器名称，实现 channel.Runner。
 func (*Manager) Name() string { return "tgaccount" }
@@ -1031,6 +1044,119 @@ func (m *Manager) setPeerMutedOnce(ctx context.Context, ch *channel.Channel, pee
 	})
 }
 
+// ListGroupBotCommands 实现 conversation.ExternalBotCommandsLoader：读取 Telegram 个人号群聊内全部机器人的斜杠命令，
+// 并使用短期进程内缓存避免频繁切群触发 MTProto 限流；当收到 UpdateBotCommands 事件或连接重置时自动失效缓存。
+func (m *Manager) ListGroupBotCommands(ctx context.Context, ch *channel.Channel, chat *conversation.ChatMeta) ([]conversation.ExternalBotCommand, error) {
+	if ch == nil || ch.Kind != channel.TelegramAccount || !ch.Enabled || chat == nil || chat.ExternalChatID == "" {
+		return []conversation.ExternalBotCommand{}, nil
+	}
+	peer, ok := peerFromMeta(chat.ExternalChatID, chat.PeerMeta)
+	if !ok {
+		return nil, ErrPeerNotFound.New()
+	}
+	if !peer.IsGroup {
+		return []conversation.ExternalBotCommand{}, nil
+	}
+	cacheKey := botCommandsCacheKey(ch.ID, peer.ExternalChatID)
+	now := time.Now()
+	if cached, hit := m.getCachedBotCommands(cacheKey, now); hit {
+		return cached, nil
+	}
+	cfg, err := settingsOf(ch)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.SessionCipher == "" {
+		return nil, ErrNotConnected.New()
+	}
+	if peer.AccessHash == 0 && needsAccessHash(peer.PeerType) {
+		if refreshed, ok := m.refreshPeerAccessHash(ctx, ch, peer); ok {
+			peer = refreshed
+		}
+	}
+	cmds, err := m.listGroupBotCommandsOnce(ctx, ch, peer)
+	if err != nil && tgerr.Is(err, "PEER_ID_INVALID") {
+		if refreshed, ok := m.refreshPeerAccessHash(ctx, ch, peer); ok {
+			peer = refreshed
+			cmds, err = m.listGroupBotCommandsOnce(ctx, ch, peer)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if cmds == nil {
+		cmds = []conversation.ExternalBotCommand{}
+	}
+	m.setCachedBotCommands(cacheKey, cmds, time.Now().Add(botCommandsCacheTTL))
+	return slices.Clone(cmds), nil
+}
+
+// listGroupBotCommandsOnce 通过本地长连接、跨实例 NATS RPC 或单次连接拉取群内机器人命令列表。
+func (m *Manager) listGroupBotCommandsOnce(ctx context.Context, ch *channel.Channel, peer Peer) ([]conversation.ExternalBotCommand, error) {
+	if cli := m.localClient(ch.ID); cli != nil {
+		return cli.ListGroupBotCommands(ctx, peer)
+	}
+	if m.nc != nil {
+		resp, err := m.requestAccountRPC(ctx, ch.ID, accountRPCRequest{Op: "list_group_bot_commands", Peer: peer}, rpcCallTimeout)
+		if err != nil {
+			return nil, err
+		}
+		return resp.BotCommands, nil
+	}
+	var out []conversation.ExternalBotCommand
+	err := m.withOneShotClient(ctx, ch, func(ctx context.Context, cli LiveClient) error {
+		var err error
+		out, err = cli.ListGroupBotCommands(ctx, peer)
+		return err
+	})
+	return out, err
+}
+
+// botCommandsCacheKey 组合渠道与外部群标识作为机器人命令缓存键。
+func botCommandsCacheKey(channelID, externalChatID string) string {
+	return channelID + "|" + externalChatID
+}
+
+// getCachedBotCommands 返回未过期的群机器人命令副本，未命中或已过期时返回 false。
+func (m *Manager) getCachedBotCommands(key string, now time.Time) ([]conversation.ExternalBotCommand, bool) {
+	m.botCommandsMu.RLock()
+	entry, ok := m.botCommands[key]
+	m.botCommandsMu.RUnlock()
+	if !ok || now.After(entry.expiresAt) {
+		return nil, false
+	}
+	return slices.Clone(entry.items), true
+}
+
+// setCachedBotCommands 将群机器人命令副本写入进程内短期缓存。
+func (m *Manager) setCachedBotCommands(key string, items []conversation.ExternalBotCommand, expiresAt time.Time) {
+	m.botCommandsMu.Lock()
+	m.botCommands[key] = botCommandsCacheEntry{
+		items:     slices.Clone(items),
+		expiresAt: expiresAt,
+	}
+	m.botCommandsMu.Unlock()
+}
+
+// invalidateBotCommands 清除指定群聊的机器人命令缓存。
+func (m *Manager) invalidateBotCommands(channelID, externalChatID string) {
+	m.botCommandsMu.Lock()
+	delete(m.botCommands, botCommandsCacheKey(channelID, externalChatID))
+	m.botCommandsMu.Unlock()
+}
+
+// invalidateChannelBotCommands 清除指定个人号渠道下的全部群机器人命令缓存。
+func (m *Manager) invalidateChannelBotCommands(channelID string) {
+	prefix := channelID + "|"
+	m.botCommandsMu.Lock()
+	for k := range m.botCommands {
+		if strings.HasPrefix(k, prefix) {
+			delete(m.botCommands, k)
+		}
+	}
+	m.botCommandsMu.Unlock()
+}
+
 // updateChatNotifyMute 更新 chats.peer_meta 中的单对话三态静音覆写标记。
 func (m *Manager) updateChatNotifyMute(ctx context.Context, tenantID, channelID, externalChatID string, state MuteState) error {
 	if state == "" {
@@ -1410,6 +1536,7 @@ func (m *Manager) runAccount(runCtx context.Context, id string, spec tgSpec, rea
 		}
 		m.runnersMu.Unlock()
 		runner.setClient(nil)
+		m.invalidateChannelBotCommands(id)
 	}()
 
 	runCtx, cancelRun := context.WithCancel(runCtx)
@@ -1485,6 +1612,10 @@ func (m *Manager) runAccount(runCtx context.Context, id string, spec tgSpec, rea
 		},
 		OnNotify: func(notifyCtx context.Context, upd NotifyUpdate) error {
 			return m.handleNotifyUpdate(notifyCtx, &ch, runner, upd)
+		},
+		OnBotCommands: func(cmdCtx context.Context, externalChatID string) {
+			m.invalidateBotCommands(id, externalChatID)
+			slog.InfoContext(cmdCtx, "invalidated telegram group bot commands cache", "channel_id", id, "peer", externalChatID)
 		},
 		OnReady: func(cli LiveClient) {
 			runner.setClient(cli)

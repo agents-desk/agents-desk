@@ -237,6 +237,11 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "chat"),
       }),
+      /** GET /chats/{id}/bot-commands */
+      botCommands: (...args: Parameters<Client["chat"]["botCommands"]>) => ({
+        queryKey: key("chat", "botCommands", ...args),
+        queryFn: () => client.chat.botCommands(...args),
+      }),
       /** POST /chats/direct */
       createDirect: () => ({
         mutationFn: (variables: Parameters<Client["chat"]["createDirect"]>[0]) => client.chat.createDirect(variables),
