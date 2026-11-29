@@ -18,9 +18,10 @@ const memberActor = "member"
 // visible 给联系人的查询 q 加上 sub 能看到哪些联系人的条件，q 中联系人表的别名是 contact。规则只有这一处，
 // 列表、概览计数、读取和修改都经过它：
 //   - 系统主体和可见范围是全部（auth.ScopeAll）的成员能看到工作区中的全部联系人；
-//   - 可见范围是所在团队收件箱（auth.ScopeTeam）的成员能看到：在自己所在团队绑定的渠道或本人个人商务渠道上有身份的联系人，
+//   - 可见范围是所在团队收件箱（auth.ScopeTeam）的成员能看到：显式归属于自己的联系人、
+//     在自己所在团队绑定的公共渠道上有身份的联系人，
 //     或者拥有自己可见会话（所在团队收件箱、指派给自己、在内部备注中被 @ 过、或参与中的外部商务聊天）的联系人；
-//   - 可见范围是仅指派给自己（auth.ScopeAssigned）的成员能看到：在本人个人商务渠道上有身份的联系人，
+//   - 可见范围是仅指派给自己（auth.ScopeAssigned）的成员能看到：显式归属于自己的联系人，
 //     或者拥有指派给自己、在内部备注中被 @ 过、或参与中的外部商务聊天的联系人。
 func visible(q *bun.SelectQuery, sub identity.Subject) *bun.SelectQuery {
 	if sub.Type == identity.System {
@@ -34,12 +35,18 @@ func visible(q *bun.SelectQuery, sub identity.Subject) *bun.SelectQuery {
 		if scope == auth.ScopeTeam {
 			return q.Where(
 				`EXISTS (
+					SELECT 1 FROM contact_owners co
+					WHERE co.tenant_id = contact.tenant_id AND co.contact_id = contact.id AND co.member_id = ?
+				)`,
+				sub.ID,
+			).WhereOr(
+				`EXISTS (
 					SELECT 1 FROM contact_identities ci
 					JOIN channels ch ON ch.id = ci.channel_id AND ch.tenant_id = ci.tenant_id
 					WHERE ci.tenant_id = contact.tenant_id AND ci.contact_id = contact.id
-						AND (ch.team_id IN (SELECT team_id FROM team_members WHERE member_id = ?) OR ch.owner_member_id = ?)
+						AND ch.team_id IN (SELECT team_id FROM team_members WHERE member_id = ?)
 				)`,
-				sub.ID, sub.ID,
+				sub.ID,
 			).WhereOr(
 				`EXISTS (
 					SELECT 1 FROM conversations conv
@@ -61,10 +68,8 @@ func visible(q *bun.SelectQuery, sub identity.Subject) *bun.SelectQuery {
 		}
 		return q.Where(
 			`EXISTS (
-				SELECT 1 FROM contact_identities ci
-				JOIN channels ch ON ch.id = ci.channel_id AND ch.tenant_id = ci.tenant_id
-				WHERE ci.tenant_id = contact.tenant_id AND ci.contact_id = contact.id
-					AND ch.owner_member_id = ?
+				SELECT 1 FROM contact_owners co
+				WHERE co.tenant_id = contact.tenant_id AND co.contact_id = contact.id AND co.member_id = ?
 			)`,
 			sub.ID,
 		).WhereOr(

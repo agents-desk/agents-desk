@@ -266,12 +266,12 @@ func (a *App) routes(pages http.Handler) chi.Router {
 
 	addr := tenant.Addresses{PublicURL: a.cfg.HTTP.PublicURL}
 	// 成员离开工作区之后（移出成员、更换主管理员），在同一个事务中：他负责的未关闭会话放回团队收件箱重新分配，
-	// 团队收件箱把他移出，个人快捷回复和个人视图一并清理
+	// 停用其个人商务渠道，清理其联系人归属，移出团队收件箱，个人快捷回复和个人视图一并清理
 	removeViews := func(ctx context.Context, tx database.Tx, tenantID, memberID string) error {
 		return savedview.DeleteByOwner(ctx, tx, tenantID, identity.Ref{Type: member.Type, ID: memberID})
 	}
 	memberHooks := member.Hooks{Removed: []member.RemovedHook{
-		conversation.OnMemberLeft(a.downstream()), channel.OnMemberRemoved, team.OnMemberRemoved, macro.OnMemberRemoved, removeViews,
+		conversation.OnMemberLeft(a.downstream()), channel.OnMemberRemoved, contact.OnMemberRemoved, team.OnMemberRemoved, macro.OnMemberRemoved, removeViews,
 	}}
 
 	// 管理员端：只接受平台管理员，会话 cookie 是 __Host-admin，权限按平台的域加载；未配置 Impersonation，默认拒绝所有代为登录凭据。

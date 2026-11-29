@@ -597,6 +597,9 @@ export const messages = {
     "contacts.filter_audience": "All relations",
     "contacts.filter_channel": "All channels",
     "contacts.filter_language": "All languages",
+    "contacts.filter_owner": "All owners",
+    "contacts.filter_owner_me": "Owned by me",
+    "contacts.filter_owner_unassigned": "Unassigned",
     "contacts.filter_tag": "All tags",
     "contacts.filter_verified": "All verification states",
     "contacts.identities_empty": "No channel identities yet",
@@ -630,6 +633,14 @@ export const messages = {
     "contacts.open_in_inbox": "Open",
     "contacts.organization": "Organization",
     "contacts.organization_placeholder": "No organization",
+    "contacts.owner_primary": "Primary",
+    "contacts.owner_remove": "Remove owner",
+    "contacts.owner_scope_all": "All",
+    "contacts.owner_scope_mine": "Mine",
+    "contacts.owner_set_primary": "Set as primary",
+    "contacts.owners": "Owners",
+    "contacts.owners_add_placeholder": "Add owner…",
+    "contacts.owners_empty": "Unassigned",
     "contacts.profile": "Profile",
     "contacts.referrer": "Source page",
     "contacts.save_view": "Save filter",
@@ -1143,8 +1154,8 @@ export const messages = {
     "macros.var_member_name": "Current member name",
     "members.description": "Manage workspace members and their roles. Online members can receive automatically assigned conversations.",
     "members.handover": "Handover",
-    "members.handover_desc": "Transfer open conversations and unresolved tickets currently assigned to {{.name}} to another member or team inbox.",
-    "members.handover_done": "Transferred {{.convs}} conversation(s) and {{.tickets}} ticket(s)",
+    "members.handover_desc": "Transfer open conversations, unresolved tickets, and owned contacts currently assigned to {{.name}} to another member or team inbox.",
+    "members.handover_done": "Transferred {{.convs}} conversation(s), {{.tickets}} ticket(s), and {{.contacts}} contact(s)",
     "members.handover_remove_after": "Remove this member from the workspace after handover",
     "members.handover_remove_after_hint": "Also leaves group chats, clears team membership, and disables personal business channels",
     "members.handover_submit": "Confirm handover",
@@ -2647,6 +2658,9 @@ export const messages = {
     "contacts.filter_audience": "全部关系域",
     "contacts.filter_channel": "全部渠道",
     "contacts.filter_language": "全部语言",
+    "contacts.filter_owner": "全部归属",
+    "contacts.filter_owner_me": "归属于我",
+    "contacts.filter_owner_unassigned": "未分配",
     "contacts.filter_tag": "全部标签",
     "contacts.filter_verified": "全部认证状态",
     "contacts.identities_empty": "还没有渠道身份",
@@ -2680,6 +2694,14 @@ export const messages = {
     "contacts.open_in_inbox": "打开",
     "contacts.organization": "所属组织",
     "contacts.organization_placeholder": "未关联组织",
+    "contacts.owner_primary": "主负责人",
+    "contacts.owner_remove": "移除归属成员",
+    "contacts.owner_scope_all": "全部",
+    "contacts.owner_scope_mine": "我的",
+    "contacts.owner_set_primary": "设为主负责人",
+    "contacts.owners": "归属成员",
+    "contacts.owners_add_placeholder": "添加归属成员…",
+    "contacts.owners_empty": "未分配",
     "contacts.profile": "资料",
     "contacts.referrer": "来源页面",
     "contacts.save_view": "保存筛选",
@@ -3193,8 +3215,8 @@ export const messages = {
     "macros.var_member_name": "当前成员名字",
     "members.description": "管理工作区成员账号与所属角色，在线成员可接收自动分配的会话。",
     "members.handover": "工作交接",
-    "members.handover_desc": "将 {{.name}} 当前负责的未关闭会话与未解决工单批量转移给其他成员或团队收件箱，避免客户无人跟进。",
-    "members.handover_done": "已交接 {{.convs}} 个会话、{{.tickets}} 个工单",
+    "members.handover_desc": "将 {{.name}} 当前负责的未关闭会话、未解决工单与归属联系人批量转移给其他成员或团队收件箱，避免客户与商务关系无人跟进。",
+    "members.handover_done": "已交接 {{.convs}} 个会话、{{.tickets}} 个工单、{{.contacts}} 位归属联系人",
     "members.handover_remove_after": "交接完成后将该成员移出工作区",
     "members.handover_remove_after_hint": "同时退出所在群聊、清理团队排班并停用其个人商务渠道",
     "members.handover_submit": "确认交接",
@@ -4700,6 +4722,9 @@ export type MessageId =
   | "contacts.filter_audience"
   | "contacts.filter_channel"
   | "contacts.filter_language"
+  | "contacts.filter_owner"
+  | "contacts.filter_owner_me"
+  | "contacts.filter_owner_unassigned"
   | "contacts.filter_tag"
   | "contacts.filter_verified"
   | "contacts.identities_empty"
@@ -4733,6 +4758,14 @@ export type MessageId =
   | "contacts.open_in_inbox"
   | "contacts.organization"
   | "contacts.organization_placeholder"
+  | "contacts.owner_primary"
+  | "contacts.owner_remove"
+  | "contacts.owner_scope_all"
+  | "contacts.owner_scope_mine"
+  | "contacts.owner_set_primary"
+  | "contacts.owners"
+  | "contacts.owners_add_placeholder"
+  | "contacts.owners_empty"
   | "contacts.profile"
   | "contacts.referrer"
   | "contacts.save_view"

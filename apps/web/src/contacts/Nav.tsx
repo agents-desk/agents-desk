@@ -43,6 +43,7 @@ export function ContactsNav({ search, go }: { search: ContactsSearch; go: (patch
           view: undefined,
           audience: undefined,
           verified: undefined,
+          owner: undefined,
           q: undefined,
           language: undefined,
           channel: undefined,
@@ -63,7 +64,8 @@ export function ContactsNav({ search, go }: { search: ContactsSearch; go: (patch
     if (ok) remove.mutate(v.id)
   }
 
-  const pick = (audience?: ChannelAudience, verified?: "true" | "false") => go({ view: undefined, audience, verified })
+  const pick = (audience?: ChannelAudience, verified?: "true" | "false") =>
+    go({ view: undefined, audience, verified, owner: undefined })
   const count = (n?: number) => <MenuBadge value={n} variant="muted" />
 
   return (
@@ -145,6 +147,7 @@ export function ContactsNav({ search, go }: { search: ContactsSearch; go: (patch
                         view: v.id,
                         audience: undefined,
                         verified: undefined,
+                        owner: undefined,
                         q: undefined,
                         language: undefined,
                         channel: undefined,
@@ -200,6 +203,7 @@ export function ContactsNav({ search, go }: { search: ContactsSearch; go: (patch
             view: saved.id,
             audience: undefined,
             verified: undefined,
+            owner: undefined,
             q: undefined,
             language: undefined,
             channel: undefined,

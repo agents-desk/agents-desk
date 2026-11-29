@@ -198,6 +198,7 @@ contact.not_lead: 已登录用户的邮箱由产品自动同步，不能在这�
 contact.merge_self: 不能把联系人合并到他自己
 contact.merge_conflict: 这两个联系人绑定了不同的业务用户编号，不能直接合并
 contact.member_taken: 这位成员已经绑定了另一个内部联系人
+contact.invalid_owner: 指定的归属成员不存在或不属于当前工作区
 contact.blocked: 该联系人已被加入黑名单
 blockip.blocked: 你的 IP 地址已被禁止访问
 blockip.invalid_cidr: IP 地址或 CIDR 网段格式无效
@@ -484,6 +485,7 @@ activity.business_policy.updated: "更新了商务沟通策略设置"
 activity.business_channel.enabled_changed: "调整了商务渠道「{{.name}}」的启用状态"
 activity.business_channel.collaborators_added: "为商务渠道「{{.name}}」添加了协作成员"
 activity.contact.updated: "更新了联系人「{{.name}}」资料"
+activity.contact.owners_updated: "更新了联系人「{{.name}}」的归属成员"
 activity.contact.deleted: "删除了联系人「{{.name}}」"
 activity.contact.anonymized: "对联系人执行了不可逆匿名化清理"
 activity.organization.created: "创建了客户组织「{{.name}}」"

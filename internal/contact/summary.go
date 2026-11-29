@@ -13,15 +13,16 @@ import (
 
 // SummaryDTO 是联系人模块的概览：当前成员可见的各关系域与认证态联系人数量、可见渠道列表、活跃语言列表及已保存筛选视图。
 type SummaryDTO struct {
-	All       int64             `json:"all" doc:"当前成员可见的全部联系人总数"`
-	Customers int64             `json:"customers" doc:"客户关系域联系人总数（含已认证客户与客户线索）"`
-	Users     int64             `json:"users" doc:"已认证客户数量（含 customer 关系且绑定 external_user_id）"`
-	Leads     int64             `json:"leads" doc:"客户线索数量（含 customer 关系且未绑定 external_user_id）"`
-	Partners  int64             `json:"partners" doc:"商务联系人数量（含 partner 关系）"`
-	Internal  int64             `json:"internal" doc:"内部联系人数量（含 internal 关系）"`
-	Channels  []channel.Summary `json:"channels" doc:"当前成员可见的渠道，供联系人列表按渠道筛选"`
-	Languages []string          `json:"languages" nullable:"false" doc:"当前成员可见联系人中实际出现过的语言标签（BCP 47），按使用人数降序排列"`
-	Views     []ViewSummary     `json:"views" doc:"当前成员可见的联系人已保存筛选视图及实时数量"`
+	All        int64             `json:"all" doc:"当前成员可见的全部联系人总数"`
+	Customers  int64             `json:"customers" doc:"客户关系域联系人总数（含已认证客户与客户线索）"`
+	Users      int64             `json:"users" doc:"已认证客户数量（含 customer 关系且绑定 external_user_id）"`
+	Leads      int64             `json:"leads" doc:"客户线索数量（含 customer 关系且未绑定 external_user_id）"`
+	Partners   int64             `json:"partners" doc:"商务联系人数量（含 partner 关系）"`
+	MyPartners int64             `json:"my_partners" doc:"归属于当前成员的商务联系人数量"`
+	Internal   int64             `json:"internal" doc:"内部联系人数量（含 internal 关系）"`
+	Channels   []channel.Summary `json:"channels" doc:"当前成员可见的渠道，供联系人列表按渠道筛选"`
+	Languages  []string          `json:"languages" nullable:"false" doc:"当前成员可见联系人中实际出现过的语言标签（BCP 47），按使用人数降序排列"`
+	Views      []ViewSummary     `json:"views" doc:"当前成员可见的联系人已保存筛选视图及实时数量"`
 }
 
 // SummaryOutput 是联系人概览的响应。
@@ -40,14 +41,15 @@ func NewGetSummary(db *bun.DB) *GetSummary { return &GetSummary{db: db} }
 // Handle 返回 sub 所在工作区中 sub 能看到的各关系域/认证态数量，以及可见渠道概要列表。
 func (a *GetSummary) Handle(ctx context.Context, sub identity.Subject) (*SummaryDTO, error) {
 	var counts struct {
-		All       int64 `bun:"all_cnt"`
-		Customers int64 `bun:"customers_cnt"`
-		Users     int64 `bun:"users_cnt"`
-		Leads     int64 `bun:"leads_cnt"`
-		Partners  int64 `bun:"partners_cnt"`
-		Internal  int64 `bun:"internal_cnt"`
+		All        int64 `bun:"all_cnt"`
+		Customers  int64 `bun:"customers_cnt"`
+		Users      int64 `bun:"users_cnt"`
+		Leads      int64 `bun:"leads_cnt"`
+		Partners   int64 `bun:"partners_cnt"`
+		MyPartners int64 `bun:"my_partners_cnt"`
+		Internal   int64 `bun:"internal_cnt"`
 	}
-	err := visible(
+	q := visible(
 		a.db.NewSelect().TableExpr("contacts AS contact").
 			ColumnExpr("count(*) AS all_cnt").
 			ColumnExpr("count(*) FILTER (WHERE ? = ANY(contact.audiences)) AS customers_cnt", string(channel.AudienceCustomer)).
@@ -57,20 +59,30 @@ func (a *GetSummary) Handle(ctx context.Context, sub identity.Subject) (*Summary
 			ColumnExpr("count(*) FILTER (WHERE ? = ANY(contact.audiences)) AS internal_cnt", string(channel.AudienceInternal)).
 			Where("contact.tenant_id = ?", sub.Tenant),
 		sub,
-	).Scan(ctx, &counts)
+	)
+	if sub.Type == memberActor && sub.ID != "" {
+		q = q.ColumnExpr(
+			"count(*) FILTER (WHERE ? = ANY(contact.audiences) AND EXISTS (SELECT 1 FROM contact_owners co WHERE co.tenant_id = contact.tenant_id AND co.contact_id = contact.id AND co.member_id = ?)) AS my_partners_cnt",
+			string(channel.AudiencePartner), sub.ID,
+		)
+	} else {
+		q = q.ColumnExpr("0::bigint AS my_partners_cnt")
+	}
+	err := q.Scan(ctx, &counts)
 	if err != nil {
 		return nil, errors.Wrap(err, "count contacts by audience")
 	}
 	out := SummaryDTO{
-		All:       counts.All,
-		Customers: counts.Customers,
-		Users:     counts.Users,
-		Leads:     counts.Leads,
-		Partners:  counts.Partners,
-		Internal:  counts.Internal,
-		Channels:  []channel.Summary{},
-		Languages: []string{},
-		Views:     []ViewSummary{},
+		All:        counts.All,
+		Customers:  counts.Customers,
+		Users:      counts.Users,
+		Leads:      counts.Leads,
+		Partners:   counts.Partners,
+		MyPartners: counts.MyPartners,
+		Internal:   counts.Internal,
+		Channels:   []channel.Summary{},
+		Languages:  []string{},
+		Views:      []ViewSummary{},
 	}
 	var chRows []channel.Channel
 	if err := visibleChannels(
@@ -108,7 +120,7 @@ func (a *GetSummary) Handle(ctx context.Context, sub identity.Subject) (*Summary
 		cfg := normalizeViewConfig(v.Config)
 		n, err := applyFilter(
 			visible(a.db.NewSelect().TableExpr("contacts AS contact").Where("contact.tenant_id = ?", sub.Tenant), sub),
-			cfg.Filter,
+			cfg.Filter, sub,
 		).Count(ctx)
 		if err != nil {
 			return nil, errors.Wrap(err, "count contacts for view")

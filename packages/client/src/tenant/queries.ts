@@ -338,6 +338,12 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "contact"),
       }),
+      /** PUT /contacts/{id}/owners */
+      ownersSet: () => ({
+        mutationFn: (variables: Parameters<Client["contact"]["ownersSet"]>) => client.contact.ownersSet(...variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "contact"),
+      }),
       /** GET /contacts/summary */
       summary: (...args: Parameters<Client["contact"]["summary"]>) => ({
         queryKey: key("contact", "summary", ...args),

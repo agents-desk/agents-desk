@@ -3,9 +3,11 @@ package contact
 import (
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
 	"github.com/go-tenon/tenon/v2/database"
+	"github.com/go-tenon/tenon/v2/identity"
 
 	"agents-desk/internal/channel"
 	"agents-desk/internal/lang"
@@ -20,11 +22,12 @@ type Filter struct {
 	ChannelID      string           `json:"channel_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"按渠道筛选"`
 	TagID          string           `json:"tag_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"按标签筛选"`
 	OrganizationID string           `json:"organization_id,omitempty" pattern:"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$" doc:"按所属客户组织筛选"`
+	OwnerMemberID  string           `json:"owner_member_id,omitempty" pattern:"^(|me|unassigned|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$" doc:"按归属成员筛选：成员 UUID、me（归属于我）或 unassigned（未分配归属）"`
 }
 
 // applyFilter 把筛选条件 f 叠加到联系人查询 q 上，q 中联系人表的别名是 contact。
 // 未指定 Audience 与 Verified 时返回当前成员可见的全部联系人。
-func applyFilter(q *bun.SelectQuery, f Filter) *bun.SelectQuery {
+func applyFilter(q *bun.SelectQuery, f Filter, sub identity.Subject) *bun.SelectQuery {
 	if f.Audience != "" {
 		q = q.Where("? = ANY(contact.audiences)", string(f.Audience))
 	}
@@ -73,6 +76,32 @@ func applyFilter(q *bun.SelectQuery, f Filter) *bun.SelectQuery {
 	if f.OrganizationID != "" {
 		q = q.Where("contact.organization_id = ?", f.OrganizationID)
 	}
+	if owner := strings.TrimSpace(f.OwnerMemberID); owner != "" {
+		switch owner {
+		case OwnerFilterMe:
+			if sub.Type != memberActor || sub.ID == "" {
+				q = q.Where("1 = 0")
+			} else {
+				q = q.Where(
+					"EXISTS (SELECT 1 FROM contact_owners co WHERE co.tenant_id = contact.tenant_id AND co.contact_id = contact.id AND co.member_id = ?)",
+					sub.ID,
+				)
+			}
+		case OwnerFilterUnassigned:
+			q = q.Where(
+				"NOT EXISTS (SELECT 1 FROM contact_owners co WHERE co.tenant_id = contact.tenant_id AND co.contact_id = contact.id)",
+			)
+		default:
+			if _, err := uuid.Parse(owner); err != nil {
+				q = q.Where("1 = 0")
+			} else {
+				q = q.Where(
+					"EXISTS (SELECT 1 FROM contact_owners co WHERE co.tenant_id = contact.tenant_id AND co.contact_id = contact.id AND co.member_id = ?)",
+					owner,
+				)
+			}
+		}
+	}
 	return q
 }
 
@@ -100,6 +129,9 @@ func mergeFilter(base, override Filter) Filter {
 	}
 	if override.OrganizationID != "" {
 		out.OrganizationID = override.OrganizationID
+	}
+	if strings.TrimSpace(override.OwnerMemberID) != "" {
+		out.OwnerMemberID = strings.TrimSpace(override.OwnerMemberID)
 	}
 	return out
 }

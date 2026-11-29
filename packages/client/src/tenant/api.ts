@@ -355,6 +355,8 @@ export interface ChannelSummary {
   id: string
   kind: ChannelKind
   name: string
+  /** 个人商务渠道所属的成员 ID；公共渠道为空 */
+  owner_member_id?: string
 }
 
 export type ChatMode = "direct" | "group"
@@ -409,6 +411,8 @@ export interface ContactDTO {
   organization?: OrganizationSummary
   /** 关联的客户公司/组织 ID */
   organization_id?: string
+  /** 联系人的归属成员列表，主负责人排在首位 */
+  owners: ContactOwnerSummary[]
   /** 首次访问的来源页面 */
   referrer: string
   /** IANA 时区名，用于显示对方的当地时间 */
@@ -468,6 +472,8 @@ export interface ContactDetailDTO {
   organization?: OrganizationSummary
   /** 关联的客户公司/组织 ID */
   organization_id?: string
+  /** 联系人的归属成员列表，主负责人排在首位 */
+  owners: ContactOwnerSummary[]
   /** 首次访问的来源页面 */
   referrer: string
   /** IANA 时区名，用于显示对方的当地时间 */
@@ -486,6 +492,8 @@ export interface ContactExportStartInputBody {
   format?: "xlsx" | "csv"
   /** 语言筛选 */
   language?: string
+  /** 归属成员筛选：成员 UUID、me 或 unassigned */
+  owner_member_id?: string
   /** 关键词筛选 */
   q?: string
   /** 排序方式 */
@@ -511,6 +519,24 @@ export interface ContactIdentityDTO {
 export interface ContactMergeBody {
   /** 要被合并进来的来源联系人 ID（合并后删除） */
   source_id: string
+}
+
+export interface ContactOwnerSummary {
+  /** 归属成员 ID */
+  id: string
+  /** 是否为主负责人 */
+  is_primary: boolean
+  /** 归属成员姓名 */
+  name: string
+  /** 归属成员职位 */
+  title?: string
+}
+
+export interface ContactSetOwnersBody {
+  /** 归属成员 ID 列表，传空数组清空全部归属 */
+  member_ids: string[]
+  /** 主负责人成员 ID；留空时默认取 member_ids 第一项 */
+  primary_member_id?: string
 }
 
 export type ContactSort = "recent" | "created"
@@ -566,6 +592,8 @@ export interface ContactSummaryDTO {
   languages: string[]
   /** 客户线索数量（含 customer 关系且未绑定 external_user_id） */
   leads: number
+  /** 归属于当前成员的商务联系人数量 */
+  my_partners: number
   /** 商务联系人数量（含 partner 关系） */
   partners: number
   /** 已认证客户数量（含 customer 关系且绑定 external_user_id） */
@@ -604,6 +632,8 @@ export interface ContactViewConfig {
   language?: string
   /** 按所属客户组织筛选 */
   organization_id?: string
+  /** 按归属成员筛选：成员 UUID、me（归属于我）或 unassigned（未分配归属） */
+  owner_member_id?: string
   /** 按名字、邮箱、外部用户编号或工作区内编号（如 #128）搜索 */
   q?: string
   /** 默认排序方式：recent 或 created */
@@ -1100,6 +1130,8 @@ export interface ConversationHandoverParams {
 export interface ConversationHandoverResult {
   /** 是否已移出工作区 */
   removed: boolean
+  /** 转移归属的联系人数量 */
+  transferred_contacts: number
   /** 转移的未关闭服务型会话数量 */
   transferred_conversations: number
   /** 转移的未解决工单数量 */
@@ -3479,6 +3511,8 @@ export interface ContactListInput {
   tag_id?: string
   /** 只列出归属于该客户组织的联系人 */
   organization_id?: string
+  /** 按归属成员筛选：成员 UUID、me（归属于我）或 unassigned（未分配归属） */
+  owner_member_id?: string
   /** 排序方式 */
   sort?: ContactSort
 }
@@ -4248,7 +4282,7 @@ export function createClient(options: ClientOptions) {
        * GET /contacts
        */
       list: (input: ContactListInput = {}): Promise<CursorContactDTO> =>
-        rt.request<CursorContactDTO>({ method: "GET", path: `/contacts`, query: { "audience": input["audience"], "channel_id": input["channel_id"], "cursor": input["cursor"], "language": input["language"], "organization_id": input["organization_id"], "per_page": input["per_page"], "q": input["q"], "sort": input["sort"], "tag_id": input["tag_id"], "verified": input["verified"], "view_id": input["view_id"] } }),
+        rt.request<CursorContactDTO>({ method: "GET", path: `/contacts`, query: { "audience": input["audience"], "channel_id": input["channel_id"], "cursor": input["cursor"], "language": input["language"], "organization_id": input["organization_id"], "owner_member_id": input["owner_member_id"], "per_page": input["per_page"], "q": input["q"], "sort": input["sort"], "tag_id": input["tag_id"], "verified": input["verified"], "view_id": input["view_id"] } }),
       /**
        * 合并联系人
        *
@@ -4256,6 +4290,13 @@ export function createClient(options: ClientOptions) {
        */
       merge: (id: string, body: ContactMergeBody): Promise<ContactDetailDTO> =>
         rt.request<ContactDetailDTO>({ method: "POST", path: `/contacts/${encodeURIComponent(id)}/merge`, body }),
+      /**
+       * 设置联系人归属成员
+       *
+       * PUT /contacts/{id}/owners
+       */
+      ownersSet: (id: string, body: ContactSetOwnersBody): Promise<ContactDetailDTO> =>
+        rt.request<ContactDetailDTO>({ method: "PUT", path: `/contacts/${encodeURIComponent(id)}/owners`, body }),
       /**
        * 联系人的数量、渠道和视图列表
        *

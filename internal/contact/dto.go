@@ -39,6 +39,7 @@ type ContactDTO struct {
 	NotesTranslated   string                `json:"notes_translated,omitempty" doc:"当前查看成员语言的联系人备注译文；同语言或暂无时为空"`
 	NotesUntranslated bool                  `json:"notes_untranslated,omitempty" doc:"联系人备注对当前查看成员是否还缺译文"`
 	Attributes        map[string]any        `json:"attributes" doc:"自定义属性"`
+	Owners            []OwnerSummary        `json:"owners" nullable:"false" doc:"联系人的归属成员列表，主负责人排在首位"`
 	ConversationCount int                   `json:"conversation_count" doc:"当前成员可见的该联系人会话数"`
 	LastSeenAt        *time.Time            `json:"last_seen_at,omitempty" doc:"最近活跃或联系的时间"`
 	BlockedAt         *time.Time            `json:"blocked_at,omitempty" doc:"拉黑时间；非空表示已拉黑"`
@@ -86,6 +87,10 @@ func toDTOs(ctx context.Context, db bun.IDB, sub identity.Subject, rows []Contac
 	if err != nil {
 		return nil, err
 	}
+	ownersByContact, err := loadOwnersByContact(ctx, db, sub.Tenant, ids)
+	if err != nil {
+		return nil, err
+	}
 	var counts []struct {
 		ContactID string `bun:"contact_id"`
 		Count     int    `bun:"count"`
@@ -120,6 +125,10 @@ func toDTOs(ctx context.Context, db bun.IDB, sub identity.Subject, rows []Contac
 				orgSummary = &s
 			}
 		}
+		owners := ownersByContact[c.ID]
+		if owners == nil {
+			owners = []OwnerSummary{}
+		}
 		out[i] = ContactDTO{
 			ID: c.ID, Number: c.Number, Audiences: normalizeAudiences(c.Audiences...), Verified: c.IsVerified(),
 			MemberID: c.MemberID, OrganizationID: c.OrganizationID, Organization: orgSummary,
@@ -127,7 +136,7 @@ func toDTOs(ctx context.Context, db bun.IDB, sub identity.Subject, rows []Contac
 			Language: c.Language, LanguageManual: c.LanguageManual,
 			Location: c.Location, TimeZone: c.TimeZone, Referrer: c.Referrer, Notes: c.Notes,
 			NotesLanguage: notesLang, NotesTranslated: notesTr, NotesUntranslated: notesUntranslated,
-			Attributes: attrs, ConversationCount: byID[c.ID],
+			Attributes: attrs, Owners: owners, ConversationCount: byID[c.ID],
 			LastSeenAt: c.LastSeenAt, BlockedAt: c.BlockedAt, BlockedReason: c.BlockedReason,
 			CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 		}
@@ -192,8 +201,10 @@ func loadDetail(ctx context.Context, db bun.IDB, sub identity.Subject, c *Contac
 			chIDs[i] = id.ChannelID
 		}
 		var chRows []channel.Channel
-		if err := db.NewSelect().Model(&chRows).
-			Where("tenant_id = ? AND id IN (?)", sub.Tenant, bun.In(chIDs)).Scan(ctx); err != nil {
+		if err := visibleChannels(
+			db.NewSelect().Model(&chRows).Where("channel.tenant_id = ? AND channel.id IN (?)", sub.Tenant, bun.In(chIDs)),
+			sub,
+		).Scan(ctx); err != nil {
 			return nil, errors.Wrap(err, "load identity channels")
 		}
 		for i := range chRows {
@@ -204,7 +215,7 @@ func loadDetail(ctx context.Context, db bun.IDB, sub identity.Subject, c *Contac
 	for _, id := range idRows {
 		ch, ok := channels[id.ChannelID]
 		if !ok {
-			ch = channel.Summary{ID: id.ChannelID}
+			continue
 		}
 		identities = append(identities, IdentityDTO{Channel: ch, ExternalID: id.ExternalID, Verified: id.Verified, CreatedAt: id.CreatedAt})
 	}

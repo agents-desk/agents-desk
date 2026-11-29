@@ -114,6 +114,7 @@ type ViewReorderInput struct {
 func normalizeViewConfig(cfg ViewConfig) ViewConfig {
 	cfg.Q = strings.TrimSpace(cfg.Q)
 	cfg.Language = strings.TrimSpace(cfg.Language)
+	cfg.OwnerMemberID = strings.TrimSpace(cfg.OwnerMemberID)
 	if cfg.Sort == "" {
 		cfg.Sort = ByRecent
 	}
