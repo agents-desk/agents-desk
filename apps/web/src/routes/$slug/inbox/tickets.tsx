@@ -10,6 +10,7 @@ import { ticketListQuery } from "../../../tickets/meta"
 
 // 收件箱的工单分组：/inbox/tickets，二级导航在上级的收件箱模块中；这里是工单列表和工单（子路由 $id）。
 export const Route = createFileRoute("/$slug/inbox/tickets")({
+  staticData: { title: "tickets.nav_section", menu: false },
   validateSearch: validateTicketSearch,
   // 切换分组和筛选时预取工单列表，最多等一小会儿：数据很快到时新列表一次完整出现，不先闪成骨架
   loaderDeps: ({ search }) => search,
