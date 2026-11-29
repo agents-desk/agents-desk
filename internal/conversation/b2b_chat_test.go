@@ -363,4 +363,29 @@ func TestBusinessPolicyEnforcementOnInbound(t *testing.T) {
 		alpha.ID, got.Contact.ID, vipTag.ID).Scan(ctx, &tagged); err != nil || !tagged {
 		t.Fatalf("新联系人应自动打上渠道默认标签：tagged=%v err=%v", tagged, err)
 	}
+	var ownedByAlice bool
+	if err := env.DB.NewRaw(`SELECT EXISTS (SELECT 1 FROM contact_owners WHERE tenant_id = ? AND contact_id = ? AND member_id = ? AND is_primary = true AND source = 'channel')`,
+		alpha.ID, got.Contact.ID, alice.ID).Scan(ctx, &ownedByAlice); err != nil || !ownedByAlice {
+		t.Fatalf("个人商务渠道入站新建联系人应自动建立主归属：owned=%v err=%v", ownedByAlice, err)
+	}
+
+	// EnsureExternalChat（如 Telegram 个人号同步对话）创建的单聊联系人也应自动归属于渠道拥有者
+	ensuredConvID, _, err := conversation.NewReceive(env.DB, reg, down).EnsureExternalChat(ctx, sysAlpha, conversation.EnsureExternalChatParams{
+		ChannelID:      bizLink.ID,
+		ExternalChatID: "tg:user:998877",
+		From:           "tg:user:998877",
+		FromName:       "Synced Partner",
+	})
+	if err != nil {
+		t.Fatalf("EnsureExternalChat 失败：%v", err)
+	}
+	var ensuredContactID string
+	if err := env.DB.NewRaw(`SELECT contact_id FROM conversations WHERE id = ?`, ensuredConvID).Scan(ctx, &ensuredContactID); err != nil {
+		t.Fatal(err)
+	}
+	var ensuredOwned bool
+	if err := env.DB.NewRaw(`SELECT EXISTS (SELECT 1 FROM contact_owners WHERE tenant_id = ? AND contact_id = ? AND member_id = ? AND is_primary = true AND source = 'channel')`,
+		alpha.ID, ensuredContactID, alice.ID).Scan(ctx, &ensuredOwned); err != nil || !ensuredOwned {
+		t.Fatalf("EnsureExternalChat 同步的联系人应自动建立主归属：owned=%v err=%v", ensuredOwned, err)
+	}
 }
