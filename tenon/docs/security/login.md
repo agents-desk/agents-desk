@@ -2,7 +2,7 @@
 
 `login` 证明“这个人是谁”：邮箱密码登录、验证码登录与注册、找回密码、绑定邮箱和手机号、二次验证、Passkey。得到 `identity.Subject` 之后，由 [API 令牌](api-tokens.md#login-and-logout)签发凭据，浏览器的登录把它写进[会话 cookie](api-tokens.md#browser-sessions)。
 
-包：`login`、`login/passkey`、`login/logintest`、`captcha`。
+包：`login`、`login/loginapi`、`login/passkey`、`login/logintest`、`captcha`。
 
 - 账号表属于应用：`users` 表只保存业务字段，登录标识、密码哈希、验证码和二次验证保存在框架的 `auth_*` 表中，按 `identity.Ref` 引用账号。
 - 每套[账号体系](authentication.md#account-systems)各用一个 `login.Realm`，在入口中创建一次。
@@ -451,14 +451,41 @@ send := func(ctx context.Context, code login.Code) error { // 作为 Options.Sen
 
 服务商对同一号码限频时返回 `sms.ErrLimited`，同样是 `429`。只服务部分地区时，发送前检查国家码：国际短信更贵，也是刷量的重点。
 
-<a id="cleanup"></a>
-## 清理过期验证码：`Cleanup`
+<a id="auth-events"></a>
+## 认证事件日志：`ListEvents`、`loginapi` 与 `CleanupEvents`
 
-过期和用过的验证码、完成凭证留在表中，`users.Cleanup` 每次最多删除 `limit` 条；`passkeys.Cleanup` 删除没有绑定账号的 passkey 和过期的操作记录。`users` 是 `*login.Realm`，`passkeys` 是 `*passkey.Store`。注册为[定时任务](../background/scheduling.md)，每小时一次：
+`login.Realm` 自动把登录成功（`signed_in`）、登录失败（`sign_in_failed`）、密码重置（`password_reset`）和二次验证启停（`two_factor_enabled` / `two_factor_disabled`）写入 `auth_events` 表（由 `login.Migrations()` 发布），客户端 IP、User-Agent 与请求 ID 自动取自 `identity.ClientFromContext(ctx)`（由 [`httpx.ClientIP`](../http/middleware.md#trusted-proxies) 写入）和 `logging.RequestID(ctx)`。退出登录在撤销凭据后调用 `RecordSignOut`：
+
+```go
+_ = users.RecordSignOut(ctx, sub)
+```
+
+用 `login/loginapi` 分页查询并按当前语言翻译事件类型、认证方式与失败原因（`Options.Resolve` 返回的业务错误码自动回退按应用翻译表翻译），并批量解析主体显示名。`db` 是入口的 `*bun.DB`：
+
+```go
+svc := loginapi.New(db, loginapi.Options{
+    SubjectNames: loadUserNames,
+})
+res, err := svc.List(ctx, login.EventQuery{
+    SubjectType: user.Type,
+    SubjectIDs:  memberIDs, // nil 不限制，非 nil 空切片返回空页
+    Event:       login.EventSignInFailed,
+    Page:        in.OffsetParams,
+})
+```
+
+- 定期清理超过保留期的历史记录：把 `login.CleanupEvents(db, 180*24*time.Hour)` 交给 [`schedule.Cleanup`](../background/scheduling.md)；
+- 个人数据导出直接把 `login.ExportEvents` 挂进 [`privacy.Source`](../features/privacy.md)；注销账号时认证事件随保留期清理。
+
+<a id="cleanup"></a>
+## 清理过期验证码与事件：`Cleanup` / `CleanupEvents`
+
+过期和用过的验证码、完成凭证留在表中，`users.Cleanup` 每次最多删除 `limit` 条；`passkeys.Cleanup` 删除没有绑定账号的 passkey 和过期的操作记录；`login.CleanupEvents` 清理超过保留期的认证事件。`db` 是 `*bun.DB`，`users` 是 `*login.Realm`，`passkeys` 是 `*passkey.Store`。注册为[定时任务](../background/scheduling.md)：
 
 ```go
 n, err := users.Cleanup(ctx, 1000)
 n, err = passkeys.Cleanup(ctx, 1000)
+n, err = login.CleanupEvents(db, 180*24*time.Hour)(ctx, 1000)
 ```
 
 <a id="testing"></a>

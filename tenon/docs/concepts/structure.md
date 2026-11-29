@@ -229,7 +229,7 @@ SQL 迁移文件，由 `embed.go` 嵌入程序，部署时用 `migrate up` 执�
 | 包 | 用途 | 文档 |
 | --- | --- | --- |
 | `apitoken` | API 令牌：不透明令牌与 JWT | [API 令牌](../security/api-tokens.md) |
-| `login` | 密码、验证码登录与注册，找回密码，二次验证；`oauth`、`passkey` 子包 | [登录与注册](../security/login.md) |
+| `login` | 密码、验证码登录与注册，找回密码，二次验证与认证事件日志；`loginapi`、`oauth`、`passkey` 子包 | [登录与注册](../security/login.md) |
 | `oauthserver` | OAuth 2.1 授权服务器，供原生应用和 MCP 远程连接器使用 | [OAuth 授权服务器](../security/oauth-server.md) |
 | `authz` | 角色与权限，按租户分配 | [授权](../security/authorization.md) |
 | `notification` | 站内通知 | [通知](../features/notifications.md) |
