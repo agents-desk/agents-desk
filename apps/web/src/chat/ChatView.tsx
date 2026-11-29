@@ -822,6 +822,14 @@ function ChatBubble({
       expandedTranslation={expandedTranslation}
       caption={caption}
       footerExtra={deliveryNode}
+      contextMenuActions={{
+        onEdit: canEdit ? () => onEdit(it) : undefined,
+        onDelete: canDelete ? onDelete : undefined,
+        onToggleSelect: canDelete ? onToggleSelect : undefined,
+        onToggleOriginal: translated ? () => setShowOriginal((v) => !v) : undefined,
+        showOriginal,
+        onManualTranslate: canManualTranslate ? () => manualTranslate.mutate() : undefined,
+      }}
       edited={Boolean(it.revision)}
       editedTime={editedTime}
       selecting={selecting}

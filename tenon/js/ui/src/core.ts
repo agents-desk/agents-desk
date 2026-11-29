@@ -55,6 +55,7 @@ export * from "./components/upload-queue"
 export * from "./i18n"
 // ———————————————————————————— theme ————————————————————————————
 export * from "./theme/color-scheme"
+export * from "./theme/context-menu"
 export * from "./theme/core-provider"
 export * from "./theme/file-size"
 export * from "./theme/icons"

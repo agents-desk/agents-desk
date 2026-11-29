@@ -28,6 +28,7 @@ import { activity } from "../inbox/format"
 import { flattenTickets, prefetchTicket, TICKET_STATUSES, ticketStatusColor, ticketStatusLabel, useTicketList, useTicketTypes } from "./meta"
 import type { TicketSearch, TicketStatusFilter } from "./search"
 import { useListKeys } from "../layout"
+import { useTicketContextMenu } from "../context-menus"
 
 /** TicketListProps 是工单列表栏的设置。 */
 interface TicketListProps {
@@ -253,9 +254,11 @@ function TicketRow({ tk, active, onClick }: { tk: ConversationTicketDTO; active:
   const warm = () => {
     if (!active) void prefetchTicket(queryClient, tk.id)
   }
+  const menuRef = useTicketContextMenu<HTMLButtonElement>(tk, { active, onOpen: onClick })
 
   return (
     <UnstyledButton
+      ref={menuRef}
       onClick={onClick}
       onMouseEnter={warm}
       onFocus={warm}

@@ -1,12 +1,13 @@
-import type { ContactSort } from "@agents-desk/client/tenant"
+import type { ContactDTO, ContactSort } from "@agents-desk/client/tenant"
 import { Badge, Box, Button, Center, CloseButton, Group, Loader, SegmentedControl, Select, Skeleton, Stack, Text, TextInput } from "@mantine/core"
-import { useDebouncedValue } from "@mantine/hooks"
+import { useDebouncedValue, useMergedRef } from "@mantine/hooks"
 import { infiniteQueryOptions, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { IconBookmarkPlus, IconMessageCircle, IconSearch, IconUser } from "@tabler/icons-react"
 import { EmptyState, ExportButton, formatTimeZoneLocal, PaneBody, PaneHeader, PaneToolbar, useCan, useLanguage, useNarrow, useT, useTimeZone } from "@go-tenon/ui"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { kit, tenantApi } from "../api"
+import { useContactContextMenu } from "../context-menus"
 import { useMembers, useTags } from "../inbox/data"
 import { activity } from "../inbox/format"
 import { LanguageSelect } from "../LanguageSelect"
@@ -374,108 +375,23 @@ export function ContactDirectory({
           />
         ) : (
           <>
-            {items.map((c) => {
-              const displayName = contactDisplayName(c, t)
-              const localTime = formatTimeZoneLocal(c.time_zone)
-              const place = [c.location, localTime ? t("contacts.local_time", { time: localTime }) : ""].filter(Boolean).join(" · ")
-              const langLabel = c.language ? languageName(c.language, ui) : ""
-              const subline = contactSubline(c)
-              const active = c.id === openId
-              return (
-                <Group
-                  key={c.id}
-                  ref={(node) => {
-                    if (node) rowRefs.current.set(c.id, node)
-                    else rowRefs.current.delete(c.id)
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  gap="md"
-                  px="lg"
-                  py={11}
-                  wrap={narrow ? "wrap" : "nowrap"}
-                  align="center"
-                  className="ct-row"
-                  data-active={active || undefined}
-                  onClick={() => openContact(c.id)}
-                  onMouseEnter={() => {
-                    if (!active) void prefetchContact(queryClient, c.id)
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault()
-                      openContact(c.id)
-                    }
-                  }}
-                >
-                  <Group gap="sm" wrap="nowrap" style={{ flex: narrow ? "1 1 100%" : 2.2, minWidth: 200 }}>
-                    <ContactAvatar contact={c} size={36} />
-                    <Box style={{ minWidth: 0, flex: 1 }}>
-                      <Group gap={6} wrap="nowrap">
-                        <Text size="sm" fw={500} truncate>
-                          {displayName}
-                        </Text>
-                        <ContactBadges contact={c} t={t} />
-                        {c.owners.length > 0 && (
-                          <Badge
-                            size="xs"
-                            variant="light"
-                            color="gray"
-                            leftSection={<IconUser size={11} />}
-                            style={{ flex: "none" }}
-                          >
-                            {c.owners.length > 1 ? `${c.owners[0].name} +${c.owners.length - 1}` : c.owners[0].name}
-                          </Badge>
-                        )}
-                      </Group>
-                      {subline && (
-                        <Text size="xs" c="dimmed" truncate mt={1}>
-                          {subline}
-                        </Text>
-                      )}
-                    </Box>
-                  </Group>
-
-                  {!compact && (
-                    <Box style={{ flex: 1.4, minWidth: 160 }}>
-                      {place && (
-                        <Text size="xs" truncate>
-                          {place}
-                        </Text>
-                      )}
-                      {langLabel && (
-                        <Text size="xs" c="dimmed" truncate>
-                          {langLabel}
-                        </Text>
-                      )}
-                      {!place && !langLabel && (
-                        <Text size="xs" c="dimmed">
-                          —
-                        </Text>
-                      )}
-                    </Box>
-                  )}
-
-                  <Group gap={4} justify="flex-end" wrap="nowrap" w={narrow ? "auto" : 72} style={{ flex: "none" }}>
-                    <IconMessageCircle size={14} style={{ color: "var(--mantine-color-dimmed)" }} />
-                    <Text size="xs" c={c.conversation_count > 0 ? undefined : "dimmed"} style={{ fontVariantNumeric: "tabular-nums" }}>
-                      {c.conversation_count}
-                    </Text>
-                  </Group>
-
-                  <Text
-                    size="xs"
-                    c="dimmed"
-                    w={narrow ? "auto" : 96}
-                    ta="right"
-                    ml={narrow ? "auto" : undefined}
-                    style={{ flex: "none", fontVariantNumeric: "tabular-nums" }}
-                  >
-                    {activity(c.last_seen_at ?? c.created_at, ui, t, zone)}
-                  </Text>
-                </Group>
-              )
-            })}
+            {items.map((c) => (
+              <ContactRow
+                key={c.id}
+                c={c}
+                active={c.id === openId}
+                narrow={narrow}
+                compact={compact}
+                onOpen={() => openContact(c.id)}
+                onWarm={() => {
+                  if (c.id !== openId) void prefetchContact(queryClient, c.id)
+                }}
+                registerRef={(node) => {
+                  if (node) rowRefs.current.set(c.id, node)
+                  else rowRefs.current.delete(c.id)
+                }}
+              />
+            ))}
             <Box ref={end} py={list.isFetchingNextPage ? "md" : 4}>
               {list.isFetchingNextPage && (
                 <Center>
@@ -550,4 +466,117 @@ export function contactListQuery(search: ContactsSearch) {
     initialPageParam: "",
     getNextPageParam: (last) => last.next_cursor || undefined,
   })
+}
+
+/** ContactRow 是联系人名录中的单行项，绑定右键上下文菜单并同步列表定位 ref。 */
+function ContactRow({
+  c,
+  active,
+  narrow,
+  compact,
+  onOpen,
+  onWarm,
+  registerRef,
+}: {
+  c: ContactDTO
+  active: boolean
+  narrow: boolean
+  compact: boolean
+  onOpen: () => void
+  onWarm: () => void
+  registerRef: (node: HTMLDivElement | null) => void
+}): ReactNode {
+  const t = useT()
+  const ui = useLanguage()
+  const zone = useTimeZone()
+  const menuRef = useContactContextMenu<HTMLDivElement>(c, { active, onOpen })
+  const mergedRef = useMergedRef(registerRef, menuRef)
+  const displayName = contactDisplayName(c, t)
+  const localTime = formatTimeZoneLocal(c.time_zone)
+  const place = [c.location, localTime ? t("contacts.local_time", { time: localTime }) : ""].filter(Boolean).join(" · ")
+  const langLabel = c.language ? languageName(c.language, ui) : ""
+  const subline = contactSubline(c)
+
+  return (
+    <Group
+      ref={mergedRef}
+      role="button"
+      tabIndex={0}
+      gap="md"
+      px="lg"
+      py={11}
+      wrap={narrow ? "wrap" : "nowrap"}
+      align="center"
+      className="ct-row"
+      data-active={active || undefined}
+      onClick={onOpen}
+      onMouseEnter={onWarm}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault()
+          onOpen()
+        }
+      }}
+    >
+      <Group gap="sm" wrap="nowrap" style={{ flex: narrow ? "1 1 100%" : 2.2, minWidth: 200 }}>
+        <ContactAvatar contact={c} size={36} />
+        <Box style={{ minWidth: 0, flex: 1 }}>
+          <Group gap={6} wrap="nowrap">
+            <Text size="sm" fw={500} truncate>
+              {displayName}
+            </Text>
+            <ContactBadges contact={c} t={t} />
+            {c.owners.length > 0 && (
+              <Badge size="xs" variant="light" color="gray" leftSection={<IconUser size={11} />} style={{ flex: "none" }}>
+                {c.owners.length > 1 ? `${c.owners[0].name} +${c.owners.length - 1}` : c.owners[0].name}
+              </Badge>
+            )}
+          </Group>
+          {subline && (
+            <Text size="xs" c="dimmed" truncate mt={1}>
+              {subline}
+            </Text>
+          )}
+        </Box>
+      </Group>
+
+      {!compact && (
+        <Box style={{ flex: 1.4, minWidth: 160 }}>
+          {place && (
+            <Text size="xs" truncate>
+              {place}
+            </Text>
+          )}
+          {langLabel && (
+            <Text size="xs" c="dimmed" truncate>
+              {langLabel}
+            </Text>
+          )}
+          {!place && !langLabel && (
+            <Text size="xs" c="dimmed">
+              —
+            </Text>
+          )}
+        </Box>
+      )}
+
+      <Group gap={4} justify="flex-end" wrap="nowrap" w={narrow ? "auto" : 72} style={{ flex: "none" }}>
+        <IconMessageCircle size={14} style={{ color: "var(--mantine-color-dimmed)" }} />
+        <Text size="xs" c={c.conversation_count > 0 ? undefined : "dimmed"} style={{ fontVariantNumeric: "tabular-nums" }}>
+          {c.conversation_count}
+        </Text>
+      </Group>
+
+      <Text
+        size="xs"
+        c="dimmed"
+        w={narrow ? "auto" : 96}
+        ta="right"
+        ml={narrow ? "auto" : undefined}
+        style={{ flex: "none", fontVariantNumeric: "tabular-nums" }}
+      >
+        {activity(c.last_seen_at ?? c.created_at, ui, t, zone)}
+      </Text>
+    </Group>
+  )
 }

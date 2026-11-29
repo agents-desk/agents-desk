@@ -1,8 +1,18 @@
 import type { ChannelDeleteScope, ConversationActor, ConversationItemDTO } from "@agents-desk/client/tenant"
 import { ActionIcon, Anchor, Avatar, Box, Button, Checkbox, CopyButton, Group, Loader, Modal, Paper, Stack, Text, Textarea, ThemeIcon, Tooltip, UnstyledButton } from "@mantine/core"
+import { useMergedRef } from "@mantine/hooks"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { IconCheck, IconCopy, IconInfoCircle, IconLanguage, IconLock, IconPencil, IconRobot, IconTrash } from "@tabler/icons-react"
-import { notifyError, useLanguage, useT } from "@go-tenon/ui"
+import { IconCheck, IconCheckbox, IconCopy, IconCornerUpLeft, IconInfoCircle, IconLanguage, IconLock, IconPencil, IconRobot, IconTrash } from "@tabler/icons-react"
+import {
+  CONTEXT_MENU_PRIORITY,
+  type ContextMenuEntry,
+  copyToClipboard,
+  notifyError,
+  notifySuccess,
+  useContextMenu,
+  useLanguage,
+  useT,
+} from "@go-tenon/ui"
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react"
 import { kit, tenantApi } from "../api"
 import { ContactAvatar, type ContactLabel } from "../contacts/display"
@@ -381,6 +391,17 @@ export function ActorAvatar({
   return <Avatar size={size} radius="xl" name={displayName} color="initials" src={member?.avatar_url || undefined} style={{ flex: "none" }} />
 }
 
+/** MessageContextMenuActions 描述右键点击消息气泡时可执行的领域动作。 */
+export interface MessageContextMenuActions {
+  onReply?: () => void
+  onEdit?: () => void
+  onDelete?: () => void
+  onToggleSelect?: () => void
+  onToggleOriginal?: () => void
+  showOriginal?: boolean
+  onManualTranslate?: () => void
+}
+
 /** MessageBubbleProps 是统一聊天气泡的显示参数。 */
 export interface MessageBubbleProps {
   conversationId: string
@@ -412,6 +433,7 @@ export interface MessageBubbleProps {
   expandedTranslation?: { language: string; text: string }
   quote?: { author: string; text: string } // 被引用回复的消息摘要
   extraActions?: ReactNode // 气泡旁悬停附加按钮（如群聊引用回复）
+  contextMenuActions?: MessageContextMenuActions // 右键菜单可触发的消息动作
   caption?: ReactNode
   footerExtra?: ReactNode
   onPreview: (img: LightboxImage) => void
@@ -452,6 +474,7 @@ export function MessageBubble({
   expandedTranslation,
   quote,
   extraActions,
+  contextMenuActions,
   caption,
   footerExtra,
   onPreview,
@@ -460,6 +483,81 @@ export function MessageBubble({
   const ui = useLanguage()
   const copyText = copyValue ?? text
   const hasBodyText = Boolean(text) || Boolean(expandedTranslation) || Boolean(quote)
+  const bubbleMenuRef = useContextMenu<HTMLDivElement>(() => {
+    const entries: ContextMenuEntry[] = []
+    if (contextMenuActions?.onReply) {
+      entries.push({
+        type: "item",
+        id: "msg.reply",
+        label: t("inbox.reply_to_message"),
+        icon: <IconCornerUpLeft size={15} stroke={1.6} />,
+        onSelect: contextMenuActions.onReply,
+      })
+    }
+    if (copyText) {
+      entries.push({
+        type: "item",
+        id: "msg.copy",
+        label: t("inbox.copy_message"),
+        icon: <IconCopy size={15} stroke={1.6} />,
+        onSelect: () => {
+          void copyToClipboard(copyText).then((ok) => {
+            if (ok) notifySuccess(t("inbox.copied"))
+          })
+        },
+      })
+    }
+    if (contextMenuActions?.onToggleOriginal) {
+      entries.push({
+        type: "item",
+        id: "msg.toggle_original",
+        label: t(contextMenuActions.showOriginal ? "inbox.view_translation" : "inbox.view_original"),
+        icon: <IconLanguage size={15} stroke={1.6} />,
+        onSelect: contextMenuActions.onToggleOriginal,
+      })
+    }
+    if (contextMenuActions?.onManualTranslate) {
+      entries.push({
+        type: "item",
+        id: "msg.translate",
+        label: t("chat.translate_message"),
+        icon: <IconLanguage size={15} stroke={1.6} />,
+        onSelect: contextMenuActions.onManualTranslate,
+      })
+    }
+    if (contextMenuActions?.onEdit) {
+      entries.push({
+        type: "item",
+        id: "msg.edit",
+        label: t("inbox.message_edit"),
+        icon: <IconPencil size={15} stroke={1.6} />,
+        onSelect: contextMenuActions.onEdit,
+      })
+    }
+    if (contextMenuActions?.onToggleSelect) {
+      entries.push({
+        type: "item",
+        id: "msg.select",
+        label: t("inbox.message_select"),
+        icon: <IconCheckbox size={15} stroke={1.6} />,
+        onSelect: contextMenuActions.onToggleSelect,
+      })
+    }
+    if (contextMenuActions?.onDelete) {
+      entries.push({
+        type: "item",
+        id: "msg.delete",
+        label: t("inbox.message_delete"),
+        icon: <IconTrash size={15} stroke={1.6} />,
+        danger: true,
+        onSelect: contextMenuActions.onDelete,
+      })
+    }
+    if (entries.length === 0) return null
+    return {
+      sections: [{ id: "message", priority: CONTEXT_MENU_PRIORITY.primary, entries }],
+    }
+  })
   const editedBadge = edited ? (
     editedTime ? (
       <Tooltip label={editedTime} openDelay={300}>
@@ -541,6 +639,7 @@ export function MessageBubble({
 
         <Box className="inbox-bubble-wrap">
           <Paper
+            ref={bubbleMenuRef}
             px={hasBodyText ? 13 : 6}
             py={hasBodyText ? 8 : 6}
             className={focused ? "inbox-bubble inbox-focus-pulse" : "inbox-bubble"}
@@ -772,10 +871,61 @@ export function TimelineNote({
     />
   )
 
+  const noteMenuRef = useContextMenu<HTMLDivElement>(() => {
+    const entries: ContextMenuEntry[] = []
+    if (shown) {
+      entries.push({
+        type: "item",
+        id: "note.copy",
+        label: t("context_menu.copy_note"),
+        icon: <IconCopy size={15} stroke={1.6} />,
+        onSelect: () => {
+          void copyToClipboard(shown).then((ok) => {
+            if (ok) notifySuccess(t("inbox.copied"))
+          })
+        },
+      })
+    }
+    if (translated) {
+      entries.push({
+        type: "item",
+        id: "note.toggle_original",
+        label: t(showOriginal ? "inbox.view_translation" : "inbox.view_original"),
+        icon: <IconLanguage size={15} stroke={1.6} />,
+        onSelect: () => setShowOriginal((v) => !v),
+      })
+    }
+    if (canEdit && !editing) {
+      entries.push({
+        type: "item",
+        id: "note.edit",
+        label: t("inbox.message_edit"),
+        icon: <IconPencil size={15} stroke={1.6} />,
+        onSelect: () => {
+          setEditText(raw)
+          setEditing(true)
+        },
+      })
+    }
+    if (canDelete) {
+      entries.push({
+        type: "item",
+        id: "note.delete",
+        label: t("inbox.message_delete"),
+        icon: <IconTrash size={15} stroke={1.6} />,
+        danger: true,
+        onSelect: () => setDeleting(true),
+      })
+    }
+    if (entries.length === 0) return null
+    return { sections: [{ id: "note", priority: CONTEXT_MENU_PRIORITY.primary, entries }] }
+  })
+  const noteRef = useMergedRef(needFill ? watch(it.id) : undefined, noteMenuRef)
+
   return (
     <>
       <Paper
-        ref={needFill ? watch(it.id) : undefined}
+        ref={noteRef}
         mt={mt}
         px="sm"
         py={8}

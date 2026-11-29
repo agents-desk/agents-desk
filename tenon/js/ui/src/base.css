@@ -1100,3 +1100,34 @@ fieldset:disabled .tn-active:active {
     transition: none;
   }
 }
+
+/* ———————————————— 上下文菜单 ———————————————— */
+
+.tn-context-menu-dropdown {
+  min-width: 192px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 4px;
+}
+
+.tn-context-menu-dropdown .mantine-Menu-item {
+  gap: 8px;
+}
+
+.tn-context-menu-shortcut {
+  margin-left: 16px;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--tn-muted);
+  letter-spacing: 0.02em;
+}
+
+.tn-context-menu-search {
+  margin-bottom: 4px;
+}
+
+/* 右键菜单打开期间，为命中的语义主体提供柔和的轮廓高亮，明确动作作用目标。 */
+[data-context-menu-open="true"] {
+  outline: 1.5px solid color-mix(in srgb, var(--mantine-color-brand-5) 55%, transparent);
+  outline-offset: -1.5px;
+}

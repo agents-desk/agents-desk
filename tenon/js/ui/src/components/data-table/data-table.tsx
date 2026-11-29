@@ -29,6 +29,12 @@ import {
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useOptionalApp } from "../../app/app"
 import { useText } from "../../i18n/i18n"
+import {
+  type ContextMenuResolution,
+  type ContextMenuSnapshot,
+  captureContextMenuSnapshot,
+  useContextMenuController,
+} from "../../theme/context-menu"
 import { layoutMetrics } from "../../theme/theme"
 import type { ListState, Selection } from "./list"
 
@@ -95,6 +101,8 @@ export interface DataTableProps<T> {
   empty?: ReactNode
   /** 表格的最小高度（像素），没有数据时撑开空状态，默认 160。 */
   minHeight?: number
+  /** 右键点击数据行时返回的上下文菜单；走全局 ContextMenuProvider 渲染并自动高亮当前行。 */
+  rowContextMenu?: (row: T, index: number, snapshot: ContextMenuSnapshot) => ContextMenuResolution
 }
 
 /** 读取 localStorage；在隐私模式或受限环境下被禁止时返回 undefined。 */
@@ -255,6 +263,7 @@ export function DataTable<T>(props: DataTableProps<T>): ReactNode {
     : {}
 
   const keys = selection ? [...selection.keys] : []
+  const contextMenu = useContextMenuController()
   // 不在读取中时记下表格的高度。
   const table = useRef<HTMLTableElement>(null) as RefObject<HTMLTableElement>
   const height = useRef(0)
@@ -335,6 +344,15 @@ export function DataTable<T>(props: DataTableProps<T>): ReactNode {
                 allowMultiple: true,
                 expanded: { recordIds: expanded, onRecordIdsChange: setExpanded as never },
                 content: ({ record }) => props.expand?.(record),
+              }
+            : undefined
+        }
+        onRowContextMenu={
+          props.rowContextMenu && contextMenu
+            ? ({ record, index, event }) => {
+                const snapshot = captureContextMenuSnapshot(event.target, event.clientX, event.clientY, "pointer")
+                const resolution = props.rowContextMenu?.(record, index, snapshot)
+                if (resolution) contextMenu.openAtEvent(event, resolution)
               }
             : undefined
         }

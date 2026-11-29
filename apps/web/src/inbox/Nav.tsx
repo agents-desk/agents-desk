@@ -18,7 +18,7 @@ import {
   IconUsers,
   IconUsersGroup,
 } from "@tabler/icons-react"
-import { confirm, Fill, MenuBadge, notifyError, notifySuccess, RailSection, useT } from "@go-tenon/ui"
+import { confirm, CONTEXT_MENU_PRIORITY, type ContextMenuEntry, Fill, MenuBadge, notifyError, notifySuccess, RailSection, useContextMenu, useT } from "@go-tenon/ui"
 import { type ReactNode, useEffect, useState } from "react"
 import { kit, tenantApi } from "../api"
 import { useAiWorkspaceEnabled } from "../components/ai-placeholders"
@@ -186,60 +186,27 @@ export function InboxNav({
               {t("views.empty")}
             </Text>
           ) : (
-            views.map((v) => {
-              const active = search.view === v.id
-              return (
-                <div key={v.id} className="inbox-view-row" data-editable={v.editable || undefined}>
-                  <NavLink
-                    label={v.name}
-                    leftSection={
-                      v.scope === "shared" ? <IconUsers size={16} stroke={1.6} /> : <IconFilter size={16} stroke={1.6} />
-                    }
-                    rightSection={
-                      <span className="inbox-view-count">
-                        <Count s={v} now={now} th={th} />
-                      </span>
-                    }
-                    active={active}
-                    onClick={() =>
-                      onSelect({
-                        box: "all",
-                        team: undefined,
-                        view: v.id,
-                        filter: undefined,
-                        tag: undefined,
-                        sort: v.config.sort ?? "waiting",
-                      })
-                    }
-                  />
-                  {v.editable && (
-                    <div className="inbox-view-actions">
-                      <Menu position="bottom-end" withinPortal>
-                        <Menu.Target>
-                          <ActionIcon
-                            size="xs"
-                            variant="subtle"
-                            color="gray"
-                            aria-label={t("views.more_actions")}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <IconDots size={14} />
-                          </ActionIcon>
-                        </Menu.Target>
-                        <Menu.Dropdown>
-                          <Menu.Item leftSection={<IconPencil size={14} />} onClick={() => openEditView(v)}>
-                            {t("views.edit")}
-                          </Menu.Item>
-                          <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={() => void handleDelete(v)}>
-                            {t("views.delete")}
-                          </Menu.Item>
-                        </Menu.Dropdown>
-                      </Menu>
-                    </div>
-                  )}
-                </div>
-              )
-            })
+            views.map((v) => (
+              <SavedViewNavRow
+                key={v.id}
+                v={v}
+                active={search.view === v.id}
+                now={now}
+                th={th}
+                onSelect={() =>
+                  onSelect({
+                    box: "all",
+                    team: undefined,
+                    view: v.id,
+                    filter: undefined,
+                    tag: undefined,
+                    sort: v.config.sort ?? "waiting",
+                  })
+                }
+                onEdit={() => openEditView(v)}
+                onDelete={() => void handleDelete(v)}
+              />
+            ))
           )}
         </RailSection>
       </Fill>
@@ -271,5 +238,103 @@ export function InboxNav({
         }
       />
     </>
+  )
+}
+
+/** SavedViewNavRow 是侧栏的自定义视图项，支持右键打开、编辑与删除。 */
+function SavedViewNavRow({
+  v,
+  active,
+  now,
+  th,
+  onSelect,
+  onEdit,
+  onDelete,
+}: {
+  v: ConversationViewSummary
+  active: boolean
+  now: number
+  th?: Thresholds
+  onSelect: () => void
+  onEdit: () => void
+  onDelete: () => void
+}): ReactNode {
+  const t = useT()
+  const menuRef = useContextMenu<HTMLDivElement>(() => {
+    const entries: ContextMenuEntry[] = []
+    if (!active) {
+      entries.push({
+        type: "item",
+        id: "view.open",
+        label: t("context_menu.open"),
+        icon: v.scope === "shared" ? <IconUsers size={15} stroke={1.6} /> : <IconFilter size={15} stroke={1.6} />,
+        onSelect,
+      })
+    }
+    if (v.editable) {
+      entries.push(
+        {
+          type: "item",
+          id: "view.edit",
+          label: t("views.edit"),
+          icon: <IconPencil size={15} stroke={1.6} />,
+          onSelect: onEdit,
+        },
+        {
+          type: "item",
+          id: "view.delete",
+          label: t("views.delete"),
+          icon: <IconTrash size={15} stroke={1.6} />,
+          danger: true,
+          onSelect: onDelete,
+        },
+      )
+    }
+    if (entries.length === 0) return null
+    return {
+      primitives: false,
+      sections: [{ id: "view", priority: CONTEXT_MENU_PRIORITY.primary, entries }],
+    }
+  })
+
+  return (
+    <div ref={menuRef} className="inbox-view-row" data-editable={v.editable || undefined}>
+      <NavLink
+        label={v.name}
+        leftSection={v.scope === "shared" ? <IconUsers size={16} stroke={1.6} /> : <IconFilter size={16} stroke={1.6} />}
+        rightSection={
+          <span className="inbox-view-count">
+            <Count s={v} now={now} th={th} />
+          </span>
+        }
+        active={active}
+        onClick={onSelect}
+      />
+      {v.editable && (
+        <div className="inbox-view-actions">
+          <Menu position="bottom-end" withinPortal>
+            <Menu.Target>
+              <ActionIcon
+                size="xs"
+                variant="subtle"
+                color="gray"
+                aria-label={t("views.more_actions")}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <IconDots size={14} />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item leftSection={<IconPencil size={14} />} onClick={onEdit}>
+                {t("views.edit")}
+              </Menu.Item>
+              <Menu.Item leftSection={<IconTrash size={14} />} color="red" onClick={onDelete}>
+                {t("views.delete")}
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        </div>
+      )}
+    </div>
   )
 }
