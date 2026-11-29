@@ -326,11 +326,6 @@ export const schemas = {
         "$ref": "#/components/schemas/ConversationAddTagInputBody"
       },
     },
-    exportStart: {
-      body: {
-        "$ref": "#/components/schemas/ConversationExportStartInputBody"
-      },
-    },
     handlingMode: {
       body: {
         "$ref": "#/components/schemas/ConversationHandlingModeBody"
@@ -2613,61 +2608,6 @@ export const components = {
       "text": {
         "maxLength": 10000,
         "minLength": 1,
-        "type": "string"
-      }
-    },
-    "type": "object"
-  },
-  ConversationExportStartInputBody: {
-    "additionalProperties": false,
-    "properties": {
-      "assignee_id": {
-        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
-        "type": "string"
-      },
-      "assignee_type": {
-        "$ref": "#/components/schemas/ConversationActorType"
-      },
-      "audience": {
-        "$ref": "#/components/schemas/ChannelAudience"
-      },
-      "channel_id": {
-        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
-        "type": "string"
-      },
-      "filter": {
-        "maxLength": 4096,
-        "type": "string"
-      },
-      "format": {
-        "enum": [
-          "xlsx",
-          "csv"
-        ],
-        "type": "string"
-      },
-      "handling_mode": {
-        "$ref": "#/components/schemas/ConversationHandlingMode"
-      },
-      "inbox": {
-        "$ref": "#/components/schemas/ConversationInbox"
-      },
-      "priority": {
-        "$ref": "#/components/schemas/ConversationPriority"
-      },
-      "status": {
-        "$ref": "#/components/schemas/ConversationStatus"
-      },
-      "tag_id": {
-        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
-        "type": "string"
-      },
-      "team_id": {
-        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
-        "type": "string"
-      },
-      "view_id": {
-        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
         "type": "string"
       }
     },

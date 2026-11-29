@@ -1045,35 +1045,6 @@ export interface ConversationEditMessageBody {
   text?: string
 }
 
-export interface ConversationExportStartInputBody {
-  /** 按负责人筛选 */
-  assignee_id?: string
-  /** 按负责人类型筛选（member 或 bot） */
-  assignee_type?: ConversationActorType
-  /** 按服务对象筛选 */
-  audience?: ChannelAudience
-  /** 按渠道筛选 */
-  channel_id?: string
-  /** JSON 编码的高级筛选条件 */
-  filter?: string
-  /** 导出格式，默认 xlsx */
-  format?: "xlsx" | "csv"
-  /** 按接待控制模式筛选 */
-  handling_mode?: ConversationHandlingMode
-  /** 收件箱分组：mine、mentions、unassigned、all、spam */
-  inbox?: ConversationInbox
-  /** 按优先级筛选 */
-  priority?: ConversationPriority
-  /** 按会话状态筛选 */
-  status?: ConversationStatus
-  /** 按标签筛选 */
-  tag_id?: string
-  /** 按团队收件箱筛选 */
-  team_id?: string
-  /** 按已保存视图筛选 */
-  view_id?: string
-}
-
 export type ConversationFetchStatus = "ready" | "remote" | "pending" | "fetching" | "unavailable"
 
 export type ConversationHandlingMode = "human" | "ai_auto" | "ai_copilot" | "ai_paused" | "waiting_approval"
@@ -3529,10 +3500,6 @@ export interface ContactListInput {
   sort?: ContactSort
 }
 
-/** conversation-export-progress 推送的事件，按 event 区分。 */
-export type ConversationExportProgressEvent =
-  | { event: "progress"; data: Progress; id?: string }
-
 /** conversation-items 的参数。 */
 export interface ConversationItemsInput {
   /** 只读取序号大于它的项；收到推送后用它增量读取 */
@@ -4419,20 +4386,6 @@ export function createClient(options: ClientOptions) {
        */
       contactTagRemove: (id: string, tagID: string): Promise<ConversationDTO> =>
         rt.request<ConversationDTO>({ method: "DELETE", path: `/conversations/${encodeURIComponent(id)}/contact/tags/${encodeURIComponent(tagID)}` }),
-      /**
-       * 会话导出进度
-       *
-       * GET /conversations/exports/{id}/progress
-       */
-      exportProgress: (id: string, options?: StreamOptions): AsyncGenerator<ConversationExportProgressEvent> =>
-        rt.stream<ConversationExportProgressEvent>({ method: "GET", path: `/conversations/exports/${encodeURIComponent(id)}/progress` }, options, ["progress"]),
-      /**
-       * 发起会话后台导出
-       *
-       * POST /conversations/exports
-       */
-      exportStart: (body: ConversationExportStartInputBody): Promise<Progress> =>
-        rt.request<Progress>({ method: "POST", path: `/conversations/exports`, body }),
       /**
        * 读取会话
        *

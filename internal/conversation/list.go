@@ -158,7 +158,7 @@ func (a *List) Handle(ctx context.Context, sub identity.Subject, in *ListInput) 
 	return &p, nil
 }
 
-// buildServiceListQuery 校验视图/临时筛选参数并构造附带 visible() 与筛选条件的服务型会话基础查询，供列表与导出共用。
+// buildServiceListQuery 校验视图/临时筛选参数并构造附带 visible() 与筛选条件的服务型会话基础查询。
 func buildServiceListQuery(ctx context.Context, db bun.IDB, sub identity.Subject, in *ListInput) (*bun.SelectQuery, *Filter, Sort, error) {
 	if in == nil {
 		in = &ListInput{}

@@ -320,7 +320,6 @@ func (a *App) routes(pages http.Handler) chi.Router {
 				conversation.SearchIndex.ReindexTopic().Meta("queue.topic.search.reindex.conversation_items.label", "queue.topic.search.reindex.conversation_items.description"),
 				tenant.ExportJob.Meta("queue.topic.tenants.export.label", "queue.topic.tenants.export.description"),
 				contact.ExportJob.Meta("queue.topic.contacts.export.label", "queue.topic.contacts.export.description"),
-				conversation.ExportJob.Meta("queue.topic.conversations.export.label", "queue.topic.conversations.export.description"),
 				emails.SendTopic.Meta("queue.topic.mail.send.label", "queue.topic.mail.send.description"),
 			},
 		}
@@ -445,8 +444,6 @@ func (a *App) routes(pages http.Handler) chi.Router {
 		tickettype.RegisterRoutes(api, require, a.db)
 		macro.RegisterRoutes(api, require, a.db, a.roles)
 		conversation.RegisterRoutes(api, require, a.db, a.channels, down)
-		conversation.RegisterExportRoutes(api, require, a.db, a.hub, a.exporter)
-		api.HandleHTTP(http.MethodGet, "/conversations/exports/{id}/download", a.downloadExport, string(auth.ReportsRead))
 		audit.RegisterTenantRoutes(api, require, a.db)
 		agent.RegisterRoutes(api, require, a.db, a.hub, a.agentSvc)
 		fileapi.Register(api, require(auth.ConversationsReply), a.files, a.cfg.Filesystem.MaxUploadSize, fileapi.UploadOptions{

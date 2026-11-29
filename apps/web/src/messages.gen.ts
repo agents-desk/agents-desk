@@ -889,7 +889,6 @@ export const messages = {
     "inbox.enable_ai_copilot": "Enable copilot",
     "inbox.enter_again": "Translation updated. Check it, then press Enter again to send",
     "inbox.enter_hint": "Enter to send, Shift + Enter for a new line",
-    "inbox.export": "Export",
     "inbox.go_to_active_conversation": "Go to active conversation",
     "inbox.group_removed_notice": "The bot was removed from this group. Outbound replies are disabled, while internal notes remain available.",
     "inbox.handling_mode": "Handling mode",
@@ -2962,7 +2961,6 @@ export const messages = {
     "inbox.enable_ai_copilot": "启用副驾驶",
     "inbox.enter_again": "译文已更新，确认后再按一次回车发送",
     "inbox.enter_hint": "回车发送，Shift + 回车换行",
-    "inbox.export": "导出会话",
     "inbox.go_to_active_conversation": "前往当前会话",
     "inbox.group_removed_notice": "机器人已被移出该群，回复功能关闭，可以继续写内部备注。",
     "inbox.handling_mode": "接待模式",
@@ -5038,7 +5036,6 @@ export type MessageId =
   | "inbox.enable_ai_copilot"
   | "inbox.enter_again"
   | "inbox.enter_hint"
-  | "inbox.export"
   | "inbox.go_to_active_conversation"
   | "inbox.group_removed_notice"
   | "inbox.handling_mode"
