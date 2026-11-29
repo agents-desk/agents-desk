@@ -250,7 +250,7 @@ func (a *GetChat) HTTP(ctx context.Context, in *IDInput) (*ChatOutput, error) {
 	return &ChatOutput{Body: *dto}, nil
 }
 
-// ChatUnreadDTO 是成员在工作区内的聊天未读汇总，用于图标栏角标及二级导航的内部聊天/商务沟通未读数。
+// ChatUnreadDTO 是成员在工作区内的聊天未读汇总，用于二级导航的内部聊天与商务沟通未读数。
 type ChatUnreadDTO struct {
 	UnreadChats            int `json:"unread_chats" doc:"包含未读消息的聊天会话总数"`
 	UnreadMessages         int `json:"unread_messages" doc:"未读消息总条数"`

@@ -145,6 +145,7 @@ export function ChatView({
     onMark: (seq) => {
       void tenantApi.conversation.read(id, { seq }).then(() => {
         void queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() })
+        void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.inbox().queryKey })
       })
     },
   })

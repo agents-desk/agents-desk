@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"slices"
 
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
@@ -39,9 +40,15 @@ func NewTimeline(db *bun.DB, media ...Media) *Timeline {
 	return &Timeline{db: db, media: m}
 }
 
-// Handle 返回 sub 所在工作区中会话 id 的时间线里序号大于 after 的项，最多 limit 项，按序号从小到大。
+// Handle 返回 sub 所在工作区中会话 id 的时间线项，最多 limit 项，按序号从小到大：
+// after 为 0 时返回最新的 limit 项，after 大于 0 时返回序号大于 after 的项。
 // 成员能看到全部的项，包括内部备注；对方发来、还缺 sub 的语言的译文的消息标为 Untranslated。会话不存在或 sub 看不到时返回 ErrNotFound。
 func (a *Timeline) Handle(ctx context.Context, sub identity.Subject, id string, after int64, limit int) ([]ItemDTO, error) {
+	return a.list(ctx, sub, id, after, limit, after == 0)
+}
+
+// list 查询会话 id 的时间线项并转为 ItemDTO；latest 为 true 时取最新 limit 项并按序号升序返回，否则取序号大于 after 的项。
+func (a *Timeline) list(ctx context.Context, sub identity.Subject, id string, after int64, limit int, latest bool) ([]ItemDTO, error) {
 	if err := authorize(sub, auth.ConversationsRead); err != nil {
 		return nil, err
 	}
@@ -49,10 +56,17 @@ func (a *Timeline) Handle(ctx context.Context, sub identity.Subject, id string, 
 		return nil, err
 	}
 	var items []Item
-	err := a.db.NewSelect().Model(&items).Where("conversation_id = ? AND seq > ?", id, after).
-		OrderExpr("seq").Limit(int64(limit)).Scan(ctx)
-	if err != nil {
+	q := a.db.NewSelect().Model(&items).Where("conversation_id = ?", id)
+	if latest {
+		q = q.OrderExpr("seq DESC").Limit(int64(limit))
+	} else {
+		q = q.Where("seq > ?", after).OrderExpr("seq ASC").Limit(int64(limit))
+	}
+	if err := q.Scan(ctx); err != nil {
 		return nil, errors.Wrap(err, "list timeline items")
+	}
+	if latest {
+		slices.Reverse(items)
 	}
 	dtos, err := toItemDTOs(ctx, a.db, a.media, items)
 	if err != nil {
@@ -78,7 +92,7 @@ func (a *Timeline) HTTP(ctx context.Context, in *TimelineInput) (*TimelineOutput
 			after = 0
 		}
 	}
-	items, err := a.Handle(ctx, sub, in.ID, after, in.Limit)
+	items, err := a.list(ctx, sub, in.ID, after, in.Limit, in.Around == 0 && in.After == 0)
 	if err != nil {
 		return nil, err
 	}

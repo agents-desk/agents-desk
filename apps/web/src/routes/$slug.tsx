@@ -100,7 +100,7 @@ function TenantLayout() {
   }
 
   // 实时推送：会话有变化时刷新收件箱的数量和会话，命中提醒时按通知偏好播放提示音或弹桌面通知；
-  // 聊天和工单都在收件箱中，图标栏只有收件箱一个角标：“我的”中等待回复的会话数加上有未读消息的聊天数，即等着自己处理的事。
+  // 聊天和工单都在收件箱中，图标栏角标展示与当前成员相关的纯未读会话总数（点进去看过即减一）。
   const centrifuge = useRealtime(tenant.slug, tenant.id, user.data?.id, ({ type, id, alert }) => {
     dispatchPushAlert({
       slug: tenant.slug,
@@ -131,9 +131,8 @@ function TenantLayout() {
     })
   })
   const inbox = useQuery({ ...kit.queries.conversation.inbox(), enabled: can("conversations:read") })
-  const chatUnread = useQuery({ ...kit.queries.chat.unread(), enabled: can("conversations:read") })
-  const waitingOnMe = inbox.data && chatUnread.data ? inbox.data.mine.waiting + chatUnread.data.unread_chats : undefined
-  useMenuBadge("/$slug/inbox", waitingOnMe)
+  const unread = inbox.data?.unread
+  useMenuBadge("/$slug/inbox", unread)
 
   const realtimeState = useRealtimeState(centrifuge)
   const showRealtimeBanner =
@@ -227,7 +226,7 @@ function TenantLayout() {
         <RailLayout
           title={tenant.name}
           documentTitle={false}
-          titleBadge={waitingOnMe}
+          titleBadge={unread}
           logo={<WorkspaceSwitcher tenant={tenant} impersonation={Boolean(impersonation)} />}
           settings={settings}
           navWidth={200}
