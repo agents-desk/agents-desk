@@ -1213,6 +1213,30 @@
   min-width: 0;
 }
 
+/* 顶对齐行的标签按 28px 控件首行中线定位；值区默认下移 5px 与之对齐，首行为 28px 表单控件时保持 0。 */
+.tn-inspector-field[data-align="start"] .tn-inspector-field-value {
+  padding-top: 5px;
+}
+
+.tn-inspector-field[data-align="start"]
+  .tn-inspector-field-value:has(
+    > :first-child:is(
+        .mantine-InputWrapper-root,
+        .mantine-Input-wrapper,
+        .mantine-SegmentedControl-root,
+        .mantine-Button-root:not([data-size="compact-xs"])
+      ),
+    > :first-child
+      > :first-child:is(
+        .mantine-InputWrapper-root,
+        .mantine-Input-wrapper,
+        .mantine-SegmentedControl-root,
+        .mantine-Button-root:not([data-size="compact-xs"])
+      )
+  ) {
+  padding-top: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tn-inspector-chevron,
   .tn-pane-resize-handle::after,
