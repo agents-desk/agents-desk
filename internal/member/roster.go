@@ -8,11 +8,11 @@ import (
 	"github.com/go-tenon/tenon/v2/errorx"
 	"github.com/go-tenon/tenon/v2/filesystem"
 	"github.com/go-tenon/tenon/v2/filesystem/fileapi"
-	"github.com/go-tenon/tenon/v2/i18n"
 	"github.com/go-tenon/tenon/v2/identity"
 	"github.com/go-tenon/tenon/v2/login"
 
 	"agents-desk/internal/auth"
+	"agents-desk/internal/role"
 )
 
 // 工作区中的成员管理：成员就是在这个工作区的域中有角色的账号，每人一个角色。角色是工作区自己的角色（internal/role），
@@ -52,12 +52,9 @@ type TenantMemberOutput struct {
 	Body TenantMember
 }
 
-// RoleName 返回角色 r 给人看的名称：工作区自己的角色是它的名称，主管理员是翻译文件中 role.owner 的消息。
+// RoleName 返回角色 r 在当前请求语言下给人看的名称，复用 role.DisplayName。
 func RoleName(ctx context.Context, r authz.Role) string {
-	if auth.IsOwner(r) {
-		return i18n.T(ctx, "role.owner", nil)
-	}
-	return r.Name
+	return role.DisplayName(ctx, r)
 }
 
 // RoleOf 返回 ref 在 tenant 中的角色：每位成员只有一个角色。不是这个工作区的成员时返回 ErrNotFound。

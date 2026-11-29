@@ -43,11 +43,11 @@ func TestMacroCRUDPermissionsAndIsolation(t *testing.T) {
 	inAlpha := identity.Subject{Type: identity.System, ID: "test", Tenant: alpha.ID}
 	inBeta := identity.Subject{Type: identity.System, ID: "test", Tenant: beta.ID}
 
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", alpha.ID)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", alpha.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	adminRole, err := env.Roles.RoleByName(ctx, "管理员", alpha.ID)
+	adminRole, err := env.Roles.RoleByCode(ctx, "admin", alpha.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

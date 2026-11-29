@@ -86,18 +86,22 @@ function Form({
         send_shortcut: values.send_shortcut,
         open_next_after_reply: values.open_next_after_reply,
       })
-      // 界面语言与沟通译文语言解耦：界面按 ui_language 切换，沟通数据按 language 刷新译文
+      // 界面语言与沟通译文语言解耦：切换 ui_language 时 createApp 订阅 i18n 自动刷新全站查询缓存；
+      // 仅修改沟通译文语言等偏好时按需刷新个人资料与会话翻译相关查询。
+      const uiChanged = values.ui_language !== uiLanguage
       i18n.setLanguage(values.ui_language)
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["me"] }),
-        queryClient.invalidateQueries({ queryKey: kit.queries.conversation.key() }),
-        queryClient.invalidateQueries({ queryKey: kit.queries.ticket.key() }),
-        queryClient.invalidateQueries({ queryKey: kit.queries.contact.key() }),
-        queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() }),
-        queryClient.invalidateQueries({ queryKey: kit.queries.translation.key() }),
-      ])
+      if (!uiChanged) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["me"] }),
+          queryClient.invalidateQueries({ queryKey: kit.queries.conversation.key() }),
+          queryClient.invalidateQueries({ queryKey: kit.queries.ticket.key() }),
+          queryClient.invalidateQueries({ queryKey: kit.queries.contact.key() }),
+          queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() }),
+          queryClient.invalidateQueries({ queryKey: kit.queries.translation.key() }),
+        ])
+      }
       form.resetDirty()
-      notifySuccess(t("common.saved"))
+      notifySuccess(i18n.t("common.saved"))
     } catch (err) {
       setError(applyServerErrors(form, err))
     } finally {

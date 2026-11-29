@@ -29,6 +29,7 @@ import (
 	"agents-desk/internal/macro"
 	"agents-desk/internal/member"
 	"agents-desk/internal/platformadmin"
+	"agents-desk/internal/role"
 	"agents-desk/internal/tag"
 	"agents-desk/internal/team"
 	"agents-desk/internal/tenant"
@@ -88,18 +89,18 @@ func seed(ctx context.Context, out io.Writer, db *bun.DB, roles *authz.Store, ad
 		fmt.Fprintln(out, "已创建示例工作区 demo，主管理员 owner@example.com，密码", seedPassword)
 	}
 
-	// 示例工作区的其他成员：管理员和坐席，以系统的身份在 demo 中添加，角色是新建工作区时创建的同名角色
+	// 示例工作区的其他成员：管理员和坐席，以系统的身份在 demo 中添加，角色是新建工作区时按稳定标识初始化的默认角色
 	var demo string
 	if err := db.NewRaw("SELECT id FROM tenants WHERE slug = 'demo'").Scan(ctx, &demo); err != nil {
 		return errors.Wrap(err, "find demo tenant")
 	}
 	add := member.NewAdd(db, roles, memberLogins, files)
 	inDemo := identity.Subject{Type: identity.System, ID: "seed", Tenant: demo}
-	for _, m := range []struct{ email, name string }{
-		{"manager@example.com", "管理员"},
-		{"agent@example.com", "坐席"},
+	for _, m := range []struct{ email, name, code string }{
+		{"manager@example.com", "管理员", role.CodeAdmin},
+		{"agent@example.com", "坐席", role.CodeAgent},
 	} {
-		r, err := roles.RoleByName(ctx, m.name, demo)
+		r, err := roles.RoleByCode(ctx, m.code, demo)
 		if err != nil {
 			return err
 		}

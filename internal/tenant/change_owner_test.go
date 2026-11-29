@@ -69,7 +69,7 @@ func TestChangeOwnerMovesOwnerRole(t *testing.T) {
 	}
 
 	// 已经是成员的人成为主管理员：撤销他原来的角色，每人只有一个角色
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", ten.ID)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", ten.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

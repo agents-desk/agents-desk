@@ -3,6 +3,7 @@
 import type { Client } from "./api"
 import { enums } from "./enums"
 import { messages } from "./messages"
+import { type Permission, permissionLabels } from "./permissions"
 import { createQueries, type QueryOptions } from "./queries"
 import { resources } from "./resources"
 import { components, schemas } from "./schemas"
@@ -54,6 +55,15 @@ export function createKit(client: Client, options: KitOptions = {}) {
       const byLanguage = all[name]?.labels
       const current = typeof language === "function" ? language() : language
       return (byLanguage && pickLanguage(byLanguage, current ?? browserLanguage())?.[value]) ?? value
+    },
+    /**
+     * 权限的显示说明，例如 permission("members:manage")。按 language 的当前语言取翻译文件 permission.<权限名>，
+     * 缺少时依次回退到主语言、默认语言和权限名本身。
+     */
+    permission(name: Permission | (string & {})): string {
+      const byLanguage: { readonly [language: string]: { readonly [perm: string]: string } } = permissionLabels
+      const current = typeof language === "function" ? language() : language
+      return pickLanguage(byLanguage, current ?? browserLanguage())?.[name] ?? name
     },
   }
 }

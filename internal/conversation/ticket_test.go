@@ -57,7 +57,7 @@ func TestTicketCoreLifecycleAndIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", alpha.ID)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", alpha.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func TestCreateTicketMultipleSourceConversations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", alpha.ID)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", alpha.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

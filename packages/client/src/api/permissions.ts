@@ -7,6 +7,10 @@ export const permissions = {
 /** 权限名。 */
 export type Permission = keyof typeof permissions
 
+/** 权限说明按语言映射，取自翻译文件 permission.<权限名>，源语言无译文时退回目录说明。 */
+export const permissionLabels = {
+} as const
+
 /** 每个接口要求的权限，调用者必须全部具备；没有列出的接口不要求权限。 */
 export const required = {
 } as const satisfies Record<string, readonly Permission[] | Record<string, readonly Permission[]>>

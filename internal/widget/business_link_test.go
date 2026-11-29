@@ -43,7 +43,7 @@ func TestBusinessLinkEndToEnd(t *testing.T) {
 	f := setup(t, env, "biz")
 
 	// 新建另一位同工作区成员，验证个人商务链接的严格归属隔离
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", f.system.Tenant)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", f.system.Tenant)
 	if err != nil {
 		t.Fatal(err)
 	}

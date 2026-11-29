@@ -36,7 +36,7 @@ func TestReportsAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", tn.ID)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", tn.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

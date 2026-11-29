@@ -48,11 +48,11 @@ func TestMemberPasswordResetAdminResetAndInviteMail(t *testing.T) {
 	}
 	ownerA := identity.Subject{Type: member.Type, ID: tnA.OwnerID, Tenant: tnA.ID, Permissions: auth.WithBase(auth.Owner.Permissions)}
 	ownerB := identity.Subject{Type: member.Type, ID: tnB.OwnerID, Tenant: tnB.ID, Permissions: auth.WithBase(auth.Owner.Permissions)}
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", tnA.ID)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", tnA.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	agentRoleB, err := env.Roles.RoleByName(ctx, "坐席", tnB.ID)
+	agentRoleB, err := env.Roles.RoleByCode(ctx, "agent", tnB.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestMemberPasswordResetAdminResetAndInviteMail(t *testing.T) {
 	if _, _, err := adminReset.Handle(ctx, ownerA, tnA.OwnerID, member.ResetPasswordBody{Password: "x1234567"}); !errors.Is(err, member.ErrSelf) {
 		t.Fatalf("操作自己应返回 ErrSelf，实际 %v", err)
 	}
-	adminRoleA, err := env.Roles.RoleByName(ctx, "管理员", tnA.ID)
+	adminRoleA, err := env.Roles.RoleByCode(ctx, "admin", tnA.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

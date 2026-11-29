@@ -9,8 +9,15 @@ import (
 
 	"github.com/go-tenon/tenon/v2/authz"
 	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/i18n"
 
 	"agents-desk/internal/auth"
+)
+
+// 初始角色在 authz 中的稳定标识，与 locales 中的 role.<code>.name / role.<code>.description 对应。
+const (
+	CodeAdmin = "admin" // 初始管理员角色
+	CodeAgent = "agent" // 初始坐席角色
 )
 
 var (
@@ -50,21 +57,61 @@ type IDInput struct {
 	ID string `path:"id" format:"uuid"`
 }
 
-// Defaults 是新建工作区时创建的初始角色：管理员看到全部会话、可以做全部操作；坐席看到所在团队收件箱的会话。
-// 它们是普通的角色，工作区可以修改和删除。
-var Defaults = []Params{
-	{Name: "管理员", Description: "管理成员、团队收件箱、渠道和工作区的设置，可以看到全部会话", ConversationScope: auth.ScopeAll, Permissions: auth.TenantPermissions.Values()},
-	{Name: "坐席", Description: "处理所在团队收件箱的和指派给自己的会话", ConversationScope: auth.ScopeTeam, Permissions: []auth.TenantPermission{}},
+// DefaultRole 是新建工作区时通过 authz.SeedRole 初始化的默认角色模板：
+// 使用语言无关的稳定标识 Code，Name 与 Description 在数据库中留空，展示时按当前请求语言从翻译文件读取；
+// 工作区后续改名、改说明、调整权限或删除均正常生效。
+type DefaultRole struct {
+	Code              string                  // 稳定标识（如 admin、agent）
+	ConversationScope auth.ConversationScope  // 默认会话可见范围
+	Permissions       []auth.TenantPermission // 默认操作权限
 }
 
-// CreateDefaults 通过 roles 为工作区 tenant 创建初始角色 Defaults，新建工作区时调用。
+// Defaults 是新建工作区时创建的初始角色：管理员看到全部会话、可以做全部操作；坐席看到所在团队收件箱的会话。
+// 它们是普通的角色，工作区可以修改和删除。
+var Defaults = []DefaultRole{
+	{Code: CodeAdmin, ConversationScope: auth.ScopeAll, Permissions: auth.TenantPermissions.Values()},
+	{Code: CodeAgent, ConversationScope: auth.ScopeTeam, Permissions: []auth.TenantPermission{}},
+}
+
+// CreateDefaults 通过 roles 为工作区 tenant 幂等初始化默认角色 Defaults，新建工作区时调用。
 func CreateDefaults(ctx context.Context, roles *authz.Store, tenant string) error {
-	for _, p := range Defaults {
-		if _, err := roles.CreateRole(ctx, toRole(tenant, p)); err != nil {
+	for _, d := range Defaults {
+		if _, err := roles.SeedRole(ctx, authz.Role{
+			Tenant:      tenant,
+			Code:        d.Code,
+			Permissions: auth.RolePermissions(d.ConversationScope, d.Permissions),
+		}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// DisplayName 返回角色 r 在当前请求语言下给人看的名称：
+// 全局主管理员取翻译文件中的 role.owner；租户角色已设置自定义 Name 时返回 Name，否则按稳定标识 Code 读取 role.<code>.name。
+func DisplayName(ctx context.Context, r authz.Role) string {
+	if auth.IsOwner(r) {
+		return i18n.T(ctx, "role.owner", nil)
+	}
+	if r.Name != "" {
+		return r.Name
+	}
+	if r.Code != "" {
+		return i18n.T(ctx, "role."+r.Code+".name", nil)
+	}
+	return ""
+}
+
+// DisplayDescription 返回角色 r 在当前请求语言下给人看的说明：
+// 已设置自定义 Description 时返回 Description，否则按稳定标识 Code 读取 role.<code>.description。
+func DisplayDescription(ctx context.Context, r authz.Role) string {
+	if r.Description != "" {
+		return r.Description
+	}
+	if r.Code != "" {
+		return i18n.T(ctx, "role."+r.Code+".description", nil)
+	}
+	return ""
 }
 
 // Find 返回工作区 tenant 自己的角色 id；角色不存在、或者不是这个工作区自己的角色（例如主管理员、别的工作区的角色）时
@@ -77,15 +124,39 @@ func Find(ctx context.Context, roles *authz.Store, tenant, id string, opts ...er
 	return r, err
 }
 
+// checkDisplayNameUnique 检查工作区 tenant 中除 excludeID 外的其他角色在当前语言下是否已有同名角色。
+func checkDisplayNameUnique(ctx context.Context, roles *authz.Store, tenant, excludeID, name string) error {
+	all, err := roles.Roles(ctx, tenant)
+	if err != nil {
+		return err
+	}
+	for _, other := range all {
+		if other.Tenant != tenant || other.ID == excludeID {
+			continue
+		}
+		if DisplayName(ctx, other) == name {
+			return ErrNameTaken.New(errorx.Field("name"), errorx.Public("name", name))
+		}
+	}
+	return nil
+}
+
 // toRole 把工作区 tenant 的角色内容 p 转换为 authz 中的角色：权限是基本权限、可见范围对应的权限和勾选的操作权限。
 func toRole(tenant string, p Params) authz.Role {
 	return authz.Role{Tenant: tenant, Name: p.Name, Description: p.Description, Permissions: auth.RolePermissions(p.ConversationScope, p.Permissions)}
 }
 
-// toDTO 把 authz 中的角色 r 转换为接口中的角色，count 是使用它的人数。
-func toDTO(r authz.Role, count int) RoleDTO {
+// toDTO 把 authz 中的角色 r 转换为接口中的角色，按当前请求语言填充展示名称与说明，count 是使用它的人数。
+func toDTO(ctx context.Context, r authz.Role, count int) RoleDTO {
 	scope, ops := auth.SplitPermissions(r.Permissions)
-	return RoleDTO{ID: r.ID, Name: r.Name, Description: r.Description, ConversationScope: scope, Permissions: ops, MemberCount: count}
+	return RoleDTO{
+		ID:                r.ID,
+		Name:              DisplayName(ctx, r),
+		Description:       DisplayDescription(ctx, r),
+		ConversationScope: scope,
+		Permissions:       ops,
+		MemberCount:       count,
+	}
 }
 
 // nameTaken 把 authz 的同名错误转换为 ErrNameTaken，指向字段 name；其他错误原样返回。

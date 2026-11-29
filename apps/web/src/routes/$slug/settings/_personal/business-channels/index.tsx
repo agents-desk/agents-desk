@@ -1,4 +1,5 @@
-import type { TgaccountAccountDTO, WidgetBusinessLinkDTO } from "@agents-desk/client/tenant"
+import type { TgaccountAccountDTO, WidgetBusinessLinkDTO, WidgetLocalization, WidgetLocalizedCopy } from "@agents-desk/client/tenant"
+import { matchLanguage } from "@go-tenon/client"
 import {
   ActionIcon,
   Alert,
@@ -28,7 +29,7 @@ import {
   IconPlus,
   IconTrash,
 } from "@tabler/icons-react"
-import { AnchorLink, applyServerErrors, confirm, DataTable, FormError, notifyError, notifySuccess, Page, PageActions, preloadQueries, RowActions, StatusDot, useCan, useT } from "@go-tenon/ui"
+import { AnchorLink, applyServerErrors, confirm, DataTable, FormError, notifyError, notifySuccess, Page, PageActions, preloadQueries, RowActions, StatusDot, useCan, useLanguage, useT } from "@go-tenon/ui"
 import { type ReactNode, useState } from "react"
 import { kit, tenantApi } from "../../../../../api"
 import { TelegramLoginModal } from "../../../../../features/business/telegram-modals"
@@ -70,9 +71,20 @@ function BusinessChannelsPage(): ReactNode {
   )
 }
 
+/** pickLocalizedCopy 按当前界面语言优先匹配多语言文案，未命中时依次回退到默认语言和首个已配置语言。 */
+function pickLocalizedCopy(loc: WidgetLocalization | undefined, uiLang: string): WidgetLocalizedCopy | undefined {
+  const translations = loc?.translations
+  if (!translations) return undefined
+  const available = Object.keys(translations)
+  if (available.length === 0) return undefined
+  const matched = matchLanguage([uiLang, loc.default_language], available) ?? available[0]
+  return translations[matched]
+}
+
 /** BusinessLinksTab 管理成员的网页商务沟通链接列表；新建与配置均进入可视化工作台。 */
 function BusinessLinksTab({ slug }: { slug: string }): ReactNode {
   const t = useT()
+  const uiLang = useLanguage()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const list = useQuery(kit.queries.business.linkList())
@@ -127,10 +139,11 @@ function BusinessLinksTab({ slug }: { slug: string }): ReactNode {
 
   // 停用前确认，启用直接执行。
   async function toggleLink(item: WidgetBusinessLinkDTO): Promise<void> {
+    const displayName = pickLocalizedCopy(item.localization, uiLang)?.title || item.name
     if (
       item.enabled &&
       !(await confirm({
-        title: t("business_channels.link_disable_confirm", { name: item.name }),
+        title: t("business_channels.link_disable_confirm", { name: displayName }),
         message: t("business_channels.link_disable_message"),
         danger: true,
         confirmLabel: t("common.disable"),
@@ -151,8 +164,9 @@ function BusinessLinksTab({ slug }: { slug: string }): ReactNode {
   })
 
   const handleDelete = async (item: WidgetBusinessLinkDTO) => {
+    const displayName = pickLocalizedCopy(item.localization, uiLang)?.title || item.name
     const ok = await confirm({
-      title: t("business_channels.link_delete_confirm", { name: item.name }),
+      title: t("business_channels.link_delete_confirm", { name: displayName }),
       message: t("business_channels.link_delete_message"),
       danger: true,
       confirmLabel: t("common.delete"),
@@ -199,54 +213,58 @@ function BusinessLinksTab({ slug }: { slug: string }): ReactNode {
           {
             accessor: "name",
             title: t("business_channels.link_name"),
-            render: (item) => (
-              <Group gap="xs" wrap="nowrap">
-                <Box
-                  component="span"
-                  w={8}
-                  h={8}
-                  aria-hidden
-                  style={{
-                    flex: "none",
-                    borderRadius: "50%",
-                    background: item.appearance.color || "var(--mantine-primary-color-filled)",
-                  }}
-                />
-                <Box style={{ minWidth: 0 }}>
-                  <Group gap={6} wrap="nowrap">
-                    <AnchorLink
-                      to="/$slug/settings/business-channels/links/$id"
-                      params={{ slug, id: item.id }}
-                      size="sm"
-                      fw={500}
-                      truncate
-                    >
-                      {item.name}
-                    </AnchorLink>
-                    {item.access.mode === "passcode" && (
-                      <Badge size="xs" variant="light" color="yellow" leftSection={<IconLock size={10} />} style={{ flex: "none" }}>
-                        {t("biz_studio.access_passcode")}
-                      </Badge>
+            render: (item) => {
+              const copy = pickLocalizedCopy(item.localization, uiLang)
+              const displayName = copy?.title || item.name
+              return (
+                <Group gap="xs" wrap="nowrap">
+                  <Box
+                    component="span"
+                    w={8}
+                    h={8}
+                    aria-hidden
+                    style={{
+                      flex: "none",
+                      borderRadius: "50%",
+                      background: item.appearance.color || "var(--mantine-primary-color-filled)",
+                    }}
+                  />
+                  <Box style={{ minWidth: 0 }}>
+                    <Group gap={6} wrap="nowrap">
+                      <AnchorLink
+                        to="/$slug/settings/business-channels/links/$id"
+                        params={{ slug, id: item.id }}
+                        size="sm"
+                        fw={500}
+                        truncate
+                      >
+                        {displayName}
+                      </AnchorLink>
+                      {item.access.mode === "passcode" && (
+                        <Badge size="xs" variant="light" color="yellow" leftSection={<IconLock size={10} />} style={{ flex: "none" }}>
+                          {t("biz_studio.access_passcode")}
+                        </Badge>
+                      )}
+                      {item.intake.enabled && (
+                        <Badge size="xs" variant="light" color="bright-blue" style={{ flex: "none" }}>
+                          {t("biz_studio.scene_intake")}
+                        </Badge>
+                      )}
+                      {Object.keys(item.localization?.translations ?? {}).length > 1 && (
+                        <Badge size="xs" variant="light" color="gray" style={{ flex: "none" }}>
+                          {t("widget_i18n.lang_count_badge", { count: Object.keys(item.localization.translations).length })}
+                        </Badge>
+                      )}
+                    </Group>
+                    {copy?.greeting && (
+                      <Text size="xs" c="dimmed" truncate maw={280}>
+                        {copy.greeting}
+                      </Text>
                     )}
-                    {item.intake.enabled && (
-                      <Badge size="xs" variant="light" color="bright-blue" style={{ flex: "none" }}>
-                        {t("biz_studio.scene_intake")}
-                      </Badge>
-                    )}
-                    {Object.keys(item.localization?.translations ?? {}).length > 1 && (
-                      <Badge size="xs" variant="light" color="gray" style={{ flex: "none" }}>
-                        {t("widget_i18n.lang_count_badge", { count: Object.keys(item.localization.translations).length })}
-                      </Badge>
-                    )}
-                  </Group>
-                  {item.localization?.translations?.[item.localization.default_language]?.greeting && (
-                    <Text size="xs" c="dimmed" truncate maw={280}>
-                      {item.localization.translations[item.localization.default_language].greeting}
-                    </Text>
-                  )}
-                </Box>
-              </Group>
-            ),
+                  </Box>
+                </Group>
+              )
+            },
           },
           {
             accessor: "chat_url",

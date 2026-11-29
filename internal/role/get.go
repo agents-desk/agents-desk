@@ -33,7 +33,7 @@ func (a *Get) Handle(ctx context.Context, sub identity.Subject, id string) (*Rol
 	if err != nil {
 		return nil, err
 	}
-	dto := toDTO(r, counts[r.ID])
+	dto := toDTO(ctx, r, counts[r.ID])
 	return &dto, nil
 }
 

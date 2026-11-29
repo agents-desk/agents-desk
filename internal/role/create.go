@@ -34,8 +34,12 @@ func (a *Create) Handle(ctx context.Context, sub identity.Subject, p Params) (*R
 	}
 	var created authz.Role
 	err := database.RunInTx(ctx, a.db, nil, func(ctx context.Context, tx database.Tx) error {
+		roles := a.roles.WithDB(tx)
+		if err := checkDisplayNameUnique(ctx, roles, sub.Tenant, "", p.Name); err != nil {
+			return err
+		}
 		var err error
-		created, err = a.roles.WithDB(tx).CreateRole(ctx, r)
+		created, err = roles.CreateRole(ctx, r)
 		if err != nil {
 			return nameTaken(err, p.Name)
 		}
@@ -46,7 +50,7 @@ func (a *Create) Handle(ctx context.Context, sub identity.Subject, p Params) (*R
 	if err != nil {
 		return nil, err
 	}
-	dto := toDTO(created, 0)
+	dto := toDTO(ctx, created, 0)
 	return &dto, nil
 }
 

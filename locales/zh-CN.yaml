@@ -118,6 +118,10 @@ tenant.status.disabled: 已停用
 "permission.reports:read": 查看报表
 
 role.owner: 主管理员
+role.admin.name: 管理员
+role.admin.description: 管理成员、团队收件箱、渠道和工作区的设置，可以看到全部会话
+role.agent.name: 坐席
+role.agent.description: 处理所在团队收件箱的和指派给自己的会话
 role.not_found: 角色不存在
 role.name_taken: "名称“{{.name}}”已被使用"
 role.in_use: "还有 {{.count}} 位成员使用这个角色，先把他们改成别的角色"

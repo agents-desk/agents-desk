@@ -67,7 +67,7 @@ func TestBotFirstClassAssignmentAndHandlingStateMachine(t *testing.T) {
 	}
 	sys := identity.Subject{Type: identity.System, ID: "test", Tenant: tn.ID}
 	owner := identity.Subject{Type: member.Type, ID: tn.OwnerID, Tenant: tn.ID, Permissions: auth.WithBase(auth.Owner.Permissions)}
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", tn.ID)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", tn.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

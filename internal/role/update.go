@@ -30,13 +30,33 @@ func NewUpdate(db *bun.DB, roles *authz.Store) *Update { return &Update{db: db, 
 // Handle 把 sub 所在工作区的角色 id 改成 p 并记录操作日志。授予的权限超出 sub 自身权限时返回 authz.ErrExceedsPermissions；
 // 角色不存在、或者不是这个工作区自己的角色时返回 ErrNotFound；名称已被使用时返回 ErrNameTaken（字段 name）。
 func (a *Update) Handle(ctx context.Context, sub identity.Subject, id string, p Params) (*RoleDTO, error) {
-	r := toRole(sub.Tenant, p)
-	r.ID = id
-	if err := a.roles.CheckGrant(sub, r.Permissions); err != nil {
+	base := toRole(sub.Tenant, p)
+	if err := a.roles.CheckGrant(sub, base.Permissions); err != nil {
 		return nil, err
 	}
 	err := database.RunInTx(ctx, a.db, nil, func(ctx context.Context, tx database.Tx) error {
-		if _, err := a.roles.WithDB(tx).UpdateRole(ctx, r, sub.Tenant); err != nil {
+		roles := a.roles.WithDB(tx)
+		cur, err := Find(ctx, roles, sub.Tenant, id)
+		if err != nil {
+			return err
+		}
+		if err := checkDisplayNameUnique(ctx, roles, sub.Tenant, id, p.Name); err != nil {
+			return err
+		}
+		// Copy-on-Edit：预置角色未改动名称或说明时保持数据库字段为空，继续随界面语言动态翻译；
+		// 主动修改后写入用户输入的值，后续永久以自定义文案为准。
+		stored := p
+		if cur.Code != "" {
+			if cur.Name == "" && p.Name == DisplayName(ctx, cur) {
+				stored.Name = ""
+			}
+			if cur.Description == "" && p.Description == DisplayDescription(ctx, cur) {
+				stored.Description = ""
+			}
+		}
+		r := toRole(sub.Tenant, stored)
+		r.ID = id
+		if _, err := roles.UpdateRole(ctx, r, sub.Tenant); err != nil {
 			if errors.Is(err, authz.ErrRoleNotFound) {
 				return ErrNotFound.New()
 			}
