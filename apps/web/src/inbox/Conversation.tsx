@@ -37,7 +37,7 @@ import { Details } from "./Details"
 import { conversationStatusColor } from "./format"
 import { contactName, ConversationPeerAvatar } from "./List"
 import { AssignMenu, SnoozeMenu } from "./menus"
-import { useSyncRead } from "./MessagePrimitives"
+import { isExternalActor, useSyncRead } from "./MessagePrimitives"
 import type { MatchField } from "./search"
 import { Timeline } from "./Timeline"
 import { ConversationSkeleton } from "../components/detail-skeleton"
@@ -146,7 +146,7 @@ export function ConversationView({ id, tenantId, highlight, focusSeq, focusField
   const last = timeline.data?.at(-1)
   useEffect(() => {
     if (last?.kind === "message" || last?.kind === "note") {
-      clearTyping(last.actor.type === "contact" || last.actor.type === "external_user" ? "contact" : last.actor.id)
+      clearTyping(isExternalActor(last.actor.type) ? "contact" : last.actor.id)
     }
   }, [last, clearTyping])
 
