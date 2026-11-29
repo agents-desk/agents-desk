@@ -7,7 +7,7 @@
  * 它在页面右下角放一个 iframe，里面是聊天窗口（/widget/?channel=…&embed=1），按聊天窗口发来的消息调整 iframe 的大小：
  * 收起时只有启动按钮；电脑上展开后是浮层，打开图片或视频全屏查看器时无缝扩展铺满视口；手机或触屏设备展开后占满屏幕，并锁住页面的滚动。
  * 页面通过 window.AgentsDesk(命令) 控制聊天窗口：open、close、login（{ user_token }）、logout、setLanguage（{ lang }）。
- * 可选回调：onNeedToken（user_token 过期时按需刷新）、onUnread(count)、onOpenURL(url)、onSaveMedia(media)、onShareMedia(media)、onViewMedia(payload)。
+ * 可选回调：onNeedToken（user_token 过期时按需刷新）、onUnread(count)、onOpenURL(url)。
  * user_token 通过 postMessage 交给聊天窗口，不放进地址。脚本不依赖任何库，可以在任何网站上运行。
  */
 (function () {
@@ -63,22 +63,6 @@
     }
   }
 
-  // collectCapabilities 按宿主声明的回调函数汇总能力列表传给聊天窗口
-  function collectCapabilities() {
-    var caps = [];
-    if (typeof config.onOpenURL === "function") caps.push("open_url");
-    if (typeof config.onSaveMedia === "function") caps.push("save_media");
-    if (typeof config.onShareMedia === "function") caps.push("share_media");
-    if (typeof config.onViewMedia === "function") caps.push("native_media_viewer");
-    if (Array.isArray(config.capabilities)) {
-      for (var i = 0; i < config.capabilities.length; i++) {
-        var c = config.capabilities[i];
-        if (typeof c === "string" && caps.indexOf(c) === -1) caps.push(c);
-      }
-    }
-    return caps;
-  }
-
   // post 发消息给聊天窗口，只发给 agents-desk 的地址；聊天窗口还没准备好时先排队
   function post(message) {
     if (!state.ready) {
@@ -107,7 +91,6 @@
           mobile: mobileQuery.matches,
           referrer: location.href,
           open_url: typeof config.onOpenURL === "function",
-          capabilities: collectCapabilities(),
         },
         origin,
       );
@@ -129,12 +112,6 @@
       config.onNeedToken();
     } else if (type === "open_url" && typeof config.onOpenURL === "function" && typeof e.data.url === "string") {
       config.onOpenURL(e.data.url);
-    } else if (type === "save_media" && typeof config.onSaveMedia === "function" && typeof e.data.url === "string") {
-      config.onSaveMedia(e.data);
-    } else if (type === "share_media" && typeof config.onShareMedia === "function" && typeof e.data.url === "string") {
-      config.onShareMedia(e.data);
-    } else if (type === "view_media" && typeof config.onViewMedia === "function" && Array.isArray(e.data.items)) {
-      config.onViewMedia({ items: e.data.items, index: Number(e.data.index) || 0 });
     }
   });
 

@@ -2,11 +2,10 @@ import type { ConversationContactTicketDTO } from "@agents-desk/client/widget"
 import { Alert, Badge, Box, Button, Center, Group, Loader, Paper, Stack, Text, ThemeIcon, UnstyledButton } from "@mantine/core"
 import { IconAlertCircle, IconChevronRight, IconMessageCircle, IconTicket } from "@tabler/icons-react"
 import { useLanguage, useT } from "@go-tenon/ui/core"
-import { type ReactNode, useCallback, useMemo, useState } from "react"
+import { type ReactNode, useCallback, useState } from "react"
 import { type MediaGalleryItem, WidgetMessageAttachments } from "./Attachments"
 import { ago, clock, dayLabel } from "./format"
 import { Linkify } from "./linkify"
-import { collectMediaGallery, openMediaInNativeViewer } from "./media"
 import { MediaViewer } from "./MediaViewer"
 import { useTicket } from "./queries"
 
@@ -108,23 +107,11 @@ export function TicketDetailView({
   const t = useT()
   const language = useLanguage()
   const ticket = useTicket(id)
-  const [viewerItemId, setViewerItemId] = useState<string | null>(null)
-  const gallery = useMemo(
-    () => collectMediaGallery((ticket.data?.updates ?? []).map((u) => u.attachments)),
-    [ticket.data?.updates],
-  )
-  const viewerIndex = viewerItemId ? gallery.findIndex((it) => it.id === viewerItemId) : -1
+  const [viewer, setViewer] = useState<{ items: MediaGalleryItem[]; index: number } | null>(null)
 
-  const handlePreview = useCallback(
-    (item: MediaGalleryItem) => {
-      const idx = gallery.findIndex((g) => g.id === item.id)
-      const targetItems = idx >= 0 ? gallery : [item]
-      const targetIndex = idx >= 0 ? idx : 0
-      if (openMediaInNativeViewer(targetItems, targetIndex)) return
-      setViewerItemId(item.id)
-    },
-    [gallery],
-  )
+  const handlePreview = useCallback((items: MediaGalleryItem[], index: number) => {
+    setViewer({ items, index })
+  }, [])
 
   if (ticket.isPending) {
     return (
@@ -232,13 +219,12 @@ export function TicketDetailView({
         </Button>
       </Box>
       <MediaViewer
-        items={gallery}
-        index={viewerIndex >= 0 ? viewerIndex : null}
+        items={viewer?.items ?? []}
+        index={viewer ? viewer.index : null}
         onIndexChange={(nextIdx) => {
-          const next = gallery[nextIdx]
-          if (next) setViewerItemId(next.id)
+          setViewer((cur) => (cur && nextIdx >= 0 && nextIdx < cur.items.length ? { ...cur, index: nextIdx } : cur))
         }}
-        onClose={() => setViewerItemId(null)}
+        onClose={() => setViewer(null)}
       />
     </>
   )
