@@ -386,8 +386,9 @@ func buildIncomingAttachments(channelID string, incoming []IncomingAttachment, m
 	return out, needsIngest
 }
 
-// insertAttachments 在事务 tx 中把附件列表按顺序绑定到租户 tenantID 的时间线项 itemID。
-func insertAttachments(ctx context.Context, tx bun.IDB, tenantID, itemID string, rows []*Attachment) error {
+// insertAttachments 在事务 tx 中把附件列表按顺序绑定到租户 tenantID 的时间线项 itemID，
+// 并在存在已落盘但缺少封面的视频附件时在同一事务中发布封面提取任务。
+func insertAttachments(ctx context.Context, tx bun.IDB, tenantID, convID, itemID string, rows []*Attachment) error {
 	if len(rows) == 0 {
 		return nil
 	}
@@ -406,7 +407,10 @@ func insertAttachments(ctx context.Context, tx bun.IDB, tenantID, itemID string,
 	if database.IsUniqueViolation(err, "timeline_attachments_file") || database.IsUniqueViolation(err, "timeline_attachments_thumb") {
 		return filesystem.ErrNotFound.New(errorx.Field("attachments"))
 	}
-	return errors.Wrap(err, "insert timeline attachments")
+	if err != nil {
+		return errors.Wrap(err, "insert timeline attachments")
+	}
+	return publishVideoThumbIfNeeded(ctx, tx, tenantID, convID, itemID, rows)
 }
 
 // LoadItemAttachments 读取租户 tenantID 中时间线项 itemID 已就绪（FetchReady）的全部附件行，按 position 排序。

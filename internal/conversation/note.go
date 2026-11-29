@@ -96,7 +96,7 @@ func writeNote(ctx context.Context, tx database.Tx, down Downstream, sub identit
 	if err := commit(ctx, tx, down, c, &item); err != nil {
 		return Item{}, err
 	}
-	if err := insertAttachments(ctx, tx, c.TenantID, item.ID, confirmed); err != nil {
+	if err := insertAttachments(ctx, tx, c.TenantID, c.ID, item.ID, confirmed); err != nil {
 		return Item{}, err
 	}
 	for _, m := range body.Mentions {

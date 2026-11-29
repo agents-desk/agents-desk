@@ -46,23 +46,17 @@ export function attachmentMaxSizeFor(limits: FileAttachmentLimits | undefined, f
   return effective.max_file_bytes
 }
 
-/** WidgetUploadedMedia 是聊天窗口上传一个媒体文件后的结果（含可选视频首帧封面和音视频元数据）。 */
+/** WidgetUploadedMedia 是聊天窗口上传一个媒体文件后的结果（含可选音频时长）。 */
 export interface WidgetUploadedMedia {
   file: UploadedFile
-  thumbFile?: UploadedFile
   durationMs?: number
-  width?: number
-  height?: number
 }
 
 /** toWidgetAttachmentInput 将已上传媒体转为发送接口要求的 ConversationAttachmentInput。 */
 export function toWidgetAttachmentInput(m: WidgetUploadedMedia): ConversationAttachmentInput {
   return {
     file_id: m.file.id,
-    thumb_file_id: m.thumbFile?.id,
     duration_ms: m.durationMs,
-    width: m.width,
-    height: m.height,
   }
 }
 
@@ -78,105 +72,21 @@ export function toOptimisticAttachment(m: WidgetUploadedMedia): ConversationAtta
     filename: m.file.filename,
     content_type: m.file.content_type,
     size: m.file.size,
-    width: m.width,
-    height: m.height,
     duration_ms: m.durationMs,
     url: m.file.url,
     download_url: m.file.url,
-    thumb_url: kind === "image" ? m.file.url : m.thumbFile?.url,
+    thumb_url: kind === "image" ? m.file.url : undefined,
   }
 }
 
-/** uploadWidgetMediaFile 上传媒体文件，视频自动提取首帧封面与尺寸时长，音频提取时长。 */
+/** uploadWidgetMediaFile 上传媒体文件：音频提取时长，视频封面与元数据由服务端 ffmpeg 后台任务统一生成。 */
 export async function uploadWidgetMediaFile(file: File, upload: (f: File) => Promise<UploadedFile>): Promise<WidgetUploadedMedia> {
-  const isVideo = file.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(file.name)
-  const isAudio = !isVideo && (file.type.startsWith("audio/") || /\.(ogg|oga|opus|mp3|m4a|wav|aac|flac)$/i.test(file.name))
-
-  if (isVideo) {
-    const [uploaded, meta] = await Promise.all([upload(file), probeVideoFile(file)])
-    let thumbFile: UploadedFile | undefined
-    if (meta.poster) {
-      try {
-        thumbFile = await upload(meta.poster)
-      } catch {
-        // 封面上传失败不阻断视频发送
-      }
-    }
-    return {
-      file: uploaded,
-      thumbFile,
-      durationMs: meta.durationMs,
-      width: meta.width,
-      height: meta.height,
-    }
-  }
+  const isAudio = file.type.startsWith("audio/") || /\.(ogg|oga|opus|mp3|m4a|wav|aac|flac)$/i.test(file.name)
   if (isAudio) {
     const [uploaded, durationMs] = await Promise.all([upload(file), probeAudioDuration(file)])
     return { file: uploaded, durationMs }
   }
   return { file: await upload(file) }
-}
-
-/** probeVideoFile 使用浏览器原生 video + canvas 抽取视频首帧封面、宽高和时长。 */
-function probeVideoFile(file: File): Promise<{ poster?: File; durationMs?: number; width?: number; height?: number }> {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file)
-    const video = document.createElement("video")
-    video.preload = "metadata"
-    video.muted = true
-    video.playsInline = true
-    let done = false
-    const finish = (res: { poster?: File; durationMs?: number; width?: number; height?: number }) => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      video.removeAttribute("src")
-      video.load()
-      URL.revokeObjectURL(url)
-      resolve(res)
-    }
-    const timer = window.setTimeout(() => finish({}), 4000)
-
-    const capture = () => {
-      const durationMs = Number.isFinite(video.duration) && video.duration > 0 ? Math.round(video.duration * 1000) : undefined
-      const width = video.videoWidth || undefined
-      const height = video.videoHeight || undefined
-      if (!width || !height) {
-        finish({ durationMs })
-        return
-      }
-      const maxEdge = 640
-      const scale = Math.min(1, maxEdge / Math.max(width, height))
-      const canvas = document.createElement("canvas")
-      canvas.width = Math.max(1, Math.round(width * scale))
-      canvas.height = Math.max(1, Math.round(height * scale))
-      const ctx = canvas.getContext("2d")
-      if (!ctx) {
-        finish({ durationMs, width, height })
-        return
-      }
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-      canvas.toBlob(
-        (blob) => {
-          const poster = blob ? new File([blob], "poster.jpg", { type: "image/jpeg" }) : undefined
-          finish({ poster, durationMs, width, height })
-        },
-        "image/jpeg",
-        0.8,
-      )
-    }
-
-    video.onloadeddata = () => {
-      if (video.duration > 0.2) {
-        video.onseeked = capture
-        video.currentTime = Math.min(0.1, video.duration / 4)
-      } else {
-        capture()
-      }
-    }
-    video.onerror = () => finish({})
-    video.src = url
-  })
 }
 
 /** probeAudioDuration 读取音频时长（毫秒）。 */
@@ -252,7 +162,7 @@ export function WidgetAttachmentStrip({
   return (
     <Group gap={6} px="xs" pt="xs" wrap="wrap" className="w-attach-strip">
       {items.map((it) => {
-        const thumbSrc = it.preview || it.result?.thumbFile?.url
+        const thumbSrc = it.preview
         const dur = formatDuration(it.result?.durationMs)
         return thumbSrc ? (
           <Box key={it.id} className="w-attach-thumb" data-error={it.status === "error" || undefined}>

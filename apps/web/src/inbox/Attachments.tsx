@@ -53,119 +53,31 @@ export function useAttachmentLimits(): { maxFiles: number; maxSize: (file: File)
   return { maxFiles: limits.max_attachments, maxSize }
 }
 
-/** UploadedMedia 是前端上传完一个媒体附件后的完整信息（包含可选视频封面与音视频元数据）。 */
+/** UploadedMedia 是前端上传完一个媒体附件后的结果（含可选音频时长）。 */
 export interface UploadedMedia {
   file: UploadedFile
-  thumbFile?: UploadedFile
   durationMs?: number
-  width?: number
-  height?: number
 }
 
 /** toAttachmentInput 将已上传的媒体结果转换为发消息接口要求的 ConversationAttachmentInput。 */
 export function toAttachmentInput(m: UploadedMedia): ConversationAttachmentInput {
   return {
     file_id: m.file.id,
-    thumb_file_id: m.thumbFile?.id,
     duration_ms: m.durationMs,
-    width: m.width,
-    height: m.height,
   }
 }
 
 /**
- * uploadMediaFile 上传一个媒体文件：若是视频则在浏览器端零依赖提取首帧封面与时长/尺寸一并上传，
- * 若是音频则提取时长，图片与普通文件直接上传。
+ * uploadMediaFile 上传一个媒体文件：音频提取时长，视频封面与元数据由服务端 ffmpeg 后台任务统一生成，
+ * 图片与普通文件直接上传。
  */
 export async function uploadMediaFile(file: File, upload: (f: File) => Promise<UploadedFile>): Promise<UploadedMedia> {
-  const isVideo = file.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(file.name)
-  const isAudio = !isVideo && (file.type.startsWith("audio/") || /\.(ogg|oga|opus|mp3|m4a|wav|aac|flac)$/i.test(file.name))
-
-  if (isVideo) {
-    const [uploaded, meta] = await Promise.all([upload(file), probeVideoFile(file)])
-    let thumbFile: UploadedFile | undefined
-    if (meta.poster) {
-      try {
-        thumbFile = await upload(meta.poster)
-      } catch {
-        // 封面上传失败不阻断视频发送
-      }
-    }
-    return {
-      file: uploaded,
-      thumbFile,
-      durationMs: meta.durationMs,
-      width: meta.width,
-      height: meta.height,
-    }
-  }
+  const isAudio = file.type.startsWith("audio/") || /\.(ogg|oga|opus|mp3|m4a|wav|aac|flac)$/i.test(file.name)
   if (isAudio) {
     const [uploaded, durationMs] = await Promise.all([upload(file), probeAudioDuration(file)])
     return { file: uploaded, durationMs }
   }
   return { file: await upload(file) }
-}
-
-/** probeVideoFile 使用浏览器原生 video + canvas 抽取视频首帧封面、宽高和时长（超时 4 秒兜底）。 */
-function probeVideoFile(file: File): Promise<{ poster?: File; durationMs?: number; width?: number; height?: number }> {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file)
-    const video = document.createElement("video")
-    video.preload = "metadata"
-    video.muted = true
-    video.playsInline = true
-    let done = false
-    const finish = (res: { poster?: File; durationMs?: number; width?: number; height?: number }) => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      video.removeAttribute("src")
-      video.load()
-      URL.revokeObjectURL(url)
-      resolve(res)
-    }
-    const timer = window.setTimeout(() => finish({}), 4000)
-
-    const capture = () => {
-      const durationMs = Number.isFinite(video.duration) && video.duration > 0 ? Math.round(video.duration * 1000) : undefined
-      const width = video.videoWidth || undefined
-      const height = video.videoHeight || undefined
-      if (!width || !height) {
-        finish({ durationMs })
-        return
-      }
-      const maxEdge = 640
-      const scale = Math.min(1, maxEdge / Math.max(width, height))
-      const canvas = document.createElement("canvas")
-      canvas.width = Math.max(1, Math.round(width * scale))
-      canvas.height = Math.max(1, Math.round(height * scale))
-      const ctx = canvas.getContext("2d")
-      if (!ctx) {
-        finish({ durationMs, width, height })
-        return
-      }
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
-      canvas.toBlob(
-        (blob) => {
-          const poster = blob ? new File([blob], "poster.jpg", { type: "image/jpeg" }) : undefined
-          finish({ poster, durationMs, width, height })
-        },
-        "image/jpeg",
-        0.8,
-      )
-    }
-
-    video.onloadeddata = () => {
-      if (video.duration > 0.2) {
-        video.onseeked = capture
-        video.currentTime = Math.min(0.1, video.duration / 4)
-      } else {
-        capture()
-      }
-    }
-    video.onerror = () => finish({})
-    video.src = url
-  })
 }
 
 /** probeAudioDuration 使用浏览器原生 audio 读取音频时长（毫秒）。 */
@@ -269,7 +181,7 @@ export function AttachmentStrip({
   return (
     <Group gap={8} mb={8} wrap="wrap" className="inbox-attach-strip">
       {items.map((it) => {
-        const thumbSrc = it.preview || it.result?.thumbFile?.url
+        const thumbSrc = it.preview
         const dur = formatDuration(it.result?.durationMs)
         const isVideo = it.file.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(it.file.name)
         return thumbSrc ? (
