@@ -2066,10 +2066,8 @@ export const messages = {
     "workspace.last_visited": "Last visited",
     "workspace.no_match": "No matching workspaces",
     "workspace.search_placeholder": "Search workspaces…",
-    "workspace.settings": "Workspace settings",
     "workspace.signed_in_as": "Signed in as {{.name}}",
     "workspace.switch_label": "Switch workspace",
-    "workspace.switch_tooltip": "Click to switch workspace",
   },
   "zh-CN": {
     "ai_hub.banner_desc": "你现在通过客服渠道、企业微信与内部机器人接待的每一条会话、团队分流、标签与工单记录，都会自动沉淀为后续 AI Agent 的知识依据与评测集。",
@@ -4133,10 +4131,8 @@ export const messages = {
     "workspace.last_visited": "上次访问",
     "workspace.no_match": "没有匹配的工作区",
     "workspace.search_placeholder": "搜索工作区…",
-    "workspace.settings": "工作区设置",
     "workspace.signed_in_as": "当前登录：{{.name}}",
     "workspace.switch_label": "切换工作区",
-    "workspace.switch_tooltip": "点击切换工作区",
   },
 } as const
 
@@ -6203,10 +6199,8 @@ export type MessageId =
   | "workspace.last_visited"
   | "workspace.no_match"
   | "workspace.search_placeholder"
-  | "workspace.settings"
   | "workspace.signed_in_as"
   | "workspace.switch_label"
-  | "workspace.switch_tooltip"
 
 // 登记消息 ID：@go-tenon/ui 与 @go-tenon/ui/core 的 useT 只接受其中的 ID。
 declare module "@go-tenon/ui/i18n" {
