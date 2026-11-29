@@ -157,7 +157,10 @@ function TenantLayout() {
 
   const realtimeState = useRealtimeState(centrifuge)
   const showRealtimeBanner =
-    realtimeState.offline || (Boolean(user.data?.id) && realtimeState.everConnected && realtimeState.status !== "connected")
+    realtimeState.offline ||
+    (Boolean(user.data?.id) &&
+      realtimeState.everConnected &&
+      (realtimeState.status === "disconnected" || realtimeState.reconnectingLong))
 
   const notifPref = user.data?.notifications
   const browserNotifWanted = Boolean(notifPref?.assigned.browser || notifPref?.new_message.browser || notifPref?.mention.browser)

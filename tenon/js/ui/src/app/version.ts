@@ -7,7 +7,7 @@ declare global {
   interface ImportMetaEnv {
     /**
      * Vite 的 base，例如 /admin/：前端挂载的路径。修饰符必须与 vite/client 中的声明相同（没有 readonly），
-     * 否则引入 vite/client 类型的应用类型检查失败；version.test.ts 引入了它，检查两者兼容。
+     * 否则引入 vite/client 类型的应用类型检查失败；ui/tsconfig.json 引入了 vite/client 以检查两者兼容。
      */
     BASE_URL: string
     /** tenon() 插件注入的版本号；开发模式和没有使用插件时没有。 */
@@ -33,6 +33,14 @@ export interface VersionOptions {
   fetch?: typeof fetch
 }
 
+/** 活跃的版本检查回调集合，供 checkNewVersion 主动触发立即检查。 */
+const activeCheckers = new Set<() => void>()
+
+/** 立刻触发当前页面上所有活跃版本监听器的检查；正在检查或已发现新版本时自动跳过。 */
+export function checkNewVersion(): void {
+  for (const trigger of [...activeCheckers]) trigger()
+}
+
 /** 定期检查 version.json，返回停止的函数。读取失败（部署中、断网）时等下一次。 */
 export function watchVersion(options: VersionOptions): () => void {
   const fetchFn = options.fetch ?? globalThis.fetch.bind(globalThis)
@@ -55,13 +63,19 @@ export function watchVersion(options: VersionOptions): () => void {
       checking = false
     }
   }
+  const trigger = () => void check()
+  activeCheckers.add(trigger)
   const timer = setInterval(check, options.interval ?? 60_000)
-  const onVisible = () => void check()
-  document.addEventListener("visibilitychange", onVisible)
+  document.addEventListener("visibilitychange", trigger)
+  window.addEventListener("online", trigger)
+  window.addEventListener("vite:preloadError", trigger)
   const stop = () => {
     stopped = true
+    activeCheckers.delete(trigger)
     clearInterval(timer)
-    document.removeEventListener("visibilitychange", onVisible)
+    document.removeEventListener("visibilitychange", trigger)
+    window.removeEventListener("online", trigger)
+    window.removeEventListener("vite:preloadError", trigger)
   }
   void check()
   return stop

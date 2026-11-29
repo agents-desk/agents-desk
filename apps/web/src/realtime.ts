@@ -1,3 +1,4 @@
+import { checkNewVersion } from "@go-tenon/ui"
 import { useQueryClient } from "@tanstack/react-query"
 import { Centrifuge } from "centrifuge"
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
@@ -130,7 +131,7 @@ export function useRealtime(
       pending.all = true
       schedule()
     }
-    // 第一次订阅成功时页面刚刚读过数据，之后每次重新订阅成功都全量补拉断线期间的变化
+    // 第一次订阅成功时页面刚刚读过数据，之后每次重新订阅成功都全量补拉断线期间的变化并立即检查前端新版本
     let first = true
     const sub = centrifuge.newSubscription(channelOf(tenantId, memberId))
     sub.on("publication", (ctx) => {
@@ -176,7 +177,10 @@ export function useRealtime(
       schedule()
     })
     sub.on("subscribed", () => {
-      if (!first) refreshAll()
+      if (!first) {
+        refreshAll()
+        checkNewVersion()
+      }
       first = false
     })
     sub.subscribe()
@@ -195,18 +199,24 @@ export function useRealtime(
 /** RealtimeStatus 是工作区实时连接的当前状态。 */
 export type RealtimeStatus = "connected" | "connecting" | "disconnected"
 
+/** RECONNECT_BANNER_DELAY_MS 是重连横幅的展示延迟：过滤零停机升级导致的毫秒级瞬断。 */
+const RECONNECT_BANNER_DELAY_MS = 2_000
+
 /**
  * useRealtimeState 跟踪 Centrifuge 连接状态与浏览器离线状态，
- * 在首次连接成功之后再出现断线/重连时给出状态信号与手动重连方法。
+ * 在首次连接成功之后再出现断线/重连时给出状态信号与手动重连方法；
+ * connecting 持续超过 RECONNECT_BANNER_DELAY_MS 后才置 reconnectingLong 为 true。
  */
 export function useRealtimeState(centrifuge: Centrifuge | null): {
   status: RealtimeStatus
   everConnected: boolean
+  reconnectingLong: boolean
   offline: boolean
   reconnect: () => void
 } {
   const [status, setStatus] = useState<RealtimeStatus>("connecting")
   const [everConnected, setEverConnected] = useState(false)
+  const [reconnectingLong, setReconnectingLong] = useState(false)
   const [offline, setOffline] = useState(() => (typeof navigator !== "undefined" ? !navigator.onLine : false))
 
   useEffect(() => {
@@ -245,11 +255,20 @@ export function useRealtimeState(centrifuge: Centrifuge | null): {
     }
   }, [centrifuge])
 
+  useEffect(() => {
+    if (!everConnected || status !== "connecting") {
+      setReconnectingLong(false)
+      return
+    }
+    const timer = setTimeout(() => setReconnectingLong(true), RECONNECT_BANNER_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [everConnected, status])
+
   const reconnect = useCallback(() => {
     if (!centrifuge) return
     centrifuge.disconnect()
     centrifuge.connect()
   }, [centrifuge])
 
-  return { status, everConnected, offline, reconnect }
+  return { status, everConnected, reconnectingLong, offline, reconnect }
 }

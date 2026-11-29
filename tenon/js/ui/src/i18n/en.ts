@@ -91,6 +91,8 @@ export const en = {
   "tenon.error_page.network_title": "Network error",
   "tenon.error_page.not_found_description": "The address may be wrong, or the page has been removed.",
   "tenon.error_page.not_found_title": "Page not found",
+  "tenon.error_page.outdated_description": "A new version of the app was just deployed. Refresh the page to continue.",
+  "tenon.error_page.outdated_title": "Page updated",
   "tenon.error_page.request_id": "Request ID: {{.id}}",
   "tenon.error_page.server_description":
     "The service isn't responding. Try again later, and contact us if the problem continues.",

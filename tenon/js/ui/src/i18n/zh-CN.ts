@@ -86,6 +86,8 @@ export const zhCN = {
   "tenon.error_page.network_title": "网络连接失败",
   "tenon.error_page.not_found_description": "地址可能输错了，或者页面已经被移除。",
   "tenon.error_page.not_found_title": "页面不存在",
+  "tenon.error_page.outdated_description": "应用刚刚发布了新版本，刷新页面后继续使用。",
+  "tenon.error_page.outdated_title": "页面已更新",
   "tenon.error_page.request_id": "请求 ID：{{.id}}",
   "tenon.error_page.server_description": "服务暂时没有响应，请稍后重试。问题持续出现时请联系我们。",
   "tenon.error_page.server_title": "出了点问题",

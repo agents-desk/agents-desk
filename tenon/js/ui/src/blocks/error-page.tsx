@@ -4,10 +4,21 @@
 import { describeError } from "@go-tenon/client"
 import { Alert, Button, Group, Stack, Text, Title } from "@mantine/core"
 import { type ErrorComponentProps, Link, useRouter, useRouterState } from "@tanstack/react-router"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useEffect, useState } from "react"
 import { isForbidden, useApp, useReportError, useSignedIn } from "../app/app"
 import { loginUrl } from "../app/redirect"
+import { checkNewVersion } from "../app/version"
 import { type UiMessageId, useText } from "../i18n/i18n"
+
+/** 动态代码块或样式表在发版替换后加载失败时的常见浏览器报错模式。 */
+const chunkLoadErrorPattern =
+  /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload CSS/i
+
+/** 报告 err 是否是发布新版本后旧代码块或样式表失效导致的加载失败。 */
+export function isChunkLoadError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : typeof err === "string" ? err : ""
+  return chunkLoadErrorPattern.test(message)
+}
 
 /** 错误页的种类。 */
 export type ErrorPageKind = "forbidden" | "not_found" | "server" | "network"
@@ -75,12 +86,27 @@ export function NotFoundPage(): ReactNode {
   return <ErrorPage kind="not_found" />
 }
 
-/** 路由的错误组件，用作 defaultErrorComponent：没有权限显示 403，不存在显示 404，其他显示可以重试的错误页。 */
+/** 路由的错误组件，用作 defaultErrorComponent：没有权限显示 403，不存在显示 404，旧代码块失效提示刷新，其他显示可以重试的错误页。 */
 export function RouteError({ error, reset }: ErrorComponentProps): ReactNode {
   useReportError(error)
   const t = useText()
   const router = useRouter()
+  const chunkError = isChunkLoadError(error)
+  useEffect(() => {
+    if (chunkError) checkNewVersion()
+  }, [chunkError])
   if (isForbidden(error)) return <ErrorPage kind="forbidden" />
+  if (chunkError) {
+    const reload = <Button onClick={() => window.location.reload()}>{t("tenon.version.reload")}</Button>
+    return (
+      <ErrorPage
+        kind="network"
+        title={t("tenon.error_page.outdated_title")}
+        description={t("tenon.error_page.outdated_description")}
+        actions={reload}
+      />
+    )
+  }
   const info = describeError(error)
   if (info.kind === "forbidden" || info.status === 403) return <ErrorPage kind="forbidden" description={info.message} />
   if (info.kind === "not_found" || info.status === 404) return <ErrorPage kind="not_found" description={info.message} />
