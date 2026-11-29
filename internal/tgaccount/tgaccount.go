@@ -235,11 +235,62 @@ func peerFromMeta(externalChatID string, meta map[string]any) (Peer, bool) {
 	return p, true
 }
 
-// DialogEntry 是从 MTProto MessagesGetDialogs 解析出的一个 Telegram 对话及其可选最近一条消息。
+// peerMetaNotifyMuteKey 是 chats.peer_meta 中记录 Telegram 单对话三态静音覆写的键名。
+const peerMetaNotifyMuteKey = "notify_mute"
+
+// MuteState 表示 Telegram 对话通知设置相对于全局默认规则的三态静音覆盖状态。
+type MuteState string
+
+const (
+	MuteDefault MuteState = "default" // 未单独覆写，继承账号对应类别（单聊/群聊）的全局默认通知设置
+	MuteMuted   MuteState = "muted"   // 明确开启静音
+	MuteUnmuted MuteState = "unmuted" // 明确开启提醒（覆盖全局静音）
+)
+
+// NotifyDefaults 是 Telegram 个人号在官方客户端中的全局默认静音策略。
+type NotifyDefaults struct {
+	UsersMuted bool `json:"users_muted"` // 全部 1:1 单聊（inputNotifyUsers）是否默认静音
+	ChatsMuted bool `json:"chats_muted"` // 全部普通群与超级群（inputNotifyChats）是否默认静音
+}
+
+// Resolve 结合全局默认策略与单对话覆写状态计算该对话当前是否静音。
+func (d NotifyDefaults) Resolve(isGroup bool, override MuteState) bool {
+	switch override {
+	case MuteMuted:
+		return true
+	case MuteUnmuted:
+		return false
+	default:
+		if isGroup {
+			return d.ChatsMuted
+		}
+		return d.UsersMuted
+	}
+}
+
+// NotifyScope 表示 Telegram 通知设置实时变更的作用范围。
+type NotifyScope string
+
+const (
+	NotifyScopePeer  NotifyScope = "peer"  // 单个 1:1 单聊或群聊的通知设置变更
+	NotifyScopeUsers NotifyScope = "users" // 全部 1:1 单聊的全局默认通知设置变更
+	NotifyScopeChats NotifyScope = "chats" // 全部普通群与超级群的全局默认通知设置变更
+)
+
+// NotifyUpdate 是从 MTProto UpdateNotifySettings 解析出的静音设置实时变更事件。
+type NotifyUpdate struct {
+	Scope          NotifyScope
+	ExternalChatID string    // Scope == NotifyScopePeer 时的外部会话标识
+	IsGroup        bool      // Scope == NotifyScopePeer 时是否为群聊
+	State          MuteState // 单对话为三态覆盖；全局级中 MuteMuted 表示默认静音，其余表示默认提醒
+}
+
+// DialogEntry 是从 MTProto MessagesGetDialogs 解析出的一个 Telegram 对话及其可选最近一条消息与静音覆写状态。
 type DialogEntry struct {
 	Peer          Peer
 	LastMessage   *IncomingMessage
 	LastMessageAt *time.Time
+	NotifyMute    MuteState
 }
 
 // Settings 是 Telegram 个人号渠道保存在 channels.settings 中的数据结构。

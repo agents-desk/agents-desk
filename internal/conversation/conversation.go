@@ -504,6 +504,8 @@ type Downstream struct {
 	OnGenerationCanceled func(ctx context.Context, tenantID, conversationID string)
 	// HistoryLoader 可选：供外部商务聊天（如 Telegram 个人号）在点开或向上滚动时按需拉取更早的历史消息。
 	HistoryLoader ExternalHistoryLoader
+	// MuteSyncer 可选：供成员在工作区切换个人外部商务会话（如 Telegram 个人号）的静音状态时双向写回外部客户端。
+	MuteSyncer ExternalMuteSyncer
 }
 
 // rolesWithDB 在事务 tx 上复用 Downstream.Roles 的缓存与凭据复查配置；测试未装配 Roles 时新建最小存储。

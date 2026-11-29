@@ -176,6 +176,7 @@ func (a *App) downstream() conversation.Downstream {
 	}
 	if a.tgAccounts != nil {
 		down.HistoryLoader = a.tgAccounts
+		down.MuteSyncer = a.tgAccounts
 	}
 	return down
 }
@@ -466,6 +467,7 @@ func open(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
 	tgMgr := tgaccount.NewManager(db, keys, files, tgCredentials, nil)
 	tgMgr.SetLocker(locker)
 	tgMgr.SetNATS(nc)
+	tgMgr.SetHub(hub)
 	bizGuard := business.NewPolicyGuard(db, businessPolicy, featureStore, tgCredentials)
 	tgMgr.SetPolicyChecker(bizGuard.CheckConnectTelegram)
 	wecomMgr := wecom.NewManager(db, keys, files, locker, nc)

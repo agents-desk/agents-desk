@@ -404,6 +404,19 @@ func TestCrossInstanceNATSRPCControlAndLogin(t *testing.T) {
 	if err != nil || histRes.Imported != 1 || !histRes.Exhausted {
 		t.Fatalf("跨实例 LoadOlderHistory 失败：res=%+v err=%v", histRes, err)
 	}
+	if err := mgr2.SyncMute(ctx, chModel, chatMeta, true); err != nil {
+		t.Fatalf("跨实例 SyncMute 失败：%v", err)
+	}
+	live1.mu.Lock()
+	muteCount := len(live1.muteCalls)
+	var gotMuted bool
+	if muteCount > 0 {
+		gotMuted = live1.muteCalls[0].Muted
+	}
+	live1.mu.Unlock()
+	if muteCount != 1 || !gotMuted {
+		t.Fatalf("跨实例 SyncMute 未通过 NATS RPC 到达持有实例：count=%d muted=%v", muteCount, gotMuted)
+	}
 	extID, ok, err := mgr2.Connector().Send(ctx, channel.Outgoing{
 		Channel:    chModel,
 		ExternalTo: peer1.ExternalChatID,

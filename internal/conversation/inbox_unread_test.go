@@ -383,7 +383,7 @@ func TestInboxUnreadMuteAndBusinessChannels(t *testing.T) {
 	assign := conversation.NewAssign(env.DB, down)
 	getInbox := conversation.NewGetInbox(env.DB)
 	getChatUnread := conversation.NewGetChatUnread(env.DB)
-	setMute := conversation.NewSetMute(env.DB, nil)
+	setMute := conversation.NewSetMute(env.DB, conversation.Downstream{})
 	sendChat := conversation.NewSendChatMessage(env.DB, down)
 	getChat := conversation.NewGetChat(env.DB, env.Files)
 

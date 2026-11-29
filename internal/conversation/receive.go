@@ -47,6 +47,7 @@ type ReceiveParams struct {
 	TicketID            string               // 可选：客户从工单详情发起补充沟通时附带的工单 ID
 	Backfill            bool                 // 为 true 时按历史回填写入时间线最前端（分配 seq <= 0，不触发翻译与未读推送）
 	PeerMeta            map[string]any       // 可选：外部商务渠道的对端访问元数据（如 Telegram peer_type/peer_id/access_hash）
+	OwnerMuted          *bool                // 可选：首次创建个人外部商务聊天时在写入首条消息前初始化渠道归属成员的静音状态
 }
 
 // EnsureExternalChatParams 是无正文初始化外部商务聊天的参数（用于 Telegram 个人号初始同步对话列表）。
@@ -930,6 +931,11 @@ func (a *Receive) receiveExternalChat(ctx context.Context, tx database.Tx, sub i
 						return nil, err
 					}
 				}
+			}
+		}
+		if p.OwnerMuted != nil && *p.OwnerMuted {
+			if _, err := applyMemberMute(ctx, tx, ch.TenantID, ownerID, c.ID, true); err != nil {
+				return nil, err
 			}
 		}
 		created = true

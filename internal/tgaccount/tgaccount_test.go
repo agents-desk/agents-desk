@@ -79,15 +79,24 @@ func (f *fakeLoginDriver) Close() {
 	f.mu.Unlock()
 }
 
-// fakeLiveClient 模拟已连接的 Telegram 个人号客户端，记录所有出站消息并提供预设对话、媒体与按 offsetID 分页的历史记录。
+// fakeLiveClient 模拟已连接的 Telegram 个人号客户端，记录所有出站消息与静音写回并提供预设对话、媒体、通知设置与分页历史。
 type fakeLiveClient struct {
 	mu             sync.Mutex
 	dialogs        []DialogEntry
 	history        map[string][]IncomingMessage
 	media          map[string][]byte
 	expectedHashes map[string]AccessHash
+	notifyDefaults NotifyDefaults
+	peerMutes      map[string]MuteState
+	muteCalls      []muteRecord
+	muteErr        error
 	sent           []sentRecord
 	nextID         int
+}
+
+type muteRecord struct {
+	Peer  Peer
+	Muted bool
 }
 
 type sentRecord struct {
@@ -161,7 +170,43 @@ func (c *fakeLiveClient) SendMedia(_ context.Context, peer Peer, _ channel.Attac
 	return c.SendText(context.Background(), peer, caption, randomID)
 }
 
-// fakeBackend 模拟 MTProto 后端：可在测试中按会话标识精确注入实时更新并校验会话密文与代理配置传递。
+func (c *fakeLiveClient) GetNotifyDefaults(_ context.Context) (NotifyDefaults, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.notifyDefaults, nil
+}
+
+func (c *fakeLiveClient) GetPeerMuteState(_ context.Context, peer Peer) (MuteState, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if state, ok := c.peerMutes[peer.ExternalChatID]; ok {
+		return state, nil
+	}
+	return MuteDefault, nil
+}
+
+func (c *fakeLiveClient) SetPeerMuted(_ context.Context, peer Peer, muted bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.muteErr != nil {
+		return c.muteErr
+	}
+	if want, ok := c.expectedHashes[peer.ExternalChatID]; ok && peer.AccessHash != want {
+		return wrapTGError(tgerr.New(400, "PEER_ID_INVALID"), "telegram update notify settings")
+	}
+	c.muteCalls = append(c.muteCalls, muteRecord{Peer: peer, Muted: muted})
+	if c.peerMutes == nil {
+		c.peerMutes = map[string]MuteState{}
+	}
+	if muted {
+		c.peerMutes[peer.ExternalChatID] = MuteMuted
+	} else {
+		c.peerMutes[peer.ExternalChatID] = MuteUnmuted
+	}
+	return nil
+}
+
+// fakeBackend 模拟 MTProto 后端：可在测试中按会话标识精确注入实时消息与通知静音更新并校验会话密文与代理配置传递。
 type fakeBackend struct {
 	mu          sync.Mutex
 	nextProfile TelegramProfile
@@ -169,6 +214,7 @@ type fakeBackend struct {
 	lastProxy   string
 	live        *fakeLiveClient
 	onMessages  map[string]func(context.Context, IncomingMessage) error
+	onNotifies  map[string]func(context.Context, NotifyUpdate) error
 	startedCh   chan string
 }
 
@@ -198,8 +244,7 @@ func (b *fakeBackend) StartQRLogin(_ context.Context, cfg MTProtoConfig) (LoginD
 	}, nil
 }
 
-func (b *fakeBackend) RunAccount(ctx context.Context, cfg MTProtoConfig, storage session.Storage,
-	onMessage func(context.Context, IncomingMessage) error, onReady func(LiveClient)) error {
+func (b *fakeBackend) RunAccount(ctx context.Context, cfg MTProtoConfig, storage session.Storage, cb AccountCallbacks) error {
 	raw, err := storage.LoadSession(ctx)
 	if err != nil {
 		return err
@@ -210,12 +255,16 @@ func (b *fakeBackend) RunAccount(ctx context.Context, cfg MTProtoConfig, storage
 	if b.onMessages == nil {
 		b.onMessages = map[string]func(context.Context, IncomingMessage) error{}
 	}
-	b.onMessages[key] = onMessage
+	if b.onNotifies == nil {
+		b.onNotifies = map[string]func(context.Context, NotifyUpdate) error{}
+	}
+	b.onMessages[key] = cb.OnMessage
+	b.onNotifies[key] = cb.OnNotify
 	live := b.live
 	ch := b.startedCh
 	b.mu.Unlock()
-	if onReady != nil {
-		onReady(live)
+	if cb.OnReady != nil {
+		cb.OnReady(live)
 	}
 	if ch != nil {
 		select {

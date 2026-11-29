@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"strings"
 	"sync"
@@ -98,21 +99,30 @@ type LoginDriver interface {
 	Close()
 }
 
-// LiveClient 封装单个已连接 Telegram 个人号的 MTProto 操作，供同步对话列表、按需分页拉历史、媒体下载与发送消息使用。
+// LiveClient 封装单个已连接 Telegram 个人号的 MTProto 操作，供同步对话列表、静音状态、按需分页拉历史、媒体下载与发送消息使用。
 type LiveClient interface {
 	ListDialogs(ctx context.Context, limit int) ([]DialogEntry, error)
 	FetchHistory(ctx context.Context, peer Peer, offsetID int, limit int) ([]IncomingMessage, error)
 	DownloadMedia(ctx context.Context, ref string, maxBytes int64) (*channel.FetchedMedia, error)
 	SendText(ctx context.Context, peer Peer, text string, randomID int64) (int, error)
 	SendMedia(ctx context.Context, peer Peer, att channel.Attachment, data io.Reader, caption string, randomID int64) (int, error)
+	GetNotifyDefaults(ctx context.Context) (NotifyDefaults, error)
+	GetPeerMuteState(ctx context.Context, peer Peer) (MuteState, error)
+	SetPeerMuted(ctx context.Context, peer Peer, muted bool) error
+}
+
+// AccountCallbacks 是长连接运行期间由 MTProto 后端回调的实时事件钩子。
+type AccountCallbacks struct {
+	OnMessage func(context.Context, IncomingMessage) error
+	OnNotify  func(context.Context, NotifyUpdate) error
+	OnReady   func(LiveClient)
 }
 
 // Backend 抽象底层 MTProto 运行时，默认使用纯 Go 的 GotdBackend（github.com/gotd/td）。
 type Backend interface {
 	StartPhoneLogin(ctx context.Context, cfg MTProtoConfig, phone string) (LoginDriver, error)
 	StartQRLogin(ctx context.Context, cfg MTProtoConfig) (LoginDriver, error)
-	RunAccount(ctx context.Context, cfg MTProtoConfig, storage session.Storage,
-		onMessage func(context.Context, IncomingMessage) error, onReady func(LiveClient)) error
+	RunAccount(ctx context.Context, cfg MTProtoConfig, storage session.Storage, cb AccountCallbacks) error
 	RunOneShot(ctx context.Context, cfg MTProtoConfig, storage session.Storage, fn func(context.Context, LiveClient) error) error
 }
 
@@ -159,25 +169,40 @@ func (GotdBackend) StartQRLogin(ctx context.Context, cfg MTProtoConfig) (LoginDr
 	return d, nil
 }
 
-// RunAccount 为已授权的 Telegram 个人号建立长连接，监听 1:1 单聊与群聊新消息并保持 LiveClient 可用。
+// RunAccount 为已授权的 Telegram 个人号建立长连接，监听 1:1 单聊与群聊新消息及通知静音设置变更并保持 LiveClient 可用。
 // 通过 updates.Manager 维护 pts/qts/channel pts，重连时从服务端补齐离线期间遗漏的更新。
-func (GotdBackend) RunAccount(ctx context.Context, cfg MTProtoConfig, storage session.Storage,
-	onMessage func(context.Context, IncomingMessage) error, onReady func(LiveClient)) error {
+func (GotdBackend) RunAccount(ctx context.Context, cfg MTProtoConfig, storage session.Storage, cb AccountCallbacks) error {
 	var selfID atomic.Int64
 	dispatcher := tg.NewUpdateDispatcher()
 	dispatcher.OnNewMessage(func(ctx context.Context, e tg.Entities, u *tg.UpdateNewMessage) error {
+		if cb.OnMessage == nil {
+			return nil
+		}
 		msg, ok := parseTGMessage(u.Message, e, selfID.Load(), true)
 		if !ok {
 			return nil
 		}
-		return onMessage(ctx, msg)
+		return cb.OnMessage(ctx, msg)
 	})
 	dispatcher.OnNewChannelMessage(func(ctx context.Context, e tg.Entities, u *tg.UpdateNewChannelMessage) error {
+		if cb.OnMessage == nil {
+			return nil
+		}
 		msg, ok := parseTGMessage(u.Message, e, selfID.Load(), true)
 		if !ok {
 			return nil
 		}
-		return onMessage(ctx, msg)
+		return cb.OnMessage(ctx, msg)
+	})
+	dispatcher.OnNotifySettings(func(ctx context.Context, _ tg.Entities, u *tg.UpdateNotifySettings) error {
+		if cb.OnNotify == nil {
+			return nil
+		}
+		upd, ok := parseNotifyUpdate(u, time.Now().UTC())
+		if !ok {
+			return nil
+		}
+		return cb.OnNotify(ctx, upd)
 	})
 
 	gaps := updates.New(updates.Config{
@@ -197,8 +222,8 @@ func (GotdBackend) RunAccount(ctx context.Context, cfg MTProtoConfig, storage se
 			return errors.Wrap(err, "get telegram self")
 		}
 		selfID.Store(self.ID)
-		if onReady != nil {
-			onReady(&gotdLiveClient{api: client.API(), selfID: self.ID})
+		if cb.OnReady != nil {
+			cb.OnReady(&gotdLiveClient{api: client.API(), selfID: self.ID})
 		}
 		return gaps.Run(ctx, client.API(), self.ID, updates.AuthOptions{
 			Forget: false,
@@ -514,6 +539,7 @@ func (c *gotdLiveClient) ListDialogs(ctx context.Context, limit int) ([]DialogEn
 	var offsetDate, offsetID int
 	seen := map[string]bool{}
 	out := make([]DialogEntry, 0, min(limit, pageSize))
+	now := time.Now().UTC()
 
 	for len(out) < limit {
 		batch := min(pageSize, limit-len(out))
@@ -649,7 +675,10 @@ func (c *gotdLiveClient) ListDialogs(ctx context.Context, limit int) ([]DialogEn
 				continue
 			}
 			seen[peer.ExternalChatID] = true
-			entry := DialogEntry{Peer: peer}
+			entry := DialogEntry{
+				Peer:       peer,
+				NotifyMute: parseMuteState(dlg.NotifySettings, now),
+			}
 			if dt, ok := msgDates[dlg.TopMessage]; ok && dt > 0 {
 				t := time.Unix(int64(dt), 0).UTC()
 				entry.LastMessageAt = &t
@@ -899,6 +928,108 @@ func (c *gotdLiveClient) SendMedia(ctx context.Context, peer Peer, att channel.A
 		return 0, wrapTGError(err, "telegram send media")
 	}
 	return extractMessageID(upd), nil
+}
+
+// GetNotifyDefaults 拉取账号在 Telegram 官方客户端中的全局私聊与群聊默认通知静音设置。
+func (c *gotdLiveClient) GetNotifyDefaults(ctx context.Context) (NotifyDefaults, error) {
+	now := time.Now().UTC()
+	users, err := c.api.AccountGetNotifySettings(ctx, &tg.InputNotifyUsers{})
+	if err != nil {
+		return NotifyDefaults{}, wrapTGError(err, "telegram get users notify settings")
+	}
+	chats, err := c.api.AccountGetNotifySettings(ctx, &tg.InputNotifyChats{})
+	if err != nil {
+		return NotifyDefaults{}, wrapTGError(err, "telegram get chats notify settings")
+	}
+	return NotifyDefaults{
+		UsersMuted: parseMuteState(*users, now) == MuteMuted,
+		ChatsMuted: parseMuteState(*chats, now) == MuteMuted,
+	}, nil
+}
+
+// GetPeerMuteState 拉取指定单聊或群聊对端在 Telegram 中的三态静音覆写设置。
+func (c *gotdLiveClient) GetPeerMuteState(ctx context.Context, peer Peer) (MuteState, error) {
+	inputPeer, err := peer.toInputPeer()
+	if err != nil {
+		return MuteDefault, err
+	}
+	ns, err := c.api.AccountGetNotifySettings(ctx, &tg.InputNotifyPeer{Peer: inputPeer})
+	if err != nil {
+		return MuteDefault, wrapTGError(err, "telegram get peer notify settings")
+	}
+	return parseMuteState(*ns, time.Now().UTC()), nil
+}
+
+// SetPeerMuted 将指定单聊或群聊对端的静音状态写回 Telegram 官方客户端（静音时设为永久静音，取消静音时显式开启提醒）。
+func (c *gotdLiveClient) SetPeerMuted(ctx context.Context, peer Peer, muted bool) error {
+	inputPeer, err := peer.toInputPeer()
+	if err != nil {
+		return err
+	}
+	var settings tg.InputPeerNotifySettings
+	if muted {
+		settings.SetSilent(true)
+		settings.SetMuteUntil(math.MaxInt32)
+	} else {
+		settings.SetSilent(false)
+		settings.SetMuteUntil(0)
+	}
+	_, err = c.api.AccountUpdateNotifySettings(ctx, &tg.AccountUpdateNotifySettingsRequest{
+		Peer:     &tg.InputNotifyPeer{Peer: inputPeer},
+		Settings: settings,
+	})
+	if err != nil {
+		return wrapTGError(err, "telegram update notify settings")
+	}
+	return nil
+}
+
+// parseMuteState 将 MTProto PeerNotifySettings 解析为三态静音覆写值：
+// 显式静音或处于有效 mute_until 期内返回 MuteMuted，显式关闭或已取消返回 MuteUnmuted，未覆写时返回 MuteDefault。
+func parseMuteState(ns tg.PeerNotifySettings, now time.Time) MuteState {
+	if silent, ok := ns.GetSilent(); ok {
+		if silent {
+			return MuteMuted
+		}
+		if until, ok := ns.GetMuteUntil(); ok && int64(until) > now.Unix() {
+			return MuteMuted
+		}
+		return MuteUnmuted
+	}
+	if until, ok := ns.GetMuteUntil(); ok {
+		if int64(until) > now.Unix() {
+			return MuteMuted
+		}
+		return MuteUnmuted
+	}
+	return MuteDefault
+}
+
+// parseNotifyUpdate 将 MTProto UpdateNotifySettings 解析为单对话或全局默认静音变更事件。
+func parseNotifyUpdate(u *tg.UpdateNotifySettings, now time.Time) (NotifyUpdate, bool) {
+	if u == nil || u.Peer == nil {
+		return NotifyUpdate{}, false
+	}
+	state := parseMuteState(u.NotifySettings, now)
+	switch p := u.Peer.(type) {
+	case *tg.NotifyPeer:
+		key, peerType, _, ok := peerKeyFromTG(p.Peer)
+		if !ok {
+			return NotifyUpdate{}, false
+		}
+		return NotifyUpdate{
+			Scope:          NotifyScopePeer,
+			ExternalChatID: key,
+			IsGroup:        peerType == "chat" || peerType == "channel",
+			State:          state,
+		}, true
+	case *tg.NotifyUsers:
+		return NotifyUpdate{Scope: NotifyScopeUsers, State: state}, true
+	case *tg.NotifyChats:
+		return NotifyUpdate{Scope: NotifyScopeChats, State: state}, true
+	default:
+		return NotifyUpdate{}, false
+	}
 }
 
 // extractMessageID 从 MTProto 发送消息返回的 Updates 中提取真实消息编号。
