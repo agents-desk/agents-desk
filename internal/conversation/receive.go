@@ -92,6 +92,9 @@ func (a *Receive) EnsureExternalChat(ctx context.Context, sub identity.Subject, 
 				if err != nil {
 					return err
 				}
+				if err := contact.EnsureChannelOwner(ctx, tx, ch.TenantID, person.ID, ownerID, database.Now()); err != nil {
+					return err
+				}
 			}
 			at := inboundTime(p.LastMessageAt)
 			cm := new(ChatMeta)
@@ -794,6 +797,9 @@ func (a *Receive) receiveExternalChat(ctx context.Context, tx database.Tx, sub i
 	} else if !p.FromOwner || strings.TrimSpace(p.From) != "" {
 		person, contactCreated, err = contact.ResolveIdentityForAudience(ctx, tx, sub.Tenant, ch.ID, p.From, ch.EffectiveAudience(), contact.Profile{Name: p.FromName})
 		if err != nil {
+			return nil, err
+		}
+		if err := contact.EnsureChannelOwner(ctx, tx, ch.TenantID, person.ID, ownerID, database.Now()); err != nil {
 			return nil, err
 		}
 		if sub.Type == contact.Type && person.ID != sub.ID {
