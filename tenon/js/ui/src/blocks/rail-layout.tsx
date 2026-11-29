@@ -1,8 +1,8 @@
 // RailLayout：双栏导航的布局，适合以模块切换为主的应用，例如 SaaS 控制台、聊天工具。
-// 最左侧是模块的图标栏（标志、顶部快捷项、模块、用户菜单），旁边是当前模块的二级导航，二级导航可以收起；
-// 设置从用户菜单进入，二级导航换成按分组列出的设置项和搜索。窄屏时二级导航是抽屉。
+// 最左侧是模块的图标栏（标志、顶部快捷项、模块、底部设置入口与用户菜单），旁边是当前模块的二级导航，二级导航可以收起；
+// 进入设置时，二级导航展示按分组列出的设置项和可选搜索框。窄屏时二级导航是抽屉。
 // 导航来自路由的 staticData（title、icon、order），与 FrameLayout 相同：第一级是模块，模块下的页面在二级导航中，
-// 模块下的分组是二级导航中的一节；settings 路径下的页面不进图标栏。身份变化时只重新挂载页面（SessionBoundary）。
+// 模块下的分组是二级导航中的一节；settings 路径对应的设置模块固定显示在图标栏底部。身份变化时只重新挂载页面（SessionBoundary）。
 // 模块可以用 <Fill name="nav"> 放自己的二级导航（例如带数量的收件箱列表），staticData.fullBleed 的页面铺满内容区；
 // 二级导航的收起状态按账号保存，useCollapseNav 可以临时收起它，useNavControl 供页面感知与切换二级导航状态。
 
@@ -42,7 +42,7 @@ import {
   useRailSectionState,
   useSlotFilled,
 } from "../app/layout"
-import { firstPage, type MenuItem } from "../app/menu"
+import { firstPage, type MenuItem, normalizePath } from "../app/menu"
 import { NewVersionNotice } from "../app/version-notice"
 import { LoadingOverlay, useDelayedLoading } from "../components/loading"
 import { MenuBadge } from "../components/menu-badge"
@@ -54,10 +54,10 @@ import { Icon } from "../theme/icons"
 export interface RailLayoutProps {
   title: string // 应用的名称：图标栏顶部标志的说明
   logo?: ReactNode // 图标栏顶部的标志，默认是名称的首字
-  user?: ReactNode // 图标栏底部，通常是 <UserMenu position="right-end" />，其中放进入设置的菜单项
+  user?: ReactNode // 图标栏底部，通常是 <UserMenu position="right-end" />
   railTop?: ReactNode // 图标栏顶部（标志下方、模块列表上方）的快捷入口，例如全局搜索按钮
-  railBottom?: ReactNode // 图标栏底部（用户菜单上方）的附加操作
-  settings?: string // 设置页面所在的路径，默认 /settings：其下的页面不进图标栏，从用户菜单进入
+  railBottom?: ReactNode // 图标栏底部（设置入口与用户菜单上方）的附加操作
+  settings?: string // 设置页面所在的路径，默认 /settings：对应菜单存在时固定显示在图标栏底部（railBottom 下方、用户菜单上方）
   maxWidth?: number // 内容区的最大宽度，默认 1152；staticData.fullBleed 的页面铺满，不受它限制
   railWidth?: number // 最左侧模块图标栏的宽度，默认 56
   navWidth?: number // 二级导航的宽度，默认 260
@@ -232,8 +232,9 @@ export function RailLayout({
     setDrawer(false)
   }, [href])
 
-  const modules = menu.filter((m) => m.path !== settings)
-  const settingsGroup = menu.find((m) => m.path === settings)
+  const settingsPath = normalizePath(settings)
+  const modules = menu.filter((m) => m.path !== settingsPath)
+  const settingsGroup = menu.find((m) => m.path === settingsPath)
   const inSettings = !!settingsGroup && active[0] === settingsGroup.id
 
   const current = inSettings ? settingsGroup : (modules.find((m) => m.id === active[0]) ?? modules[0])
@@ -336,6 +337,45 @@ export function RailLayout({
     </>
   )
 
+  /** 渲染图标栏中的一个模块或底部设置按钮，共用高亮、徽标、Tooltip 与窄屏抽屉切换行为。 */
+  const renderRailButton = (m: MenuItem, isActive: boolean, fallbackIcon?: string) => {
+    // 当前模块存在二级导航且处于收起态时，鼠标移上去图标换成“展开”。
+    const expandHere = hasSecondary && isActive && !compact && !expanded
+    return (
+      <Tooltip key={m.id} label={expandHere ? t("tenon.common.expand") : m.title} position="right" openDelay={350}>
+        <UnstyledButton
+          className="tn-rail-module"
+          aria-label={m.title}
+          aria-current={isActive ? "page" : undefined}
+          data-expand={expandHere || undefined}
+          onClick={() => {
+            if (!isActive) {
+              const to = m.children ? firstPage(m.children) : m.path
+              if (to) void navigate({ to })
+              setOpen(true)
+            } else if (!hasSecondary) {
+              return
+            } else if (compact) {
+              setDrawer((d) => !d)
+            } else {
+              setOpen(true)
+            }
+          }}
+        >
+          <span className="tn-rail-module-icon">
+            <Icon name={m.icon ?? fallbackIcon} size={20} />
+          </span>
+          {m.badge !== undefined && (
+            <span className="tn-rail-module-badge">
+              <MenuBadge value={m.badge} />
+            </span>
+          )}
+          {expandHere && <IconLayoutSidebarLeftExpand className="tn-rail-module-expand" size={20} stroke={1.6} />}
+        </UnstyledButton>
+      </Tooltip>
+    )
+  }
+
   const vars = {
     "--tn-rail-rail": `${railWidth}px`,
     "--tn-rail-secondary": `${navWidth}px`,
@@ -352,54 +392,11 @@ export function RailLayout({
         </div>
         {railTop && <div className="tn-rail-top">{railTop}</div>}
         <Stack gap={6} align="center" className="tn-rail-modules">
-          {modules.map((m) => {
-            const isActive = !inSettings && current?.id === m.id
-            // 当前模块存在二级导航且处于收起态时，鼠标移上去图标换成“展开”。
-            const expandHere = hasSecondary && isActive && !compact && !expanded
-            return (
-              <Tooltip
-                key={m.id}
-                label={expandHere ? t("tenon.common.expand") : m.title}
-                position="right"
-                openDelay={350}
-              >
-                <UnstyledButton
-                  className="tn-rail-module"
-                  aria-label={m.title}
-                  aria-current={isActive ? "page" : undefined}
-                  data-expand={expandHere || undefined}
-                  onClick={() => {
-                    if (!isActive) {
-                      const to = m.children ? firstPage(m.children) : m.path
-                      if (to) void navigate({ to })
-                      setOpen(true)
-                    } else if (!hasSecondary) {
-                      return
-                    } else if (compact) {
-                      setDrawer((d) => !d)
-                    } else {
-                      setOpen(true)
-                    }
-                  }}
-                >
-                  <span className="tn-rail-module-icon">
-                    <Icon name={m.icon} size={20} />
-                  </span>
-                  {m.badge !== undefined && (
-                    <span className="tn-rail-module-badge">
-                      <MenuBadge value={m.badge} />
-                    </span>
-                  )}
-                  {expandHere && (
-                    <IconLayoutSidebarLeftExpand className="tn-rail-module-expand" size={20} stroke={1.6} />
-                  )}
-                </UnstyledButton>
-              </Tooltip>
-            )
-          })}
+          {modules.map((m) => renderRailButton(m, !inSettings && current?.id === m.id))}
         </Stack>
         <div className="tn-rail-footer">
           {railBottom}
+          {settingsGroup && renderRailButton(settingsGroup, inSettings, "settings")}
           {user}
         </div>
       </nav>

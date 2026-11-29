@@ -79,7 +79,7 @@
   }
 }
 
-/* ———————————————— 工作区切换器（RailLayout 顶部） ———————————————— */
+/* ———————————————— 工作区标识与切换菜单 ———————————————— */
 
 .desk-ws-trigger {
   position: relative;
@@ -97,27 +97,38 @@
   }
 }
 
-.desk-ws-trigger[data-active] {
-  background: var(--tn-rail-hover);
-}
-
 .desk-ws-trigger:focus-visible {
   outline: 2px solid var(--mantine-primary-color-filled);
   outline-offset: 2px;
 }
 
-.desk-ws-trigger-badge {
-  position: absolute;
-  right: 1px;
-  bottom: 1px;
-  display: grid;
-  width: 14px;
-  height: 14px;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--tn-surface);
-  border: 1px solid var(--tn-border-strong);
+.desk-ws-menu-trigger {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--mantine-radius-sm);
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+@media (hover: hover) {
+  .desk-ws-menu-trigger:hover {
+    background: var(--tn-hover);
+  }
+}
+
+.desk-ws-menu-trigger[data-active] {
+  background: var(--tn-hover);
+}
+
+.desk-ws-menu-trigger:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.desk-ws-menu-chevron {
   color: var(--tn-muted);
+  flex: none;
 }
 
 .desk-ws-header {

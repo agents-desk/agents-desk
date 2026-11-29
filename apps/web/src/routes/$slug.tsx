@@ -2,7 +2,7 @@ import { Alert, Button, Group, Stack, Text } from "@mantine/core"
 import { useDisclosure } from "@mantine/hooks"
 import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, type ErrorComponentProps, useNavigate } from "@tanstack/react-router"
-import { IconAlertTriangle, IconBell, IconSettings, IconWifiOff } from "@tabler/icons-react"
+import { IconAlertTriangle, IconBell, IconWifiOff } from "@tabler/icons-react"
 import {
   enterTenant,
   Fill,
@@ -30,7 +30,7 @@ import { RealtimeContext, useRealtime, useRealtimeState } from "../realtime"
 import { ShortcutsModal } from "../shortcuts-modal"
 import { memberStatusColor, StatusControl } from "../status"
 import { writeLastWorkspace } from "../workspace"
-import { WorkspaceSwitcher } from "../workspace-switcher"
+import { WorkspaceBrand, WorkspaceMenuSection } from "../workspace-switcher"
 
 // 工作区的布局路由：地址 /app/{slug}/ 中的 slug 就是当前工作区。进入时会话身份切换到这个工作区，
 // 再读取工作区和成员的权限：不是成员（含 slug 不存在）时是 404，工作区停用时是 403，由 TenantError 显示当前身份与切换账号入口。
@@ -236,9 +236,9 @@ function TenantLayout() {
     )
   }
 
-  // 左上角由 WorkspaceSwitcher 管理工作区切换与工作区入口，左下角个人菜单聚焦个人设置、在线状态与退出登录。
+  // 左上角展示当前工作区标识，左侧图标栏底部固定展示统一设置入口，
+  // 左下角个人菜单承接切换工作区、主题、在线状态与退出登录。
   const settings = `/${tenant.slug}/settings`
-  const items = [{ label: t("nav.settings"), icon: <IconSettings size={16} />, to: settings }]
   const statusColor = myStatus.data ? memberStatusColor[myStatus.data.status] : undefined
 
   return (
@@ -247,7 +247,7 @@ function TenantLayout() {
         <RailLayout
           title={tenant.name}
           titleBadge={unread}
-          logo={<WorkspaceSwitcher tenant={tenant} impersonation={Boolean(impersonation)} />}
+          logo={<WorkspaceBrand tenant={tenant} />}
           settings={settings}
           navWidth={200}
           compactQuery={NARROW_QUERY}
@@ -261,15 +261,15 @@ function TenantLayout() {
               avatar={user.data?.avatar_url || undefined}
               statusColor={statusColor}
               position="right-end"
-              items={items}
               logout={logout}
             />
           }
         />
         <CommandPalette slug={tenant.slug} impersonation={Boolean(impersonation)} onShowShortcuts={shortcutsHandlers.open} />
         <ShortcutsModal opened={shortcutsOpened} onClose={shortcutsHandlers.close} onToggle={shortcutsHandlers.toggle} />
-        {/* 个人菜单中切换我在这个工作区的在线状态 */}
+        {/* 个人菜单中切换当前工作区与我在这个工作区的在线状态 */}
         <Fill name="user-menu">
+          <WorkspaceMenuSection tenant={tenant} impersonation={Boolean(impersonation)} />
           <div className="tn-menu-section">
             <StatusControl />
           </div>
