@@ -132,7 +132,6 @@ export const required = {
     note: ["conversations:reply"],
     priority: ["conversations:reply"],
     read: ["conversations:read"],
-    readAll: ["conversations:read"],
     reopen: ["conversations:reply"],
     reply: ["conversations:reply"],
     retry: ["conversations:reply"],
@@ -142,7 +141,6 @@ export const required = {
     tagAdd: ["conversations:reply"],
     tagRemove: ["conversations:reply"],
     unmarkSpam: ["conversations:reply"],
-    unreadList: ["conversations:read"],
   },
   external: {
     groupList: ["channels:read"],

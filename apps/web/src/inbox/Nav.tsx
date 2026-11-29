@@ -6,7 +6,6 @@ import {
   IconAlertOctagon,
   IconArrowForwardUp,
   IconAt,
-  IconBell,
   IconClockCheck,
   IconDots,
   IconFilter,
@@ -85,7 +84,6 @@ export function InboxNav(): ReactNode {
   const d = inbox.data
 
   // 当前打开的是哪一类分组：匹配到的子路由给出它的地址参数，其余为空
-  const unreadRoute = useMatch({ from: "/$slug/inbox/unread", shouldThrow: false })
   const conversations = useMatch({ from: "/$slug/inbox/_conversations", shouldThrow: false })
   const tickets = useMatch({ from: "/$slug/inbox/tickets", shouldThrow: false })
   const chats = useMatch({ from: "/$slug/inbox/chat", shouldThrow: false })
@@ -218,20 +216,12 @@ export function InboxNav(): ReactNode {
 
   const views = d?.views ?? []
   const aiEnabled = useAiWorkspaceEnabled()
-  const unreadTotal = d?.unread ?? 0
   const ticketSectionUnread = d?.tickets.unread ?? 0
+  const ticketOtherUnread = ticketSectionUnread > (d?.tickets.mine_unread ?? 0)
 
   return (
     <>
       <Fill name="nav">
-        <NavLink
-          key="unread"
-          label={t("inbox.box_unread")}
-          leftSection={<IconBell size={16} stroke={1.6} />}
-          rightSection={<MenuBadge value={unreadTotal > 0 ? unreadTotal : undefined} max={99} />}
-          active={Boolean(unreadRoute)}
-          onClick={() => void navigate({ to: "/$slug/inbox/unread", params: { slug } })}
-        />
         {item("mine", t("inbox.box_mine"), <IconInbox size={16} stroke={1.6} />, d?.mine, (d?.mine_unread ?? 0) > 0)}
         {item("mentions", t("inbox.box_mentions"), <IconAt size={16} stroke={1.6} />, d?.mentions)}
         {item("unassigned", t("inbox.box_unassigned"), <IconUserQuestion size={16} stroke={1.6} />, d?.unassigned)}
@@ -284,7 +274,11 @@ export function InboxNav(): ReactNode {
           title={
             <Group gap={6} wrap="nowrap">
               <span>{t("tickets.nav_section")}</span>
-              {ticketSectionUnread > 0 && <MenuBadge value={true} />}
+              {ticketSectionUnread > 0 && (
+                <span className="inbox-section-unread">
+                  <MenuBadge value={true} />
+                </span>
+              )}
             </Group>
           }
           collapsible
@@ -307,7 +301,7 @@ export function InboxNav(): ReactNode {
         >
           {ticketItem("mine", t("tickets.box_mine"), <IconTicket size={16} stroke={1.6} />, d?.tickets.mine, (d?.tickets.mine_unread ?? 0) > 0)}
           {ticketItem("unassigned", t("tickets.box_unassigned"), <IconUserQuestion size={16} stroke={1.6} />, d?.tickets.unassigned)}
-          {ticketItem("all", t("tickets.box_all"), <IconListDetails size={16} stroke={1.6} />, d?.tickets.all)}
+          {ticketItem("all", t("tickets.box_all"), <IconListDetails size={16} stroke={1.6} />, d?.tickets.all, ticketOtherUnread)}
         </RailSection>
 
         <ChatSections active={activeChat} onSelect={navigateChat} onNewChat={() => setNewChatOpen(true)} />

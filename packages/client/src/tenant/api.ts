@@ -1537,54 +1537,6 @@ export interface ConversationTranslation {
   text: string
 }
 
-export interface ConversationUnreadItemDTO {
-  /** 服务对象类型 */
-  audience?: ChannelAudience
-  /** 来源或所属渠道 */
-  channel?: ChannelSummary
-  /** 聊天模式：direct（单聊）或 group（群聊） */
-  chat_mode?: ChatMode
-  /** 聊天范围：internal（内部聊天）或 external（商务沟通） */
-  chat_scope?: ChatScope
-  /** 对方联系人概要 */
-  contact?: ContactSummary
-  /** 外部群概要 */
-  external_group?: ExtgroupSummary
-  id: string
-  /** 会话类型：service（客服会话）、ticket（工单）或 chat（聊天） */
-  kind: ConversationKind
-  last_message_at: string
-  last_seq: number
-  /** 是否存在尚未读到的 @我 提及 */
-  mentioned?: boolean
-  /** 内部单聊对方成员资料 */
-  peer?: ConversationChatParticipantDTO
-  /** 最近一条消息或备注的文字摘要 */
-  preview: string
-  /** 最近一条消息或备注的发起者 */
-  preview_actor?: ConversationActor
-  /** 最近一条消息附带的附件摘要 */
-  preview_attachment?: ConversationPreviewAttachment
-  /** 缺少当前成员语言译文的最新消息 ID */
-  preview_item_id?: string
-  /** 最新消息是否已撤回 */
-  preview_recalled?: boolean
-  /** 最新消息是否尚缺当前成员语言的译文 */
-  preview_untranslated?: boolean
-  /** 优先级 */
-  priority?: ConversationPriority
-  /** 工单编号（仅工单有值） */
-  ticket_number?: number
-  /** 工单状态（仅工单有值） */
-  ticket_status?: TicketStatus
-  /** 主标题：工单标题、群聊名称或聊天对象名称 */
-  title: string
-  /** 未读消息或内部备注条数 */
-  unread_count: number
-  /** 客服会话开始等待回复的时间 */
-  waiting_since?: string
-}
-
 export interface ConversationUpdateChatParams {
   /** 新的群聊名称 */
   name: string
@@ -1698,12 +1650,6 @@ export interface CursorConversationDTO {
 
 export interface CursorConversationTicketDTO {
   items: ConversationTicketDTO[]
-  /** Pass as cursor to fetch the next page. Absent on the last page. */
-  next_cursor?: string
-}
-
-export interface CursorConversationUnreadItemDTO {
-  items: ConversationUnreadItemDTO[]
   /** Pass as cursor to fetch the next page. Absent on the last page. */
   next_cursor?: string
 }
@@ -3618,14 +3564,6 @@ export interface ConversationSearchInput {
   tag_id?: string
 }
 
-/** conversation-unread-list 的参数。 */
-export interface ConversationUnreadListInput {
-  /** Opaque cursor from next_cursor of the previous page. Omit for the first page. */
-  cursor?: string
-  /** Items per page. */
-  per_page?: number
-}
-
 /** external-group-list 的参数。 */
 export interface ExternalGroupListInput {
   /** 可选：按渠道筛选 */
@@ -4537,13 +4475,6 @@ export function createClient(options: ClientOptions) {
       read: (id: string, body: ConversationReadInputBody): Promise<void> =>
         rt.request<void>({ method: "POST", path: `/conversations/${encodeURIComponent(id)}/read`, body }),
       /**
-       * 全部未读标为已读
-       *
-       * POST /inbox/unread/read-all
-       */
-      readAll: (): Promise<void> =>
-        rt.request<void>({ method: "POST", path: `/inbox/unread/read-all` }),
-      /**
        * 重新打开
        *
        * POST /conversations/{id}/reopen
@@ -4606,13 +4537,6 @@ export function createClient(options: ClientOptions) {
        */
       unmarkSpam: (id: string): Promise<ConversationDTO> =>
         rt.request<ConversationDTO>({ method: "POST", path: `/conversations/${encodeURIComponent(id)}/unspam` }),
-      /**
-       * 统一未读会话列表
-       *
-       * GET /inbox/unread
-       */
-      unreadList: (input: ConversationUnreadListInput = {}): Promise<CursorConversationUnreadItemDTO> =>
-        rt.request<CursorConversationUnreadItemDTO>({ method: "GET", path: `/inbox/unread`, query: { "cursor": input["cursor"], "per_page": input["per_page"] } }),
     },
     /** operationId 以 external- 开头的接口。 */
     external: {

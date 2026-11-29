@@ -308,12 +308,11 @@ func TestTimelineLatestAndAround(t *testing.T) {
 	}
 }
 
-// TestUnifiedUnreadMuteAndBusinessChannels 验证第一性原理收件箱未读体系：
-//   - 统一未读列表 ListUnread 与 Inbox.Unread 严格 1:1 守恒，并同步给出 MineUnread / Tickets.MineUnread / Tickets.Unread；
-//   - 商务沟通按具体个人商务渠道汇总未读会话数（Channels[].UnreadChats），且同时包含本人渠道与协作渠道；
-//   - SetMute 静音后排除普通未读红标与 ListUnread，但明确 @我 穿透静音；取消静音后恢复；
-//   - MarkAllRead 一键全部标为已读后所有红标与 ListUnread 归零，且严格跨工作区隔离。
-func TestUnifiedUnreadMuteAndBusinessChannels(t *testing.T) {
+// TestInboxUnreadMuteAndBusinessChannels 验证收件箱分区未读红标、分渠道商务未读数与静音免打扰：
+//   - Inbox.Unread 与 MineUnread / Tickets.MineUnread / Tickets.Unread 以及聊天未读守恒；
+//   - 商务沟通按具体个人商务渠道汇总未读会话数（Channels[].UnreadChats），包含本人渠道与协作渠道；
+//   - SetMute 静音后排除普通未读红标与提醒，但明确 @我 穿透静音；取消静音后恢复，且严格跨工作区隔离。
+func TestInboxUnreadMuteAndBusinessChannels(t *testing.T) {
 	t.Parallel()
 	env := apptest.New(t)
 	ctx := context.Background()
@@ -383,10 +382,8 @@ func TestUnifiedUnreadMuteAndBusinessChannels(t *testing.T) {
 	recv := conversation.NewReceive(env.DB, reg, down)
 	assign := conversation.NewAssign(env.DB, down)
 	getInbox := conversation.NewGetInbox(env.DB)
-	listUnread := conversation.NewListUnread(env.DB, env.Files)
 	getChatUnread := conversation.NewGetChatUnread(env.DB)
 	setMute := conversation.NewSetMute(env.DB, nil)
-	markAllRead := conversation.NewMarkAllRead(env.DB, nil)
 	sendChat := conversation.NewSendChatMessage(env.DB, down)
 	getChat := conversation.NewGetChat(env.DB, env.Files)
 
@@ -426,25 +423,17 @@ func TestUnifiedUnreadMuteAndBusinessChannels(t *testing.T) {
 	if _, err := recv.Handle(ctx, sysA, conversation.ReceiveParams{ChannelID: bizCh1.ID, From: "tg-c1", FromName: "TG客户1", Text: "second msg"}); err != nil {
 		t.Fatal(err)
 	}
-	biz2, err := recv.Handle(ctx, sysA, conversation.ReceiveParams{ChannelID: bizCh2.ID, From: "tg-c2", FromName: "TG客户2", Text: "hello tg2"})
-	if err != nil {
+	if _, err := recv.Handle(ctx, sysA, conversation.ReceiveParams{ChannelID: bizCh2.ID, From: "tg-c2", FromName: "TG客户2", Text: "hello tg2"}); err != nil {
 		t.Fatal(err)
 	}
 
-	// 验证顶层 Inbox.Unread 与分项、ListUnread 严格 1:1 守恒（共 5 条）
+	// 验证顶层 Inbox.Unread 与分项守恒（共 5 条）
 	inboxDTO, err := getInbox.Handle(ctx, subAlice)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if inboxDTO.Unread != 5 || inboxDTO.MineUnread != 1 || inboxDTO.Tickets.MineUnread != 1 || inboxDTO.Tickets.Unread != 1 {
 		t.Fatalf("Inbox 未读分项不符：%+v", inboxDTO)
-	}
-	unreadPage, err := listUnread.Handle(ctx, subAlice, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(unreadPage.Items) != 5 {
-		t.Fatalf("ListUnread 应与 Inbox.Unread 守恒为 5，实际 %d", len(unreadPage.Items))
 	}
 
 	// 验证分商务渠道未读会话数：TG1 有 2 条消息但只计 1 个未读会话，TG2 计 1 个未读会话
@@ -476,7 +465,7 @@ func TestUnifiedUnreadMuteAndBusinessChannels(t *testing.T) {
 		t.Fatalf("跨工作区静音应返回 ErrNotFound，实际：%v", err)
 	}
 
-	// 3. Alice 静音 TG1 会话与内部群聊：DTO.Muted=true，红标与 ListUnread 立刻减少 2，TG1 渠道未读归零
+	// 3. Alice 静音 TG1 会话与内部群聊：DTO.Muted=true，红标立刻减少 2，TG1 渠道未读归零
 	if err := setMute.Handle(ctx, subAlice, biz1.ConversationID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -493,13 +482,6 @@ func TestUnifiedUnreadMuteAndBusinessChannels(t *testing.T) {
 	}
 	if inboxAfterMute.Unread != 3 {
 		t.Fatalf("静音 2 个聊天后 Unread 应为 3，实际 %d", inboxAfterMute.Unread)
-	}
-	unreadAfterMute, err := listUnread.Handle(ctx, subAlice, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(unreadAfterMute.Items) != 3 {
-		t.Fatalf("静音 2 个聊天后 ListUnread 应为 3，实际 %d", len(unreadAfterMute.Items))
 	}
 	chatUnreadAfterMute, err := getChatUnread.Handle(ctx, subAlice)
 	if err != nil {
@@ -540,21 +522,8 @@ func TestUnifiedUnreadMuteAndBusinessChannels(t *testing.T) {
 	if inboxAfterMention.Unread != 4 {
 		t.Fatalf("静音群聊中 @我 应穿透静音使 Unread=4，实际 %d", inboxAfterMention.Unread)
 	}
-	unreadAfterMention, err := listUnread.Handle(ctx, subAlice, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	foundMentioned := false
-	for _, it := range unreadAfterMention.Items {
-		if it.ID == grp.ID && it.Mentioned {
-			foundMentioned = true
-		}
-	}
-	if !foundMentioned {
-		t.Fatalf("静音群聊中 @我 未在 ListUnread 中标出 Mentioned=true")
-	}
 
-	// 5. 取消静音 TG1 后恢复计入未读
+	// 5. 取消静音 TG1 后恢复计入未读，且不影响其他成员（Bob 的协作未读仍为 1）
 	if err := setMute.Handle(ctx, subAlice, biz1.ConversationID, false); err != nil {
 		t.Fatal(err)
 	}
@@ -565,28 +534,11 @@ func TestUnifiedUnreadMuteAndBusinessChannels(t *testing.T) {
 	if inboxAfterUnmute.Unread != 5 {
 		t.Fatalf("取消静音后 Unread 应恢复为 5，实际 %d", inboxAfterUnmute.Unread)
 	}
-
-	// 6. 一键全部标为已读后全部归零，且不影响其他成员（Bob 的协作未读仍为 1）
-	if err := markAllRead.Handle(ctx, subAlice); err != nil {
-		t.Fatal(err)
-	}
-	inboxAfterReadAll, err := getInbox.Handle(ctx, subAlice)
+	bobAfterUnmute, err := getChatUnread.Handle(ctx, subBob)
 	if err != nil {
 		t.Fatal(err)
 	}
-	unreadAfterReadAll, err := listUnread.Handle(ctx, subAlice, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if inboxAfterReadAll.Unread != 0 || len(unreadAfterReadAll.Items) != 0 {
-		t.Fatalf("全部已读后应归零：inbox=%d list=%d", inboxAfterReadAll.Unread, len(unreadAfterReadAll.Items))
-	}
-	_ = biz2
-	bobAfterAliceReadAll, err := getChatUnread.Handle(ctx, subBob)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bobAfterAliceReadAll.ExternalUnreadChats != 1 {
-		t.Fatalf("Alice 全部已读不应影响 Bob 未读：%+v", bobAfterAliceReadAll)
+	if bobAfterUnmute.ExternalUnreadChats != 1 {
+		t.Fatalf("Alice 静音切换不应影响 Bob 未读：%+v", bobAfterUnmute)
 	}
 }

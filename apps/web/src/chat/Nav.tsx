@@ -60,7 +60,11 @@ export function ChatSections({
         title={
           <Group gap={6} wrap="nowrap">
             <span>{t("chat.internal_section")}</span>
-            {internalUnread > 0 && <MenuBadge value={true} />}
+            {internalUnread > 0 && (
+              <span className="inbox-section-unread">
+                <MenuBadge value={true} />
+              </span>
+            )}
           </Group>
         }
         collapsible
@@ -99,7 +103,11 @@ export function ChatSections({
           title={
             <Group gap={6} wrap="nowrap">
               <span>{t("chat.business_section")}</span>
-              {externalUnread > 0 && <MenuBadge value={true} />}
+              {externalUnread > 0 && (
+                <span className="inbox-section-unread">
+                  <MenuBadge value={true} />
+                </span>
+              )}
             </Group>
           }
           collapsible

@@ -1,5 +1,15 @@
 /* 收件箱业务样式：分栏骨架、顶栏与工具条由 @go-tenon/ui 的 Pane 体系提供，此处仅保留聊天领域语义样式。 */
 
+/* 可折叠导航分组标题的未读红点：仅在分组收起时显示，展开后由组内子项直接提示 */
+.inbox-section-unread {
+  display: inline-flex;
+  align-items: center;
+}
+
+.tn-rail-section-title[data-opened] .inbox-section-unread {
+  display: none;
+}
+
 /* 二级导航中的视图项：平时显示计数，悬停或键盘聚焦且可编辑时平滑切出操作菜单 */
 .inbox-view-row {
   position: relative;

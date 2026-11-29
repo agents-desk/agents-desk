@@ -522,12 +522,6 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "conversation"),
       }),
-      /** POST /inbox/unread/read-all */
-      readAll: () => ({
-        mutationFn: () => client.conversation.readAll(),
-        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
-          invalidate(context, "conversation"),
-      }),
       /** POST /conversations/{id}/reopen */
       reopen: () => ({
         mutationFn: (variables: Parameters<Client["conversation"]["reopen"]>[0]) => client.conversation.reopen(variables),
@@ -579,11 +573,6 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         mutationFn: (variables: Parameters<Client["conversation"]["unmarkSpam"]>[0]) => client.conversation.unmarkSpam(variables),
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "conversation"),
-      }),
-      /** GET /inbox/unread */
-      unreadList: (...args: Parameters<Client["conversation"]["unreadList"]>) => ({
-        queryKey: key("conversation", "unreadList", ...args),
-        queryFn: () => client.conversation.unreadList(...args),
       }),
     },
     external: {

@@ -161,7 +161,6 @@ export function ChatView({
       void tenantApi.conversation.read(id, { seq }).then(() => {
         void queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() })
         void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.inbox().queryKey })
-        void queryClient.invalidateQueries({ queryKey: [...kit.queries.conversation.key(), "unread-list"] })
       })
     },
   })

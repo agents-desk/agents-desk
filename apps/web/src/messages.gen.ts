@@ -832,7 +832,6 @@ export const messages = {
     "inbox.box_mine": "Mine",
     "inbox.box_spam": "Spam",
     "inbox.box_unassigned": "Unassigned",
-    "inbox.box_unread": "Unread",
     "inbox.bulk_assigned": "Assigned {{.n}} conversations",
     "inbox.bulk_closed": "Closed {{.n}} conversations",
     "inbox.bulk_failed": "{{.n}} conversations failed: {{.reason}}",
@@ -925,12 +924,10 @@ export const messages = {
     "inbox.macro_warn_tag_missing": "Some tags were deleted and skipped",
     "inbox.macro_warn_team_disabled": "Team inbox “{{.name}}” is disabled; assignment skipped",
     "inbox.macro_warn_team_missing": "Target team inbox was deleted; assignment skipped",
-    "inbox.mark_all_read": "Mark all read",
     "inbox.mark_spam": "Mark spam",
     "inbox.mark_spam_also_block": "Also block this contact from sending future messages",
     "inbox.mark_spam_confirm": "Mark conversation as spam?",
     "inbox.mark_spam_desc": "The conversation will close and be excluded from regular inboxes, search, and reports.",
-    "inbox.marked_all_read": "Marked all as read",
     "inbox.marked_spam": "Marked as spam",
     "inbox.media_load_file": "Click to fetch attachment",
     "inbox.media_load_video": "Click to load video",
@@ -1035,7 +1032,6 @@ export const messages = {
     "inbox.sort": "Sort",
     "inbox.sort_recent": "Recent activity",
     "inbox.sort_waiting": "Waiting time",
-    "inbox.source_service": "Support",
     "inbox.spam_badge": "Spam",
     "inbox.spam_banner": "This conversation is marked as spam and excluded from regular inboxes and reports.",
     "inbox.status": "Status",
@@ -1067,10 +1063,6 @@ export const messages = {
     "inbox.unmarked_spam": "Removed from spam",
     "inbox.unmute": "Unmute notifications",
     "inbox.unmuted_done": "Conversation unmuted",
-    "inbox.unread_empty": "All caught up",
-    "inbox.unread_empty_hint": "You have no unread conversations",
-    "inbox.unread_pick": "Select an unread conversation",
-    "inbox.unread_pick_hint": "Shows all unread support chats, @mentions, tickets, internal chats, and business messages",
     "inbox.view_correction": "View correction",
     "inbox.view_image": "View image",
     "inbox.view_original": "View original",
@@ -2890,7 +2882,6 @@ export const messages = {
     "inbox.box_mine": "我的",
     "inbox.box_spam": "垃圾会话",
     "inbox.box_unassigned": "未指派",
-    "inbox.box_unread": "未读",
     "inbox.bulk_assigned": "已指派 {{.n}} 个会话",
     "inbox.bulk_closed": "已关闭 {{.n}} 个会话",
     "inbox.bulk_failed": "{{.n}} 个会话没有成功：{{.reason}}",
@@ -2983,12 +2974,10 @@ export const messages = {
     "inbox.macro_warn_tag_missing": "部分标签已删除，已跳过",
     "inbox.macro_warn_team_disabled": "团队收件箱“{{.name}}”已停用，已跳过指派",
     "inbox.macro_warn_team_missing": "目标团队收件箱已删除，已跳过指派",
-    "inbox.mark_all_read": "全部已读",
     "inbox.mark_spam": "标记垃圾",
     "inbox.mark_spam_also_block": "同时拉黑该联系人，不再接收其消息",
     "inbox.mark_spam_confirm": "标记为垃圾会话？",
     "inbox.mark_spam_desc": "标记后会话将自动关闭，从常规收件箱、搜索与统计报表中排除。",
-    "inbox.marked_all_read": "已将全部未读标为已读",
     "inbox.marked_spam": "已标记为垃圾会话",
     "inbox.media_load_file": "点击下载附件",
     "inbox.media_load_video": "点击加载视频",
@@ -3093,7 +3082,6 @@ export const messages = {
     "inbox.sort": "排序",
     "inbox.sort_recent": "最近活动",
     "inbox.sort_waiting": "等待时长",
-    "inbox.source_service": "客服",
     "inbox.spam_badge": "垃圾会话",
     "inbox.spam_banner": "此会话已标记为垃圾并自动关闭，不计入收件箱与报表统计。",
     "inbox.status": "状态",
@@ -3125,10 +3113,6 @@ export const messages = {
     "inbox.unmarked_spam": "已移出垃圾箱",
     "inbox.unmute": "取消静音免打扰",
     "inbox.unmuted_done": "已取消静音免打扰",
-    "inbox.unread_empty": "已全部读完",
-    "inbox.unread_empty_hint": "当前没有与你相关的未读会话",
-    "inbox.unread_pick": "选择一条未读会话",
-    "inbox.unread_pick_hint": "这里汇集指派给你的客服会话、@我、工单、内部聊天与商务沟通的未读消息",
     "inbox.view_correction": "查看更正",
     "inbox.view_image": "查看大图",
     "inbox.view_original": "查看原文",
@@ -4951,7 +4935,6 @@ export type MessageId =
   | "inbox.box_mine"
   | "inbox.box_spam"
   | "inbox.box_unassigned"
-  | "inbox.box_unread"
   | "inbox.bulk_assigned"
   | "inbox.bulk_closed"
   | "inbox.bulk_failed"
@@ -5044,12 +5027,10 @@ export type MessageId =
   | "inbox.macro_warn_tag_missing"
   | "inbox.macro_warn_team_disabled"
   | "inbox.macro_warn_team_missing"
-  | "inbox.mark_all_read"
   | "inbox.mark_spam"
   | "inbox.mark_spam_also_block"
   | "inbox.mark_spam_confirm"
   | "inbox.mark_spam_desc"
-  | "inbox.marked_all_read"
   | "inbox.marked_spam"
   | "inbox.media_load_file"
   | "inbox.media_load_video"
@@ -5154,7 +5135,6 @@ export type MessageId =
   | "inbox.sort"
   | "inbox.sort_recent"
   | "inbox.sort_waiting"
-  | "inbox.source_service"
   | "inbox.spam_badge"
   | "inbox.spam_banner"
   | "inbox.status"
@@ -5186,10 +5166,6 @@ export type MessageId =
   | "inbox.unmarked_spam"
   | "inbox.unmute"
   | "inbox.unmuted_done"
-  | "inbox.unread_empty"
-  | "inbox.unread_empty_hint"
-  | "inbox.unread_pick"
-  | "inbox.unread_pick_hint"
   | "inbox.view_correction"
   | "inbox.view_image"
   | "inbox.view_original"

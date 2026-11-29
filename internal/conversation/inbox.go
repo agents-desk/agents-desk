@@ -317,8 +317,8 @@ func (a *GetInbox) Handle(ctx context.Context, sub identity.Subject) (*InboxDTO,
 		return nil, errors.Wrap(err, "count waiting approval inbox")
 	}
 
-	// 与当前成员相关的未读会话总数及各分区未读（与 GET /inbox/unread 完全一致）：
-	// 排除已静音且无未读 @我 的会话，保证左侧图标栏、顶部「未读」与各分区红标严格守恒。
+	// 与当前成员相关的未读会话总数及各分区未读：
+	// 排除已静音且无未读 @我 的会话，保证左侧图标栏与各分区红标严格守恒。
 	if sub.Type == member.Type {
 		args := make([]any, 0, len(unreadScopeArgs(sub))+11)
 		args = append(args,
@@ -342,6 +342,62 @@ func (a *GetInbox) Handle(ctx context.Context, sub identity.Subject) (*InboxDTO,
 		}
 	}
 	return &out, nil
+}
+
+// unreadScopeSQL 是“与当前成员相关且触发红标的未读会话”条件，
+// 要求调用方将 conversations 别名为 c，并左连接 conversation_reads r 与 conversation_mutes cmute。
+// 规则：未读的 @我 穿透静音；其余（指派给我的打开客服会话、指派给我的未解决工单、我参与的聊天）仅在未静音时计入。
+const unreadScopeSQL = `
+	c.tenant_id = ?
+	AND c.last_seq > coalesce(r.last_read_seq, 0)
+	AND (
+		(
+			(
+				(c.kind IN (?, ?) AND c.spam_at IS NULL)
+				OR (c.kind = ? AND EXISTS (
+					SELECT 1 FROM conversation_participants cp
+					WHERE cp.conversation_id = c.id AND cp.participant_type = ? AND cp.participant_id = ? AND cp.left_at IS NULL
+				))
+			)
+			AND EXISTS (
+				SELECT 1 FROM conversation_mentions m
+				WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id AND m.member_id = ?
+					AND m.seq > coalesce(r.last_read_seq, 0)
+			)
+		)
+		OR (
+			cmute.conversation_id IS NULL
+			AND (
+				(c.kind = ? AND c.status = ? AND c.spam_at IS NULL AND c.assignee_type = ? AND c.assignee_id = ?)
+				OR (c.kind = ? AND c.status <> ? AND c.assignee_type = ? AND c.assignee_id = ?)
+				OR (c.kind = ? AND EXISTS (
+					SELECT 1 FROM conversation_participants cp
+					WHERE cp.conversation_id = c.id AND cp.participant_type = ? AND cp.participant_id = ? AND cp.left_at IS NULL
+				))
+			)
+		)
+	)
+	AND EXISTS (
+		SELECT 1 FROM timeline_items t
+		WHERE t.conversation_id = c.id
+			AND t.seq > coalesce(r.last_read_seq, 0)
+			AND t.kind IN (?, ?)
+			AND t.actor_type <> ?
+			AND NOT (t.actor_type = ? AND t.actor_id = ?)
+	)`
+
+// unreadScopeArgs 返回与 unreadScopeSQL 占位符严格一一对应的绑定参数。
+func unreadScopeArgs(sub identity.Subject) []any {
+	return []any{
+		sub.Tenant,
+		Service, Ticket,
+		Chat, MemberActor, sub.ID,
+		sub.ID,
+		Service, Open, MemberActor, sub.ID,
+		Ticket, TicketResolved, MemberActor, sub.ID,
+		Chat, MemberActor, sub.ID,
+		Message, Note, SystemActor, MemberActor, sub.ID,
+	}
 }
 
 // HTTP 处理 GET /t/{slug}/api/inbox。

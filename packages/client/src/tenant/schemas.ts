@@ -562,23 +562,6 @@ export const schemas = {
         "$ref": "#/components/schemas/ConversationAddTagInputBody"
       },
     },
-    unreadList: {
-      query: {
-        "properties": {
-          "cursor": {
-            "type": "string"
-          },
-          "per_page": {
-            "default": 20,
-            "format": "int64",
-            "maximum": 100,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
-    },
   },
   external: {
     groupList: {

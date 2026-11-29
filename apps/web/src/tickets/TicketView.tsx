@@ -109,7 +109,6 @@ export function TicketView({ id, tenantId, back }: { id: string; tenantId: strin
         void queryClient.invalidateQueries({ queryKey: kit.queries.ticket.get(id).queryKey })
         void queryClient.invalidateQueries({ queryKey: [...kit.queries.ticket.key(), "list"] })
         void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.inbox().queryKey })
-        void queryClient.invalidateQueries({ queryKey: [...kit.queries.conversation.key(), "unread-list"] })
       })
     },
   })
