@@ -432,9 +432,10 @@ export const messages = {
     "chat.auto_translate_on": "Auto-translate is on (click to turn off)",
     "chat.business_colleagues": "Collaborators",
     "chat.business_colleagues_hint": "Invited teammates can view history, leave internal notes, or reply on this thread.",
-    "chat.business_details": "Business chat details",
+    "chat.business_contact_details": "Contact details",
     "chat.business_empty": "No business chats yet — create a web chat link or connect a Telegram account",
     "chat.business_external_members": "External members",
+    "chat.business_group_details": "Group details",
     "chat.business_info": "Chat info",
     "chat.business_manage": "Manage business channels",
     "chat.business_note_hint": "Visible only to workspace collaborators, never sent externally",
@@ -2490,9 +2491,10 @@ export const messages = {
     "chat.auto_translate_on": "自动翻译已开启（点击关闭）",
     "chat.business_colleagues": "协作成员",
     "chat.business_colleagues_hint": "同事加入后可以查看历史记录、写内部备注和回复。",
-    "chat.business_details": "商务沟通详情",
+    "chat.business_contact_details": "联系人详情",
     "chat.business_empty": "还没有商务沟通，可以创建网页商务链接或绑定 Telegram 个人号",
     "chat.business_external_members": "外部群成员",
+    "chat.business_group_details": "群聊详情",
     "chat.business_info": "沟通信息",
     "chat.business_manage": "管理商务渠道",
     "chat.business_note_hint": "仅工作区协作成员可见",
@@ -4551,9 +4553,10 @@ export type MessageId =
   | "chat.auto_translate_on"
   | "chat.business_colleagues"
   | "chat.business_colleagues_hint"
-  | "chat.business_details"
+  | "chat.business_contact_details"
   | "chat.business_empty"
   | "chat.business_external_members"
+  | "chat.business_group_details"
   | "chat.business_info"
   | "chat.business_manage"
   | "chat.business_note_hint"

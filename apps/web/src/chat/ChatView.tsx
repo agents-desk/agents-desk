@@ -225,7 +225,15 @@ export function ChatView({
           : t("chat.status_away")
   }
 
-  const detailsLabel = t(isExternal ? "chat.business_details" : chat.mode === "group" ? "chat.group_settings" : "chat.peer_details")
+  const detailsLabel = t(
+    isExternal
+      ? chat.mode === "group"
+        ? "chat.business_group_details"
+        : "chat.business_contact_details"
+      : chat.mode === "group"
+        ? "chat.group_settings"
+        : "chat.peer_details",
+  )
 
   return (
     <Group gap={0} h="100%" wrap="nowrap" align="stretch" style={{ flex: 1, minWidth: 0 }}>
