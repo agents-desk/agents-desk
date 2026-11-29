@@ -131,7 +131,11 @@ export function ContactDirectory({
   const tagChoices = tags.map((tg) => ({ value: tg.id, label: tg.name }))
   const activeLanguages = summary.data?.languages ?? []
   const sorts = kit.enums.ContactSort.values.map((v) => ({ value: v, label: kit.label("ContactSort", v) }))
-  const showPartnerOwnerScope = !search.view && search.audience === "partner" && !search.verified
+  const showPartnerOwnerScope =
+    !search.view &&
+    search.audience === "partner" &&
+    !search.verified &&
+    (search.owner === "me" || (summary.data !== undefined && summary.data.partners > summary.data.my_partners))
   const isSimpleMyPartners = showPartnerOwnerScope && search.owner === "me"
   const hasFilters = Boolean(search.q || search.language || search.channel || search.tag || (search.owner && !isSimpleMyPartners))
   const summaryCount = activeView

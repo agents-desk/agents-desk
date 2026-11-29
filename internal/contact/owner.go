@@ -59,9 +59,9 @@ type OwnerSummary struct {
 	IsPrimary bool   `json:"is_primary" doc:"是否为主负责人"`
 }
 
-// EnsureChannelOwner 在事务 tx 中为联系人 contactID 确保建立来自个人商务渠道的归属关系；
+// ensureChannelOwner 在事务 tx 中为新建渠道身份的联系人 contactID 建立来自个人商务渠道的归属关系；
 // 若该联系人尚无主负责人，自动将 memberID 设为主负责人。
-func EnsureChannelOwner(ctx context.Context, tx bun.IDB, tenantID, contactID, memberID string, at time.Time) error {
+func ensureChannelOwner(ctx context.Context, tx bun.IDB, tenantID, contactID, memberID string, at time.Time) error {
 	if tenantID == "" || contactID == "" || memberID == "" {
 		return nil
 	}

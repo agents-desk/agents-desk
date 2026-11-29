@@ -19,7 +19,7 @@ const memberActor = "member"
 // 列表、概览计数、读取和修改都经过它，并与 conversation.visible 对私域商务聊天的隔离边界保持一致：
 //   - 系统主体能看到工作区中的全部联系人；
 //   - 可见范围是全部（auth.ScopeAll）的成员能看到：全部公域联系人（含 customer / internal 关系域、在公共渠道上有身份、
-//     拥有服务型会话或未分配归属的联系人），以及显式归属于自己或正在参与其外部商务聊天的联系人；
+//     拥有服务型会话或未分配归属且未匿名化的联系人），以及显式归属于自己或正在参与其外部商务聊天的联系人；
 //     其他成员独享的私域商务联系人不对 ScopeAll 暴露；
 //   - 可见范围是所在团队收件箱（auth.ScopeTeam）的成员能看到：显式归属于自己的联系人、
 //     在自己所在团队绑定的公共渠道上有身份的联系人，
@@ -41,7 +41,7 @@ func visible(q *bun.SelectQuery, sub identity.Subject) *bun.SelectQuery {
 					)`,
 					sub.ID,
 				).WhereOr(
-				`NOT EXISTS (
+				`contact.blocked_reason <> 'anonymized' AND NOT EXISTS (
 					SELECT 1 FROM contact_owners co
 					WHERE co.tenant_id = contact.tenant_id AND co.contact_id = contact.id
 				)`,

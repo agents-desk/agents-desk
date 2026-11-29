@@ -88,6 +88,10 @@ func (a *Delete) Handle(ctx context.Context, sub identity.Subject, id string) (*
 			Where("tenant_id = ? AND contact_id = ?", sub.Tenant, c.ID).Exec(ctx); err != nil {
 			return errors.Wrap(err, "delete contact tags on anonymize")
 		}
+		if _, err := tx.NewDelete().Table("contact_owners").
+			Where("tenant_id = ? AND contact_id = ?", sub.Tenant, c.ID).Exec(ctx); err != nil {
+			return errors.Wrap(err, "delete contact owners on anonymize")
+		}
 		at := database.Now()
 		if _, err := tx.NewUpdate().Table("contacts").
 			Set("name = ''").

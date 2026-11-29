@@ -88,11 +88,8 @@ func (a *Receive) EnsureExternalChat(ctx context.Context, sub identity.Subject, 
 			var person *contact.Contact
 			var contactCreated bool
 			if !p.IsGroup && strings.TrimSpace(p.From) != "" {
-				person, contactCreated, err = contact.ResolveIdentityForAudience(ctx, tx, sub.Tenant, ch.ID, p.From, ch.EffectiveAudience(), contact.Profile{Name: p.FromName})
+				person, contactCreated, err = contact.ResolveChannelIdentity(ctx, tx, ch, p.From, contact.Profile{Name: p.FromName})
 				if err != nil {
-					return err
-				}
-				if err := contact.EnsureChannelOwner(ctx, tx, ch.TenantID, person.ID, ownerID, database.Now()); err != nil {
 					return err
 				}
 			}
@@ -344,7 +341,7 @@ func (a *Receive) Handle(ctx context.Context, sub identity.Subject, p ReceivePar
 
 // receiveDirectService 在事务 tx 中写入公共服务渠道的 1:1 单聊消息。
 func (a *Receive) receiveDirectService(ctx context.Context, tx database.Tx, sub identity.Subject, ch *channel.Channel, p ReceiveParams) (*Received, error) {
-	person, _, err := contact.ResolveIdentityForAudience(ctx, tx, sub.Tenant, ch.ID, p.From, ch.EffectiveAudience(), contact.Profile{Name: p.FromName})
+	person, _, err := contact.ResolveChannelIdentity(ctx, tx, ch, p.From, contact.Profile{Name: p.FromName})
 	if err != nil {
 		return nil, err
 	}
@@ -795,11 +792,8 @@ func (a *Receive) receiveExternalChat(ctx context.Context, tx database.Tx, sub i
 			}
 		}
 	} else if !p.FromOwner || strings.TrimSpace(p.From) != "" {
-		person, contactCreated, err = contact.ResolveIdentityForAudience(ctx, tx, sub.Tenant, ch.ID, p.From, ch.EffectiveAudience(), contact.Profile{Name: p.FromName})
+		person, contactCreated, err = contact.ResolveChannelIdentity(ctx, tx, ch, p.From, contact.Profile{Name: p.FromName})
 		if err != nil {
-			return nil, err
-		}
-		if err := contact.EnsureChannelOwner(ctx, tx, ch.TenantID, person.ID, ownerID, database.Now()); err != nil {
 			return nil, err
 		}
 		if sub.Type == contact.Type && person.ID != sub.ID {
