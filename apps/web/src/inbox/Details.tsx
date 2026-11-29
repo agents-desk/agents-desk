@@ -1,5 +1,5 @@
 import type { ConversationAssignment, ConversationDTO, ConversationHandlingMode } from "@agents-desk/client/tenant"
-import { ActionIcon, Anchor, Badge, Box, Button, CopyButton, Group, Modal, Rating, Select, Skeleton, Stack, Text, TextInput, Tooltip, UnstyledButton } from "@mantine/core"
+import { ActionIcon, Anchor, Badge, Box, Button, Code, CopyButton, Group, Modal, Rating, Select, Skeleton, Stack, Text, TextInput, Tooltip, UnstyledButton } from "@mantine/core"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useParams } from "@tanstack/react-router"
 import { IconBan, IconCheck, IconCopy, IconExternalLink, IconGitMerge, IconLink, IconPlus, IconSettings, IconShieldCheck, IconX } from "@tabler/icons-react"
@@ -214,6 +214,7 @@ export function Details({ c, onClose, onOpen }: { c: ConversationDTO; onClose: (
   const localTime = formatTimeZoneLocal(timeZone)
   const locationText = [location, localTime ? t("contacts.local_time", { time: localTime }) : ""].filter(Boolean).join(" · ")
   const referrer = contactDetail.data?.referrer ?? ""
+  const externalUserId = c.contact?.external_user_id || contactDetail.data?.external_user_id || ""
 
   return (
     <Stack gap={0} h="100%" className="inbox-details">
@@ -683,6 +684,22 @@ export function Details({ c, onClose, onOpen }: { c: ConversationDTO; onClose: (
                   </Text>
                 </InspectorField>
               )}
+              {externalUserId && (
+                <InspectorField label={t("contacts.external_user_id")}>
+                  <Group gap={4} wrap="nowrap" justify="space-between" style={{ minWidth: 0 }}>
+                    <Code style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{externalUserId}</Code>
+                    <CopyButton value={externalUserId} timeout={1500}>
+                      {({ copied, copy }) => (
+                        <Tooltip label={t(copied ? "contacts.copied" : "contacts.copy")}>
+                          <ActionIcon variant="subtle" color={copied ? "green" : "gray"} size={22} onClick={copy} aria-label={t("contacts.copy")}>
+                            {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+                          </ActionIcon>
+                        </Tooltip>
+                      )}
+                    </CopyButton>
+                  </Group>
+                </InspectorField>
+              )}
               <InspectorField label={t("inbox.contact_email")}>
                 <Group gap={4} wrap="nowrap" justify="space-between">
                   <Text size="sm" c={c.contact?.email ? undefined : "dimmed"} truncate style={{ flex: 1, minWidth: 0 }}>
@@ -844,7 +861,7 @@ export function Details({ c, onClose, onOpen }: { c: ConversationDTO; onClose: (
           c.contact
             ? {
                 ...c.contact,
-                external_user_id: contactDetail.data?.external_user_id,
+                external_user_id: externalUserId || undefined,
               }
             : undefined
         }

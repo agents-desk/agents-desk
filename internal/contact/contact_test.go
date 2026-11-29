@@ -694,3 +694,18 @@ func TestOrthogonalAudiencesAndPartnerVisibility(t *testing.T) {
 		t.Fatalf("跨关系域合并后概览应去重计数 All=1 且 Users=1 Partners=1：%+v %v", sumAfter, err)
 	}
 }
+
+func TestContactSummaryIncludesExternalUserID(t *testing.T) {
+	t.Parallel()
+	c := &contact.Contact{
+		ID:             "c-1",
+		Number:         7,
+		Name:           "Alice",
+		Email:          "alice@example.com",
+		ExternalUserID: "10086",
+	}
+	s := c.Summary()
+	if s.ExternalUserID != "10086" || !s.Verified {
+		t.Fatalf("Contact.Summary 应透出 external_user_id 与 verified，实际 %+v", s)
+	}
+}
