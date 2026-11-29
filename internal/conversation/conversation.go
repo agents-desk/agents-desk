@@ -506,6 +506,8 @@ type Downstream struct {
 	HistoryLoader ExternalHistoryLoader
 	// MuteSyncer 可选：供成员在工作区切换个人外部商务会话（如 Telegram 个人号）的静音状态时双向写回外部客户端。
 	MuteSyncer ExternalMuteSyncer
+	// BotCommandsLoader 可选：供外部群聊（如 Telegram 个人号群聊）加载群内机器人可用的斜杠命令列表。
+	BotCommandsLoader ExternalBotCommandsLoader
 }
 
 // rolesWithDB 在事务 tx 上复用 Downstream.Roles 的缓存与凭据复查配置；测试未装配 Roles 时新建最小存储。

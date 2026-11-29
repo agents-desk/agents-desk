@@ -8,6 +8,7 @@ import { kit, tenantApi } from "../api"
 import { ContactAvatar, type ContactLabel } from "../contacts/display"
 import { languageName } from "../languages"
 import { type LightboxImage, MessageAttachments } from "./Attachments"
+import { BOT_COMMAND_PATTERN } from "../chat/bot-commands"
 import { verifiedTranslationOf } from "./ComposerTranslation"
 import type { FillWatcher } from "./fill"
 import { sameDay } from "./format"
@@ -178,20 +179,24 @@ export function CaptionToggle({ label, onClick }: { label: string; onClick: () =
 }
 
 /**
- * MessageText 渲染消息与备注正文：自动识别网址为新标签页链接，按需高亮 @提及 和搜索关键词。
+ * MessageText 渲染消息与备注正文：自动识别网址为新标签页链接，按需高亮 @提及、可点击机器人斜杠命令和搜索关键词。
  */
 export function MessageText({
   text,
   highlight,
   mentions,
   mentionClassName,
+  onCommandClick,
 }: {
   text: string
   highlight?: string
   mentions?: boolean
   mentionClassName?: string
+  onCommandClick?: (command: string) => void
 }): ReactNode {
-  const renderSegment = (segment: string, keyPrefix: string): ReactNode => {
+  const t = useT()
+
+  const renderMentions = (segment: string, keyPrefix: string): ReactNode => {
     if (!mentions) return <HighlightQuery text={segment} query={highlight} />
     return segment.split(/(@\S+)/).map((part, i) =>
       part.startsWith("@") ? (
@@ -206,6 +211,50 @@ export function MessageText({
         </Fragment>
       ),
     )
+  }
+
+  const renderSegment = (segment: string, keyPrefix: string): ReactNode => {
+    if (!onCommandClick) return renderMentions(segment, keyPrefix)
+    const nodes: ReactNode[] = []
+    let cursor = 0
+    for (const m of segment.matchAll(BOT_COMMAND_PATTERN)) {
+      const matchStart = m.index ?? 0
+      const prefix = m[1] ?? ""
+      const cmd = m[2]
+      const cmdStart = matchStart + prefix.length
+      if (cmdStart > cursor) {
+        nodes.push(
+          <Fragment key={`${keyPrefix}:t:${cursor}`}>
+            {renderMentions(segment.slice(cursor, cmdStart), `${keyPrefix}:t:${cursor}`)}
+          </Fragment>,
+        )
+      }
+      nodes.push(
+        <UnstyledButton
+          key={`${keyPrefix}:c:${cmdStart}`}
+          component="button"
+          type="button"
+          className="inbox-bot-cmd-link"
+          title={t("chat.bot_command_send_hint", { command: cmd })}
+          onClick={(e) => {
+            e.stopPropagation()
+            onCommandClick(cmd)
+          }}
+        >
+          <HighlightQuery text={cmd} query={highlight} />
+        </UnstyledButton>,
+      )
+      cursor = cmdStart + cmd.length
+    }
+    if (cursor === 0) return renderMentions(segment, keyPrefix)
+    if (cursor < segment.length) {
+      nodes.push(
+        <Fragment key={`${keyPrefix}:t:${cursor}`}>
+          {renderMentions(segment.slice(cursor), `${keyPrefix}:t:${cursor}`)}
+        </Fragment>,
+      )
+    }
+    return nodes
   }
 
   const parts: ReactNode[] = []
@@ -414,6 +463,7 @@ export interface MessageBubbleProps {
   extraActions?: ReactNode // 气泡旁悬停附加按钮（如群聊引用回复）
   caption?: ReactNode
   footerExtra?: ReactNode
+  onCommandClick?: (command: string) => void
   onPreview: (img: LightboxImage) => void
 }
 
@@ -454,6 +504,7 @@ export function MessageBubble({
   extraActions,
   caption,
   footerExtra,
+  onCommandClick,
   onPreview,
 }: MessageBubbleProps): ReactNode {
   const t = useT()
@@ -570,7 +621,7 @@ export function MessageBubble({
                 </Text>
               </Box>
             )}
-            {text && <MessageText text={text} highlight={highlight} mentions={mentions} />}
+            {text && <MessageText text={text} highlight={highlight} mentions={mentions} onCommandClick={onCommandClick} />}
             <MessageAttachments conversationId={conversationId} attachments={attachments} hasText={Boolean(text)} onPreview={onPreview} />
             {expandedTranslation && (
               <Box mt={6} pt={6} className="inbox-sent-translation">

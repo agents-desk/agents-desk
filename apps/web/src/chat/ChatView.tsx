@@ -2,6 +2,7 @@ import type {
   ChannelDeleteScope,
   ConversationAutoTranslateRequest,
   ConversationChatDTO,
+  ConversationExternalBotCommand,
   ConversationItemDTO,
   ConversationTranslation,
   MemberTenantMember,
@@ -29,7 +30,19 @@ import {
 import { useOs } from "@mantine/hooks"
 import { notifications } from "@mantine/notifications"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { IconCheckbox, IconLanguage, IconLayoutSidebarRight, IconLock, IconPaperclip, IconPencil, IconTrash, IconUsersGroup, IconX } from "@tabler/icons-react"
+import {
+  IconArrowUpLeft,
+  IconCheckbox,
+  IconLanguage,
+  IconLayoutSidebarRight,
+  IconLock,
+  IconPaperclip,
+  IconPencil,
+  IconSlash,
+  IconTrash,
+  IconUsersGroup,
+  IconX,
+} from "@tabler/icons-react"
 import {
   AsidePane,
   EmptyState,
@@ -90,6 +103,14 @@ import { MuteButton } from "../inbox/MuteButton"
 import { languageName, sameLanguage } from "../languages"
 import { isTypingTarget, NARROW_QUERY } from "../layout"
 import { BusinessDetails } from "./BusinessDetails"
+import {
+  botCommandKey,
+  formatBotCommand,
+  hasMultipleBots,
+  isLeadingSlashTrigger,
+  isSlashCommand,
+  matchBotCommands,
+} from "./bot-commands"
 import { chatDisplayName, useChat } from "./data"
 import { GroupDetails } from "./GroupDetails"
 import { PeerDetails } from "./PeerDetails"
@@ -144,6 +165,45 @@ export function ChatView({
   }, [id])
 
   const chat = chatQuery.data
+  const canLoadBotCommands = Boolean(
+    chat && chat.scope === "external" && chat.mode === "group" && chat.channel?.kind === "telegram_account",
+  )
+  const botCommandsQuery = useQuery({
+    ...kit.queries.chat.botCommands(id),
+    enabled: canLoadBotCommands,
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+  const botCommands = useMemo(() => {
+    const raw = botCommandsQuery.data ?? []
+    const seen = new Set<string>()
+    const unique: ConversationExternalBotCommand[] = []
+    for (const item of raw) {
+      const k = botCommandKey(item)
+      if (seen.has(k)) continue
+      seen.add(k)
+      unique.push(item)
+    }
+    return unique
+  }, [botCommandsQuery.data])
+
+  const sendBotCommand = useMutation({
+    mutationFn: (command: string) => tenantApi.chat.messageSend(id, { text: command }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() })
+      void queryClient.invalidateQueries({ queryKey: [...kit.queries.conversation.key(), "timeline", id] })
+    },
+    onError: (err) => notifyError(err),
+  })
+  const handleSendBotCommand = useCallback(
+    (command: string) => {
+      if (sendBotCommand.isPending) return
+      const trimmed = command.trim()
+      if (!trimmed) return
+      sendBotCommand.mutate(trimmed)
+    },
+    [sendBotCommand],
+  )
   // 打开时读到的位置：“新消息”分隔线画在它之后，读过之后也保持在原处
   const readAtOpen = useRef<number | null>(null)
   if (chat && readAtOpen.current === null) readAtOpen.current = chat.read_seq
@@ -310,6 +370,7 @@ export function ChatView({
           readSeq={readAtOpen.current ?? 0}
           typingNames={typing.map((x) => (x.contact ? title : (x.name ?? ""))).filter(Boolean)}
           onEdit={setEditingItem}
+          onCommandClick={canLoadBotCommands ? handleSendBotCommand : undefined}
         />
 
         <ChatComposer
@@ -317,6 +378,9 @@ export function ChatView({
           chat={chat}
           editing={editingItem}
           onClearEditing={() => setEditingItem(null)}
+          botCommands={botCommands}
+          onSendCommand={canLoadBotCommands ? handleSendBotCommand : undefined}
+          sendingCommand={sendBotCommand.isPending}
           onTyping={notifyTyping}
         />
       </Box>
@@ -345,11 +409,13 @@ function ChatTimeline({
   readSeq,
   typingNames,
   onEdit,
+  onCommandClick,
 }: {
   chat: ConversationChatDTO
   readSeq: number
   typingNames: string[]
   onEdit: (item: ConversationItemDTO) => void
+  onCommandClick?: (command: string) => void
 }): ReactNode {
   const t = useT()
   const ui = useLanguage()
@@ -649,6 +715,7 @@ function ChatTimeline({
                         ? () => setDeleteTarget({ ids: [it.id], modes: it.delete_modes ?? ["everyone"] })
                         : undefined
                     }
+                    onCommandClick={!selecting ? onCommandClick : undefined}
                     onPreview={setLightbox}
                   />
                 )}
@@ -698,6 +765,7 @@ function ChatBubble({
   onToggleSelect,
   onEdit,
   onDelete,
+  onCommandClick,
   onPreview,
 }: {
   chat: ConversationChatDTO
@@ -722,6 +790,7 @@ function ChatBubble({
   onToggleSelect?: () => void
   onEdit: (item: ConversationItemDTO) => void
   onDelete?: () => void
+  onCommandClick?: (command: string) => void
   onPreview: (img: LightboxImage) => void
 }): ReactNode {
   const t = useT()
@@ -874,21 +943,28 @@ function ChatBubble({
           </Group>
         ) : undefined
       }
+      onCommandClick={onCommandClick}
       onPreview={onPreview}
     />
   )
 }
 
-/** ChatComposer 是聊天底部的统一输入卡片：商务沟通支持“回复 / 内部备注”切换、Telegram 风格底部编辑条与对外自动翻译，支持 @ 提及、拖拽/粘贴附件、译文校对及快捷键发送。 */
+/** ChatComposer 是聊天底部的统一输入卡片：商务沟通支持“回复 / 内部备注”切换、Telegram 风格底部编辑条、群机器人斜杠命令菜单与对外自动翻译，支持 @ 提及、拖拽/粘贴附件、译文校对及快捷键发送。 */
 function ChatComposer({
   chat,
   editing,
   onClearEditing,
+  botCommands,
+  onSendCommand,
+  sendingCommand,
   onTyping,
 }: {
   chat: ConversationChatDTO
   editing?: ConversationItemDTO | null
   onClearEditing?: () => void
+  botCommands: ConversationExternalBotCommand[]
+  onSendCommand?: (command: string) => void
+  sendingCommand?: boolean
   onTyping: () => void
 }): ReactNode {
   const t = useT()
@@ -993,9 +1069,10 @@ function ChatComposer({
     })
   }, [chat.language, chat.mode, chat.participants, chat.peer?.language, isExternal, mentionIds, membersById, me.data?.id, me.data?.language, note])
 
+  const isBotSlashCmd = isExternal && !note && isSlashCommand(value)
   const preview = useComposerTranslation({
     conversationId: chat.id,
-    text: value,
+    text: isBotSlashCmd ? "" : value,
     defaultTarget,
     myLang: me.data?.language,
     mode: isExternal && !note ? "replace" : "verified",
@@ -1044,10 +1121,20 @@ function ChatComposer({
 
   const submit = async (options?: { skipTranslation?: boolean }) => {
     if (!hasContent || queue.uploading || queue.hasError || send.isPending || preview.pending) return
-    const prep = await preview.prepareSubmit({ skipTranslation: options?.skipTranslation })
+    const prep = await preview.prepareSubmit({ skipTranslation: options?.skipTranslation || isBotSlashCmd })
     if (!prep.send) return
     send.mutate({ translation: prep.translation, autoTranslate: prep.autoTranslate })
   }
+
+  const canUseBotCommands = Boolean(
+    isExternal && chat.mode === "group" && chat.channel?.kind === "telegram_account" && !note && !editing && botCommands.length > 0,
+  )
+  const multiBotGroup = useMemo(() => hasMultipleBots(botCommands), [botCommands])
+  const textRef = useRef(text)
+  textRef.current = text
+  const caretRef = useRef(text.length)
+  const botMenuManualRef = useRef(false)
+  const fillCommandRef = useRef<(cmd: ConversationExternalBotCommand) => void>(() => {})
 
   const triggerRules = useMemo(
     () => [
@@ -1073,8 +1160,98 @@ function ChatComposer({
           replace(`@${m.name} `)
         },
       }),
+      textTriggerRule({
+        id: "bot-command",
+        trigger: "/",
+        enabled: canUseBotCommands,
+        items: (q) => {
+          if (!botMenuManualRef.current && !isLeadingSlashTrigger(textRef.current, caretRef.current)) {
+            return []
+          }
+          return matchBotCommands(botCommands, q)
+        },
+        getKey: (cmd) => botCommandKey(cmd),
+        renderItem: (cmd: ConversationExternalBotCommand) => (
+          <Group gap="xs" wrap="nowrap" align="center">
+            <Avatar size={24} radius="xl" name={cmd.bot_name} color="initials" style={{ flex: "none" }} />
+            <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
+              <Group gap={4} wrap="nowrap" style={{ minWidth: 0 }}>
+                <Text size="sm" fw={600} c="brand" truncate>
+                  /{cmd.command}
+                </Text>
+                {multiBotGroup && cmd.bot_username && (
+                  <Text size="xs" c="dimmed" truncate>
+                    @{cmd.bot_username}
+                  </Text>
+                )}
+              </Group>
+              {cmd.description && (
+                <Text size="xs" c="dimmed" lineClamp={1} lh={1.35}>
+                  {cmd.description}
+                </Text>
+              )}
+            </Stack>
+            <Tooltip label={t("chat.bot_commands_fill")} openDelay={300}>
+              <Box
+                component="span"
+                role="button"
+                aria-label={t("chat.bot_commands_fill")}
+                style={{
+                  flex: "none",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: 22,
+                  height: 22,
+                  borderRadius: "var(--mantine-radius-xs)",
+                  color: "var(--mantine-color-dimmed)",
+                }}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  fillCommandRef.current(cmd)
+                }}
+              >
+                <IconArrowUpLeft size={14} />
+              </Box>
+            </Tooltip>
+          </Group>
+        ),
+        onSelect: (cmd, { replace, close }) => {
+          botMenuManualRef.current = false
+          const formatted = formatBotCommand(cmd, botCommands)
+          const cur = textRef.current
+          const canDirectSend =
+            Boolean(onSendCommand) &&
+            !sendingCommand &&
+            attachmentInputs.length === 0 &&
+            (cur.trim() === "" || isLeadingSlashTrigger(cur, cur.length))
+          if (canDirectSend && onSendCommand) {
+            clearDraft(chat.id)
+            setText("")
+            preview.reset()
+            close()
+            if (mobile.isMobile) mobile.collapse()
+            onSendCommand(formatted)
+            return
+          }
+          replace(`${formatted} `)
+        },
+      }),
     ],
-    [mentionCandidates],
+    [
+      attachmentInputs.length,
+      botCommands,
+      canUseBotCommands,
+      chat.id,
+      mentionCandidates,
+      mobile,
+      multiBotGroup,
+      onSendCommand,
+      preview,
+      sendingCommand,
+      t,
+    ],
   )
 
   const handleTextChange = useCallback(
@@ -1091,6 +1268,44 @@ function ChatComposer({
     onChange: handleTextChange,
     rules: triggerRules,
   })
+
+  useEffect(() => {
+    if (!trigger.opened) {
+      botMenuManualRef.current = false
+    }
+  }, [trigger.opened])
+
+  // 将选中的机器人命令填入输入框（带尾随空格）而不立即发送，供用户继续补充参数（对应 Telegram 桌面端 Tab 行为）
+  const fillBotCommand = useCallback(
+    (cmd: ConversationExternalBotCommand) => {
+      botMenuManualRef.current = false
+      const formatted = `${formatBotCommand(cmd, botCommands)} `
+      const cur = textRef.current
+      const el = area.current
+      const caret = el?.selectionStart ?? caretRef.current
+      let next: string
+      let nextCaret: number
+      if (isLeadingSlashTrigger(cur, caret)) {
+        next = formatted + cur.slice(caret)
+        nextCaret = formatted.length
+      } else {
+        const safeCaret = Math.max(0, Math.min(caret, cur.length))
+        next = cur.slice(0, safeCaret) + formatted + cur.slice(safeCaret)
+        nextCaret = safeCaret + formatted.length
+      }
+      caretRef.current = nextCaret
+      handleTextChange(next)
+      trigger.close()
+      requestAnimationFrame(() => {
+        const target = area.current
+        if (!target) return
+        target.focus()
+        target.setSelectionRange(nextCaret, nextCaret)
+      })
+    },
+    [botCommands, handleTextChange, trigger],
+  )
+  fillCommandRef.current = fillBotCommand
 
   const switchMode = useCallback(
     (nextMode: DraftMode) => {
@@ -1209,7 +1424,25 @@ function ChatComposer({
         </Paper>
       )}
       <Box className="inbox-composer-box" data-note={note || undefined} data-dragging={dragging || undefined}>
-        <TriggerMenu trigger={trigger} position="top" width="min(100%, 280px)" maxHeight={240} />
+        <TriggerMenu
+          trigger={trigger}
+          position="top"
+          width={trigger.activeRule?.id === "bot-command" ? "min(100%, 380px)" : "min(100%, 280px)"}
+          maxHeight={trigger.activeRule?.id === "bot-command" ? 280 : 240}
+          header={
+            trigger.activeRule?.id === "bot-command" ? (
+              <Group justify="space-between" gap="xs" px={6} py={4} wrap="nowrap">
+                <Text size="xs" fw={600}>
+                  {t("chat.bot_commands_menu")}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {t("chat.bot_commands_hint")}
+                </Text>
+              </Group>
+            ) : undefined
+          }
+          empty={trigger.activeRule?.id === "bot-command" ? t("chat.bot_commands_empty") : undefined}
+        />
         {hasHead && (
           <Group gap="xs" className="inbox-composer-head" data-tn-density="inspector" wrap="wrap">
             {isExternal && (
@@ -1260,13 +1493,26 @@ function ChatComposer({
               size="md"
               classNames={{ input: "inbox-composer-input" }}
               value={text}
-              onChange={(e) => trigger.handleChange(e.currentTarget.value, e.currentTarget.selectionStart)}
+              onChange={(e) => {
+                botMenuManualRef.current = false
+                const nextVal = e.currentTarget.value
+                const caret = e.currentTarget.selectionStart
+                textRef.current = nextVal
+                caretRef.current = caret ?? nextVal.length
+                trigger.handleChange(nextVal, caret)
+              }}
               onPaste={(e) => queue.handlePaste(e)}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return
                 if (isExternal && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "i") {
                   e.preventDefault()
                   switchMode(replyMode === "reply" ? "note" : "reply")
+                  return
+                }
+                if (trigger.opened && trigger.activeRule?.id === "bot-command" && e.key === "Tab" && trigger.items.length > 0) {
+                  e.preventDefault()
+                  const active = trigger.items[trigger.activeIndex] as ConversationExternalBotCommand | undefined
+                  if (active) fillBotCommand(active)
                   return
                 }
                 if (trigger.handleKeyDown(e)) return
@@ -1300,6 +1546,30 @@ function ChatComposer({
 
         <Group gap={6} className="inbox-composer-foot" data-tn-density="dense">
           {mobile.isMobile && !hasHead && <MobileComposerCollapseButton onClick={mobile.collapse} />}
+          {canUseBotCommands && (
+            <Tooltip label={t("chat.bot_commands_menu")}>
+              <ActionIcon
+                variant={trigger.opened && trigger.activeRule?.id === "bot-command" ? "light" : "subtle"}
+                color={trigger.opened && trigger.activeRule?.id === "bot-command" ? "brand" : "gray"}
+                size="input-sm"
+                aria-label={t("chat.bot_commands_menu")}
+                onPointerDown={(e) => e.stopPropagation()}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  if (trigger.opened && trigger.activeRule?.id === "bot-command") {
+                    botMenuManualRef.current = false
+                    trigger.close()
+                    return
+                  }
+                  botMenuManualRef.current = true
+                  caretRef.current = area.current?.selectionStart ?? textRef.current.length
+                  trigger.open("bot-command")
+                }}
+              >
+                <IconSlash size={16} />
+              </ActionIcon>
+            </Tooltip>
+          )}
           <FileButton
             resetRef={resetFile}
             multiple

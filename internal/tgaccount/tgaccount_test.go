@@ -81,21 +81,24 @@ func (f *fakeLoginDriver) Close() {
 
 // fakeLiveClient 模拟已连接的 Telegram 个人号客户端，记录所有出站消息与静音写回并提供预设对话、媒体、通知设置与分页历史。
 type fakeLiveClient struct {
-	mu             sync.Mutex
-	dialogs        []DialogEntry
-	history        map[string][]IncomingMessage
-	media          map[string][]byte
-	expectedHashes map[string]AccessHash
-	notifyDefaults NotifyDefaults
-	peerMutes      map[string]MuteState
-	muteCalls      []muteRecord
-	muteErr        error
-	sent           []sentRecord
-	edits          []editRecord
-	editErr        error
-	deletes        []deleteRecord
-	deleteErr      error
-	nextID         int
+	mu               sync.Mutex
+	dialogs          []DialogEntry
+	history          map[string][]IncomingMessage
+	botCommands      map[string][]conversation.ExternalBotCommand
+	botCommandsErr   error
+	botCommandsCalls int
+	media            map[string][]byte
+	expectedHashes   map[string]AccessHash
+	notifyDefaults   NotifyDefaults
+	peerMutes        map[string]MuteState
+	muteCalls        []muteRecord
+	muteErr          error
+	sent             []sentRecord
+	edits            []editRecord
+	editErr          error
+	deletes          []deleteRecord
+	deleteErr        error
+	nextID           int
 }
 
 type muteRecord struct {
@@ -155,6 +158,19 @@ func (c *fakeLiveClient) FetchHistory(_ context.Context, peer Peer, offsetID int
 	// 与 gotdLiveClient.FetchHistory 保持一致：返回时间升序（旧 -> 新）
 	slices.Reverse(filtered)
 	return filtered, nil
+}
+
+func (c *fakeLiveClient) ListGroupBotCommands(_ context.Context, peer Peer) ([]conversation.ExternalBotCommand, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.botCommandsCalls++
+	if c.botCommandsErr != nil {
+		return nil, c.botCommandsErr
+	}
+	if want, ok := c.expectedHashes[peer.ExternalChatID]; ok && peer.AccessHash != want {
+		return nil, wrapTGError(tgerr.New(400, "PEER_ID_INVALID"), "telegram get full channel")
+	}
+	return slices.Clone(c.botCommands[peer.ExternalChatID]), nil
 }
 
 func (c *fakeLiveClient) DownloadMedia(_ context.Context, ref string, _ int64) (*channel.FetchedMedia, error) {

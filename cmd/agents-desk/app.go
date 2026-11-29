@@ -177,6 +177,7 @@ func (a *App) downstream() conversation.Downstream {
 	if a.tgAccounts != nil {
 		down.HistoryLoader = a.tgAccounts
 		down.MuteSyncer = a.tgAccounts
+		down.BotCommandsLoader = a.tgAccounts
 	}
 	return down
 }
