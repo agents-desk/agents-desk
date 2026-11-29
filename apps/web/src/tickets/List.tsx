@@ -17,10 +17,11 @@ import {
   UnstyledButton,
 } from "@mantine/core"
 import { useDebouncedValue } from "@mantine/hooks"
-import { useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { IconBellOff, IconFlame, IconLink, IconLock, IconPlus, IconSearch } from "@tabler/icons-react"
 import { EmptyState, PaneBody, PaneHeader, PaneToolbar, StatusDot, useCan, useLanguage, useT, useTimeZone } from "@go-tenon/ui"
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { kit } from "../api"
 import { useMe, useMembers, useTeams } from "../inbox/data"
 import { useDraft } from "../inbox/drafts"
 import { activity } from "../inbox/format"
@@ -38,15 +39,17 @@ interface TicketListProps {
 }
 
 /**
- * TicketList 是收件箱二级导航“工单”分组对应的工单列表栏：
- * 顶部展示当前分组名称和“新建工单”入口；工具条支持按 #编号/标题搜索、状态筛选与工单类型筛选；
+ * TicketList 是工单模块的工单列表栏：
+ * 顶部展示当前分组、团队或工单类型名称和“新建工单”入口；工具条支持按 #编号/标题搜索、状态筛选与工单类型筛选；
  * 列表按游标无限滚动，每行显示 #编号、状态、高优标记、标题、类型、关联会话数和最近活动时间。
  */
 export function TicketList({ search, openId, go, open, onCreate }: TicketListProps): ReactNode {
   const t = useT()
   const can = useCan()
+  const summary = useQuery(kit.queries.ticket.summary())
   const list = useTicketList(search)
   const types = useTicketTypes(false)
+  const teams = useTeams()
   const items = flattenTickets(list.data?.pages)
   // 列表的顺序按 ID 串比较，数据刷新但顺序不变时不重新登记快捷键
   const idsKey = items.map((x) => x.id).join("\n")
@@ -91,8 +94,15 @@ export function TicketList({ search, openId, go, open, onCreate }: TicketListPro
     return () => io.disconnect()
   }, [list])
 
-  const boxTitle = t(`tickets.box_${search.box}` as const)
-  const hasFilters = Boolean(search.q?.trim() || search.type || search.status !== "unresolved")
+  const isTypeNav = search.box === "all" && !search.team && Boolean(search.type)
+  const teamTitle = search.team
+    ? (summary.data?.teams.find((x) => x.id === search.team)?.name ?? teams.find((x) => x.id === search.team)?.name)
+    : undefined
+  const typeTitle = isTypeNav
+    ? (summary.data?.types.find((x) => x.id === search.type)?.name ?? types.find((x) => x.id === search.type)?.name)
+    : undefined
+  const boxTitle = teamTitle ?? typeTitle ?? t(`tickets.box_${search.box}` as const)
+  const hasFilters = Boolean(search.q?.trim() || (!isTypeNav && search.type) || search.status !== "unresolved")
 
   const statusOptions = [
     { value: "unresolved", label: t("tickets.status_unresolved") },
@@ -160,13 +170,15 @@ export function TicketList({ search, openId, go, open, onCreate }: TicketListPro
             allowDeselect={false}
             aria-label={t("tickets.status")}
           />
-          <Select
-            value={search.type ?? ""}
-            onChange={(v) => go({ type: v || undefined })}
-            data={typeOptions}
-            allowDeselect={false}
-            aria-label={t("tickets.type")}
-          />
+          {!isTypeNav && (
+            <Select
+              value={search.type ?? ""}
+              onChange={(v) => go({ type: v || undefined })}
+              data={typeOptions}
+              allowDeselect={false}
+              aria-label={t("tickets.type")}
+            />
+          )}
         </Group>
       </PaneToolbar>
 
@@ -197,7 +209,11 @@ export function TicketList({ search, openId, go, open, onCreate }: TicketListPro
             title={t(hasFilters ? "tickets.empty_filtered" : "tickets.empty")}
             action={
               hasFilters && (
-                <Button size="xs" variant="light" onClick={() => go({ status: "unresolved", type: undefined, q: undefined })}>
+                <Button
+                  size="xs"
+                  variant="light"
+                  onClick={() => go({ status: "unresolved", type: isTypeNav ? search.type : undefined, q: undefined })}
+                >
                   {t("tickets.clear_filters")}
                 </Button>
               )

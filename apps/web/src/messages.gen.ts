@@ -1218,6 +1218,7 @@ export const messages = {
     "nav.team_inboxes": "Team inboxes",
     "nav.telegrams": "Telegram bots",
     "nav.ticket_types": "Ticket types",
+    "nav.tickets": "Tickets",
     "nav.translation": "Translation",
     "nav.wecom_bots": "WeCom bots",
     "nav.widgets": "Website chat widgets",
@@ -1832,11 +1833,13 @@ export const messages = {
     "tickets.status_waiting_on_customer": "Waiting on customer",
     "tickets.submit": "Create ticket",
     "tickets.switch_mode_hint": "Press {{.key}} to switch between internal note and public update",
+    "tickets.teams_section": "Team inboxes",
     "tickets.title": "Title",
     "tickets.title_placeholder": "Briefly summarize the issue",
     "tickets.title_required": "Please enter a ticket title",
     "tickets.type": "Ticket type",
     "tickets.type_generic": "Generic ticket (optional)",
+    "tickets.types_section": "Ticket types",
     "tickets.unlink": "Unlink",
     "tickets.unlink_confirm": "Unlink this customer from the ticket?",
     "tickets.unlink_done": "Customer unlinked",
@@ -3280,6 +3283,7 @@ export const messages = {
     "nav.team_inboxes": "团队收件箱",
     "nav.telegrams": "Telegram 机器人",
     "nav.ticket_types": "工单类型",
+    "nav.tickets": "工单",
     "nav.translation": "翻译",
     "nav.wecom_bots": "企业微信机器人",
     "nav.widgets": "网页聊天插件",
@@ -3894,11 +3898,13 @@ export const messages = {
     "tickets.status_waiting_on_customer": "等待客户",
     "tickets.submit": "创建工单",
     "tickets.switch_mode_hint": "按 {{.key}} 切换内部讨论或公开进度",
+    "tickets.teams_section": "团队收件箱",
     "tickets.title": "标题",
     "tickets.title_placeholder": "简要概括需要处理的问题",
     "tickets.title_required": "请填写工单标题",
     "tickets.type": "工单类型",
     "tickets.type_generic": "通用工单（可选）",
+    "tickets.types_section": "工单类型",
     "tickets.unlink": "取消关联",
     "tickets.unlink_confirm": "取消该客户与此工单的关联？",
     "tickets.unlink_done": "已取消关联",
@@ -5345,6 +5351,7 @@ export type MessageId =
   | "nav.team_inboxes"
   | "nav.telegrams"
   | "nav.ticket_types"
+  | "nav.tickets"
   | "nav.translation"
   | "nav.wecom_bots"
   | "nav.widgets"
@@ -5959,11 +5966,13 @@ export type MessageId =
   | "tickets.status_waiting_on_customer"
   | "tickets.submit"
   | "tickets.switch_mode_hint"
+  | "tickets.teams_section"
   | "tickets.title"
   | "tickets.title_placeholder"
   | "tickets.title_required"
   | "tickets.type"
   | "tickets.type_generic"
+  | "tickets.types_section"
   | "tickets.unlink"
   | "tickets.unlink_confirm"
   | "tickets.unlink_done"

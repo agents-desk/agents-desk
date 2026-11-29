@@ -3,12 +3,12 @@ import { createFileRoute, getRouteApi, useNavigate } from "@tanstack/react-route
 import { IconPlus, IconTicket } from "@tabler/icons-react"
 import { EmptyState, useCan, useT } from "@go-tenon/ui"
 import { useState } from "react"
-import { CreateTicketModal } from "../../../../tickets/CreateTicketModal"
+import { CreateTicketModal } from "../../../tickets/CreateTicketModal"
 
 // 还没有打开工单时的空态引导页。
-export const Route = createFileRoute("/$slug/inbox/tickets/")({ component: NoTicket })
+export const Route = createFileRoute("/$slug/tickets/")({ component: NoTicket })
 
-const ticketsRoute = getRouteApi("/$slug/inbox/tickets")
+const ticketsRoute = getRouteApi("/$slug/tickets")
 
 function NoTicket() {
   const t = useT()
@@ -36,9 +36,7 @@ function NoTicket() {
       <CreateTicketModal
         opened={createOpen}
         onClose={() => setCreateOpen(false)}
-        onCreated={(created) =>
-          void navigate({ to: "/$slug/inbox/tickets/$id", params: { slug, id: created.id }, search })
-        }
+        onCreated={(created) => void navigate({ to: "/$slug/tickets/$id", params: { slug, id: created.id }, search })}
       />
     </>
   )

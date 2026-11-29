@@ -256,6 +256,7 @@ export const required = {
     note: ["conversations:reply"],
     publishUpdate: ["conversations:reply"],
     status: ["conversations:reply"],
+    summary: ["conversations:read"],
     typeCreate: ["ticket-types:manage"],
     typeDelete: ["ticket-types:manage"],
     typeDisable: ["ticket-types:manage"],

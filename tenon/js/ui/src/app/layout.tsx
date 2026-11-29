@@ -73,6 +73,7 @@ export type SlotName =
   | "footer" // 内容区底部
   | "user-menu" // 用户菜单中，配色的下面
   | "nav" // 二级导航：模块自己的面板，例如带数量的收件箱列表；有内容时 RailLayout 用它替换按路由生成的链接
+  | "nav-footer" // 二级导航底部：固定显示在 RailLayout 二级导航底部的附加项，例如垃圾箱、回收站或容量提示
 
 // 插槽用 portal 实现：Slot 登记一个 DOM 元素，Fill 把内容 portal 进去。内容随页面自己的渲染更新，
 // 状态只在插槽或内容出现、消失时变化，不会因为渲染而反复通知。

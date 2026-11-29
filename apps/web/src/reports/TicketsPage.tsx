@@ -126,21 +126,21 @@ export function TicketsPage({ route }: { route: PeriodRoute }): ReactNode {
       label: t("reports.ticket_live_submitted"),
       tip: t("reports.drill_tickets"),
       value: formatInt(s?.submitted_now, uiLang),
-      link: canTickets ? { to: "/$slug/inbox/tickets", params: { slug }, search: { box: "all", status: "submitted" } } : undefined,
+      link: canTickets ? { to: "/$slug/tickets", params: { slug }, search: { box: "all", status: "submitted" } } : undefined,
     },
     {
       key: "in_progress",
       label: t("reports.ticket_live_in_progress"),
       tip: t("reports.drill_tickets"),
       value: formatInt(s?.in_progress_now, uiLang),
-      link: canTickets ? { to: "/$slug/inbox/tickets", params: { slug }, search: { box: "all", status: "in_progress" } } : undefined,
+      link: canTickets ? { to: "/$slug/tickets", params: { slug }, search: { box: "all", status: "in_progress" } } : undefined,
     },
     {
       key: "waiting",
       label: t("reports.ticket_live_waiting"),
       tip: t("reports.drill_tickets"),
       value: formatInt(s?.waiting_now, uiLang),
-      link: canTickets ? { to: "/$slug/inbox/tickets", params: { slug }, search: { box: "all", status: "waiting_on_customer" } } : undefined,
+      link: canTickets ? { to: "/$slug/tickets", params: { slug }, search: { box: "all", status: "waiting_on_customer" } } : undefined,
     },
     {
       key: "unassigned",
@@ -148,7 +148,7 @@ export function TicketsPage({ route }: { route: PeriodRoute }): ReactNode {
       tip: t("reports.drill_tickets"),
       value: formatInt(s?.unassigned_now, uiLang),
       warn: Boolean(s && s.unassigned_now > 0),
-      link: canTickets ? { to: "/$slug/inbox/tickets", params: { slug }, search: { box: "unassigned", status: "unresolved" } } : undefined,
+      link: canTickets ? { to: "/$slug/tickets", params: { slug }, search: { box: "unassigned", status: "unresolved" } } : undefined,
     },
   ]
 

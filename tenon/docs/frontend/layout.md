@@ -69,7 +69,7 @@ export const Route = createFileRoute("/_app/orders")({
 </Fill>
 ```
 
-插槽有 `actions`（顶栏中，`actions` 参数之前）、`aside`（右侧面板，有内容时才出现）、`footer`（内容区底部）、`user-menu`（`UserMenu` 中配色的下面）和 `nav`（`RailLayout` 的二级导航，见[铺满的模块](#full-bleed)）。同一个插槽中的内容按放入的顺序排列；内容仍在页面自己的组件树中，随页面一起更新。
+插槽有 `actions`（顶栏中，`actions` 参数之前）、`aside`（右侧面板，有内容时才出现）、`footer`（内容区底部）、`user-menu`（`UserMenu` 中配色的下面）、`nav` 和 `nav-footer`（`RailLayout` 的二级导航主区与固定底栏，见[铺满的模块](#full-bleed)）。同一个插槽中的内容按放入的顺序排列；内容仍在页面自己的组件树中，随页面一起更新。
 
 <a id="menus"></a>
 ### 顶栏菜单：`UserMenu`、`NotificationsMenu`、`OperationsMenu`
@@ -269,7 +269,7 @@ function Inbox() {
 ```
 
 - `fullBleed: true` 的页面没有最大宽度、内边距和面包屑，高度占满内容区。内容区本身不滚动，页面中的各栏自己滚动。写在模块的路由上时，模块下的页面都铺满。`FrameLayout` 同样支持它。
-- `<Fill name="nav">` 有内容时，二级导航显示它，替换按路由生成的链接；顶部的模块名和收起按钮保留，窄屏时它在抽屉中。二级导航中的 `NavLink` 自动用紧凑的样式，需要分组时用 `<RailSection title="…" collapsible storeKey="…" action={…}>`：`action` 在标题行右侧放置独立操作按钮，`storeKey` 按账号记住展开和收起状态。把 `Fill` 放在模块的布局路由中，模块内切换页面时面板保持不变。
+- `<Fill name="nav">` 有内容时，二级导航显示它，替换按路由生成的链接；顶部的模块名和收起按钮保留，窄屏时它在抽屉中。二级导航中的 `NavLink` 自动用紧凑的样式，需要分组时用 `<RailSection title="…" collapsible storeKey="…" action={…}>`：`action` 在标题行右侧放置独立操作按钮，`storeKey` 按账号记住展开和收起状态。把 `Fill` 放在模块的布局路由中，模块内切换页面时面板保持不变。`<Fill name="nav-footer">` 固定显示在二级导航底部，用于垃圾箱、回收站或容量提示等低频入口。
 - `useCollapseNav(when)` 在 `when` 为 `true` 时临时收起二级导航，变回 `false` 或组件卸载时恢复，保存的收起状态保持不变。临时收起期间用户点了展开，以用户为准，直到下一次要求收起。
 
 <a id="panes"></a>

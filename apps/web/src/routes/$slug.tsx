@@ -120,8 +120,8 @@ function TenantLayout() {
     }
   }
 
-  // 实时推送：会话有变化时刷新收件箱的数量和会话，命中提醒时按通知偏好播放提示音或弹桌面通知；
-  // 聊天和工单都在收件箱中，图标栏角标展示与当前成员相关的纯未读会话总数（点进去看过即减一）。
+  // 实时推送：会话有变化时刷新收件箱、聊天或工单数据，命中提醒时按通知偏好播放提示音或弹桌面通知；
+  // 一级图标栏分别为收件箱、聊天、工单展示各自独立的未读角标，浏览器标签页展示三者之和（严格守恒）。
   const centrifuge = useRealtime(tenant.slug, tenant.id, user.data?.id, ({ type, id, alert }) => {
     dispatchPushAlert({
       slug: tenant.slug,
@@ -132,12 +132,12 @@ function TenantLayout() {
       t,
       onOpen: (convId) => {
         if (type === "chat") {
-          void navigate({ to: "/$slug/inbox/chat/$id", params: { slug: tenant.slug, id: convId } })
+          void navigate({ to: "/$slug/chat/$id", params: { slug: tenant.slug, id: convId } })
           return
         }
         if (type === "ticket") {
           void navigate({
-            to: "/$slug/inbox/tickets/$id",
+            to: "/$slug/tickets/$id",
             params: { slug: tenant.slug, id: convId },
             search: { box: "all", status: "unresolved" },
           })
@@ -153,7 +153,9 @@ function TenantLayout() {
   })
   const inbox = useQuery({ ...kit.queries.conversation.inbox(), enabled: can("conversations:read") })
   const unread = inbox.data?.unread
-  useMenuBadge("/$slug/inbox", unread)
+  useMenuBadge("/$slug/inbox", inbox.data?.service_unread)
+  useMenuBadge("/$slug/chat", inbox.data?.chat_unread)
+  useMenuBadge("/$slug/tickets", inbox.data?.ticket_unread)
 
   const realtimeState = useRealtimeState(centrifuge)
   const showRealtimeBanner =

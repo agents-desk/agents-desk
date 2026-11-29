@@ -1,7 +1,6 @@
-import type { ConversationChatDTO, ConversationSummary, ConversationViewSummary } from "@agents-desk/client/tenant"
+import type { ConversationSummary, ConversationViewSummary } from "@agents-desk/client/tenant"
 import { ActionIcon, Badge, Group, Menu, NavLink, Text, Tooltip } from "@mantine/core"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useMatch, useNavigate, useParams } from "@tanstack/react-router"
 import {
   IconAlertOctagon,
   IconArrowForwardUp,
@@ -14,21 +13,15 @@ import {
   IconPencil,
   IconPlus,
   IconRobot,
-  IconTicket,
   IconTrash,
   IconUserQuestion,
   IconUsers,
   IconUsersGroup,
 } from "@tabler/icons-react"
-import { confirm, Fill, MenuBadge, notifyError, notifySuccess, RailSection, useCan, useT } from "@go-tenon/ui"
+import { confirm, Fill, MenuBadge, notifyError, notifySuccess, RailSection, useT } from "@go-tenon/ui"
 import { type ReactNode, useEffect, useState } from "react"
 import { kit, tenantApi } from "../api"
-import { useChat } from "../chat/data"
-import { ChatSections, type ChatNavTarget } from "../chat/Nav"
-import { NewChatModal } from "../chat/NewChatModal"
 import { useAiWorkspaceEnabled } from "../components/ai-placeholders"
-import { CreateTicketModal } from "../tickets/CreateTicketModal"
-import type { TicketBox } from "../tickets/search"
 import { type Thresholds, useThresholds } from "./data"
 import { waitColor, waitLevel } from "./format"
 import type { InboxSearch } from "./search"
@@ -42,13 +35,6 @@ export function useNow(): number {
     return () => clearInterval(timer)
   }, [])
   return now
-}
-
-/** inChatGroup 报告聊天是否属于二级导航中的一个聊天分组：范围相同，内部聊天再看单聊或群聊，商务沟通再看所属的个人商务渠道。 */
-function inChatGroup(chat: ConversationChatDTO, group: ChatNavTarget): boolean {
-  if (chat.scope !== group.scope) return false
-  if (group.scope === "internal") return !group.filter || chat.mode === group.filter
-  return !group.channel || chat.channel?.id === group.channel
 }
 
 /** Count 是收件箱列表中一项的数量：等得最久的会话超过时限时，数字用等待时长的颜色；hasUnread 为 true 时附克制小红点提示有未读。 */
@@ -66,83 +52,26 @@ function Count({ s, now, th, hasUnread }: { s?: ConversationSummary; now: number
 }
 
 /**
- * InboxNav 是收件箱模块的二级导航（nav 插槽），成员在这一个模块中处理所有的沟通：
- * 会话列表（我的、@我、未指派、全部）、团队收件箱、工单分组（我的、未指派、全部）、内部聊天和商务沟通分组、已保存视图。
- * 它在收件箱模块的布局路由中渲染一次，从匹配到的子路由（会话、工单、聊天）读出当前的分组和地址参数来高亮；
- * 在会话分组之间切换时保留打开着的会话；在聊天分组之间切换时，打开着的聊天属于目标分组才保持打开；换到另一类分组时进入它的列表。
+ * InboxNav 是收件箱模块（服务型会话）的二级导航：
+ * 主区（nav 插槽）展示我的、@我、未指派、全部、AI 接待、团队收件箱与已保存视图；
+ * 底部固定区（nav-footer 插槽）弱化展示垃圾会话治理入口。
  */
-export function InboxNav(): ReactNode {
+export function InboxNav({
+  search,
+  onSelect,
+}: {
+  search: InboxSearch
+  onSelect: (patch: Partial<InboxSearch>) => void
+}): ReactNode {
   const t = useT()
-  const can = useCan()
   const now = useNow()
   const th = useThresholds()
-  const { slug } = useParams({ from: "/$slug" })
-  const { id } = useParams({ strict: false }) as { id?: string }
-  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const inbox = useQuery(kit.queries.conversation.inbox())
   const d = inbox.data
 
-  // 当前打开的是哪一类分组：匹配到的子路由给出它的地址参数，其余为空
-  const conversations = useMatch({ from: "/$slug/inbox/_conversations", shouldThrow: false })
-  const tickets = useMatch({ from: "/$slug/inbox/tickets", shouldThrow: false })
-  const chats = useMatch({ from: "/$slug/inbox/chat", shouldThrow: false })
-  const search = conversations?.search
-  const activeTicketBox = tickets?.search.box
-  const openChat = useChat(chats && id ? id : "")
-  const activeChat: ChatNavTarget | undefined = chats
-    ? { scope: chats.search.scope ?? "internal", filter: chats.search.filter, channel: chats.search.channel }
-    : undefined
-
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<ConversationViewSummary | undefined>()
-  const [createTicketOpen, setCreateTicketOpen] = useState(false)
-  const [newChatOpen, setNewChatOpen] = useState(false)
-
-  // navigateInbox 切换会话列表：已经在会话分组中时保留列表浏览参数和打开着的会话，同时清除搜索定位与旧筛选标签
-  const navigateInbox = (patch: Partial<InboxSearch>) => {
-    if (search) {
-      const next = { ...search, q: undefined, scope: undefined, seq: undefined, matchField: undefined, tag: undefined, ...patch }
-      void (id
-        ? navigate({ to: "/$slug/inbox/$id", params: { slug, id }, search: next })
-        : navigate({ to: "/$slug/inbox", params: { slug }, search: next }))
-      return
-    }
-    void navigate({
-      to: "/$slug/inbox",
-      params: { slug },
-      search: {
-        box: patch.box ?? "mine",
-        team: patch.team,
-        view: patch.view,
-        filter: patch.filter,
-        tag: patch.tag,
-        status: patch.status ?? "open",
-        sort: patch.sort ?? "waiting",
-      },
-    })
-  }
-
-  // navigateTicket 切换工单列表：已经在工单分组中时保留筛选条件
-  const navigateTicket = (box: TicketBox) => {
-    void navigate({
-      to: "/$slug/inbox/tickets",
-      params: { slug },
-      search: tickets ? { ...tickets.search, box } : { box, status: "unresolved" },
-    })
-  }
-
-  // navigateChat 切换聊天分组：打开着的聊天属于目标分组时保持打开，否则回到目标分组的列表
-  const navigateChat = (next: ChatNavTarget) => {
-    const chatSearch = {
-      scope: next.scope === "external" ? ("external" as const) : undefined,
-      filter: next.scope === "internal" ? next.filter : undefined,
-      channel: next.scope === "external" ? next.channel : undefined,
-    }
-    void (id && openChat.data && inChatGroup(openChat.data, next)
-      ? navigate({ to: "/$slug/inbox/chat/$id", params: { slug, id }, search: chatSearch })
-      : navigate({ to: "/$slug/inbox/chat", params: { slug }, search: chatSearch }))
-  }
 
   const remove = useMutation({
     mutationFn: (id: string) => tenantApi.view.delete(id),
@@ -150,8 +79,8 @@ export function InboxNav(): ReactNode {
       notifySuccess(t("views.deleted"))
       void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.key() })
       void queryClient.invalidateQueries({ queryKey: kit.queries.view.key() })
-      if (search?.view === id) {
-        navigateInbox({ view: undefined, filter: undefined, box: "mine", team: undefined })
+      if (search.view === id) {
+        onSelect({ view: undefined, filter: undefined, box: "mine", team: undefined })
       }
     },
     onError: (err) => notifyError(err),
@@ -189,35 +118,13 @@ export function InboxNav(): ReactNode {
           <Count s={s} now={now} th={th} hasUnread={hasUnread} />
         )
       }
-      active={Boolean(search && search.box === box && !search.team && !search.view)}
-      onClick={() => navigateInbox({ box, team: undefined, view: undefined, filter: undefined })}
-    />
-  )
-
-  const ticketItem = (box: TicketBox, label: string, icon: ReactNode, count?: number, hasUnread?: boolean) => (
-    <NavLink
-      key={`ticket:${box}`}
-      label={label}
-      leftSection={icon}
-      rightSection={
-        hasUnread ? (
-          <Group gap={6} wrap="nowrap">
-            <MenuBadge value={true} />
-            <MenuBadge value={count && count > 0 ? count : undefined} variant="muted" />
-          </Group>
-        ) : (
-          <MenuBadge value={count && count > 0 ? count : undefined} variant="muted" />
-        )
-      }
-      active={activeTicketBox === box}
-      onClick={() => navigateTicket(box)}
+      active={search.box === box && !search.team && !search.view}
+      onClick={() => onSelect({ box, team: undefined, view: undefined, filter: undefined })}
     />
   )
 
   const views = d?.views ?? []
   const aiEnabled = useAiWorkspaceEnabled()
-  const ticketSectionUnread = d?.tickets.unread ?? 0
-  const ticketOtherUnread = ticketSectionUnread > (d?.tickets.mine_unread ?? 0)
 
   return (
     <>
@@ -226,14 +133,6 @@ export function InboxNav(): ReactNode {
         {item("mentions", t("inbox.box_mentions"), <IconAt size={16} stroke={1.6} />, d?.mentions)}
         {item("unassigned", t("inbox.box_unassigned"), <IconUserQuestion size={16} stroke={1.6} />, d?.unassigned)}
         {item("all", t("inbox.box_all"), <IconListDetails size={16} stroke={1.6} />, d?.all)}
-        <NavLink
-          key="spam"
-          label={t("inbox.box_spam")}
-          leftSection={<IconAlertOctagon size={16} stroke={1.6} />}
-          rightSection={<MenuBadge value={d?.spam && d.spam > 0 ? d.spam : undefined} variant="muted" />}
-          active={Boolean(search && search.box === "spam" && !search.team && !search.view)}
-          onClick={() => navigateInbox({ box: "spam", team: undefined, view: undefined, filter: undefined })}
-        />
 
         {aiEnabled && (
           <RailSection
@@ -255,7 +154,7 @@ export function InboxNav(): ReactNode {
         {(d?.teams.length ?? 0) > 0 && (
           <RailSection title={t("inbox.teams")} collapsible storeKey="inbox-teams">
             {d?.teams.map((team) => {
-              const active = Boolean(search && search.team === team.id && !search.view)
+              const active = search.team === team.id && !search.view
               return (
                 <NavLink
                   key={team.id}
@@ -263,48 +162,12 @@ export function InboxNav(): ReactNode {
                   leftSection={<IconUsersGroup size={16} stroke={1.6} />}
                   rightSection={<Count s={team} now={now} th={th} />}
                   active={active}
-                  onClick={() => navigateInbox({ box: "all", team: team.id, view: undefined, filter: undefined })}
+                  onClick={() => onSelect({ box: "all", team: team.id, view: undefined, filter: undefined })}
                 />
               )
             })}
           </RailSection>
         )}
-
-        <RailSection
-          title={
-            <Group gap={6} wrap="nowrap">
-              <span>{t("tickets.nav_section")}</span>
-              {ticketSectionUnread > 0 && (
-                <span className="inbox-section-unread">
-                  <MenuBadge value={true} />
-                </span>
-              )}
-            </Group>
-          }
-          collapsible
-          storeKey="inbox-tickets"
-          action={
-            can("conversations:reply") ? (
-              <Tooltip label={t("tickets.create")} openDelay={300}>
-                <ActionIcon
-                  size="xs"
-                  variant="subtle"
-                  color="gray"
-                  aria-label={t("tickets.create")}
-                  onClick={() => setCreateTicketOpen(true)}
-                >
-                  <IconPlus size={14} stroke={1.6} />
-                </ActionIcon>
-              </Tooltip>
-            ) : undefined
-          }
-        >
-          {ticketItem("mine", t("tickets.box_mine"), <IconTicket size={16} stroke={1.6} />, d?.tickets.mine, (d?.tickets.mine_unread ?? 0) > 0)}
-          {ticketItem("unassigned", t("tickets.box_unassigned"), <IconUserQuestion size={16} stroke={1.6} />, d?.tickets.unassigned)}
-          {ticketItem("all", t("tickets.box_all"), <IconListDetails size={16} stroke={1.6} />, d?.tickets.all, ticketOtherUnread)}
-        </RailSection>
-
-        <ChatSections active={activeChat} onSelect={navigateChat} onNewChat={() => setNewChatOpen(true)} />
 
         <RailSection
           title={t("views.section")}
@@ -324,7 +187,7 @@ export function InboxNav(): ReactNode {
             </Text>
           ) : (
             views.map((v) => {
-              const active = Boolean(search && search.view === v.id)
+              const active = search.view === v.id
               return (
                 <div key={v.id} className="inbox-view-row" data-editable={v.editable || undefined}>
                   <NavLink
@@ -339,7 +202,7 @@ export function InboxNav(): ReactNode {
                     }
                     active={active}
                     onClick={() =>
-                      navigateInbox({
+                      onSelect({
                         box: "all",
                         team: undefined,
                         view: v.id,
@@ -381,36 +244,29 @@ export function InboxNav(): ReactNode {
         </RailSection>
       </Fill>
 
+      <Fill name="nav-footer">
+        <NavLink
+          className="inbox-nav-footer-link"
+          label={t("inbox.box_spam")}
+          leftSection={<IconAlertOctagon size={16} stroke={1.6} />}
+          rightSection={<MenuBadge value={d?.spam && d.spam > 0 ? d.spam : undefined} variant="muted" />}
+          active={search.box === "spam" && !search.team && !search.view}
+          onClick={() => onSelect({ box: "spam", team: undefined, view: undefined, filter: undefined })}
+        />
+      </Fill>
+
       <ViewModal
         opened={modalOpen}
         onClose={() => setModalOpen(false)}
         editing={editing}
         onSaved={(saved) =>
-          navigateInbox({
+          onSelect({
             box: "all",
             team: undefined,
             view: saved.id,
             filter: undefined,
             tag: undefined,
             sort: saved.config.sort ?? "waiting",
-          })
-        }
-      />
-
-      <NewChatModal
-        opened={newChatOpen}
-        onClose={() => setNewChatOpen(false)}
-        onOpened={(chat) => void navigate({ to: "/$slug/inbox/chat/$id", params: { slug, id: chat.id }, search: chats?.search ?? {} })}
-      />
-
-      <CreateTicketModal
-        opened={createTicketOpen}
-        onClose={() => setCreateTicketOpen(false)}
-        onCreated={(created) =>
-          void navigate({
-            to: "/$slug/inbox/tickets/$id",
-            params: { slug, id: created.id },
-            search: tickets?.search ?? { box: "all", status: "unresolved" },
           })
         }
       />

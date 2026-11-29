@@ -92,6 +92,7 @@ func RegisterRoutes(api *rest.API, require func(...auth.Permission) func(*huma.O
 	ticketUpdatePubOp := route(reply, "ticket-publish-update", http.MethodPost, "/tickets/{id}/updates", "发布工单公开进度")
 	ticketUpdatePubOp.DefaultStatus = http.StatusCreated
 	rest.Register(api, route(read, "ticket-list", http.MethodGet, "/tickets", "工单列表"), NewListTickets(db).HTTP)
+	rest.Register(api, route(read, "ticket-summary", http.MethodGet, "/tickets/summary", "工单侧栏分组计数与未读汇总"), NewGetTicketSummary(db).HTTP)
 	rest.Register(api, route(read, "ticket-get-by-number", http.MethodGet, "/tickets/number/{number}", "按编号读取工单"), NewGetTicketByNumber(db).HTTP)
 	rest.Register(api, route(read, "ticket-get", http.MethodGet, "/tickets/{id}", "读取工单"), NewGetTicket(db).HTTP)
 	rest.Register(api, ticketCreateOp, NewCreateTicket(db, down).HTTP)

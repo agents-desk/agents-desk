@@ -10,6 +10,15 @@
   display: none;
 }
 
+/* 二级导航底部弱化入口（如垃圾会话）：未选中时降低视觉权重，悬停或选中时恢复清晰可读 */
+.inbox-nav-footer-link:not([data-active]) {
+  color: var(--tn-subtle);
+}
+
+.inbox-nav-footer-link:not([data-active]):hover {
+  color: var(--tn-text);
+}
+
 /* 二级导航中的视图项：平时显示计数，悬停或键盘聚焦且可编辑时平滑切出操作菜单 */
 .inbox-view-row {
   position: relative;

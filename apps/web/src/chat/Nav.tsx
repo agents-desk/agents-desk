@@ -1,9 +1,9 @@
-import type { ChatScope } from "@agents-desk/client/tenant"
+import type { ChatScope, ConversationChatDTO } from "@agents-desk/client/tenant"
 import { ActionIcon, Group, NavLink, Text, Tooltip } from "@mantine/core"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { IconMessageCircle, IconMessages, IconPlus, IconUsersGroup } from "@tabler/icons-react"
-import { MenuBadge, RailSection, StatusDot, useCan, useT } from "@go-tenon/ui"
+import { Fill, MenuBadge, RailSection, StatusDot, useCan, useT } from "@go-tenon/ui"
 import type { ReactNode } from "react"
 import { kit } from "../api"
 import { ChannelIcon } from "../inbox/channel-badge"
@@ -16,17 +16,24 @@ export interface ChatNavTarget {
   channel?: string
 }
 
+/** inChatGroup 报告聊天是否属于二级导航中的一个聊天分组：范围相同，内部聊天再看单聊或群聊，商务沟通再看所属的个人商务渠道。 */
+export function inChatGroup(chat: ConversationChatDTO, group: ChatNavTarget): boolean {
+  if (chat.scope !== group.scope) return false
+  if (group.scope === "internal") return !group.filter || chat.mode === group.filter
+  return !group.channel || chat.channel?.id === group.channel
+}
+
 /**
- * ChatSections 是收件箱二级导航中的两个聊天分组：
- * - 内部聊天（全部、单聊、群聊）：红标统一按未读会话数计，与顶层角标守恒；
- * - 商务沟通：直接列出成员各自的商务链接、Telegram 个人号及参与协作的外部商务渠道，每个渠道行直接展示对应的未读会话数。
+ * ChatNav 是聊天模块的二级导航（nav 插槽），分为两个分组：
+ * - 内部聊天（全部、单聊、群聊）：红标统一按未读会话数计，与一级聊天图标角标守恒；
+ * - 商务沟通：列出成员各自的商务链接、Telegram 个人号及参与协作的外部商务渠道，每行展示对应未读会话数。
  */
-export function ChatSections({
+export function ChatNav({
   active,
   onSelect,
   onNewChat,
 }: {
-  active?: ChatNavTarget
+  active: ChatNavTarget
   onSelect: (next: ChatNavTarget) => void
   onNewChat: () => void
 }): ReactNode {
@@ -51,11 +58,11 @@ export function ChatSections({
   const collabChannels = channelStats.filter((c) => !ownChannelIds.has(c.channel_id))
   const hasAnyBusinessChannel = links.length > 0 || accounts.length > 0 || collabChannels.length > 0
 
-  const internal = active?.scope === "internal"
-  const external = active?.scope === "external"
+  const internal = active.scope === "internal"
+  const external = active.scope === "external"
 
   return (
-    <>
+    <Fill name="nav">
       <RailSection
         title={
           <Group gap={6} wrap="nowrap">
@@ -81,19 +88,19 @@ export function ChatSections({
           label={t("chat.filter_all")}
           leftSection={<IconMessages size={16} stroke={1.6} />}
           rightSection={<MenuBadge value={internalUnread > 0 ? internalUnread : undefined} max={99} />}
-          active={internal && !active?.filter}
+          active={internal && !active.filter}
           onClick={() => onSelect({ scope: "internal" })}
         />
         <NavLink
           label={t("chat.filter_direct")}
           leftSection={<IconMessageCircle size={16} stroke={1.6} />}
-          active={internal && active?.filter === "direct"}
+          active={internal && active.filter === "direct"}
           onClick={() => onSelect({ scope: "internal", filter: "direct" })}
         />
         <NavLink
           label={t("chat.filter_group")}
           leftSection={<IconUsersGroup size={16} stroke={1.6} />}
-          active={internal && active?.filter === "group"}
+          active={internal && active.filter === "group"}
           onClick={() => onSelect({ scope: "internal", filter: "group" })}
         />
       </RailSection>
@@ -132,7 +139,7 @@ export function ChatSections({
                     </Group>
                   ) : undefined
                 }
-                active={external && active?.channel === ch.id}
+                active={external && active.channel === ch.id}
                 onClick={() => onSelect({ scope: "external", channel: ch.id })}
               />
             )
@@ -154,7 +161,7 @@ export function ChatSections({
                     </Group>
                   ) : undefined
                 }
-                active={external && active?.channel === acc.id}
+                active={external && active.channel === acc.id}
                 onClick={() => onSelect({ scope: "external", channel: acc.id })}
               />
             )
@@ -166,7 +173,7 @@ export function ChatSections({
               label={ch.channel_name}
               leftSection={<ChannelIcon kind={ch.channel_kind} size={16} />}
               rightSection={<MenuBadge value={ch.unread_chats > 0 ? ch.unread_chats : undefined} max={99} />}
-              active={external && active?.channel === ch.channel_id}
+              active={external && active.channel === ch.channel_id}
               onClick={() => onSelect({ scope: "external", channel: ch.channel_id })}
             />
           ))}
@@ -184,6 +191,6 @@ export function ChatSections({
           )}
         </RailSection>
       )}
-    </>
+    </Fill>
   )
 }

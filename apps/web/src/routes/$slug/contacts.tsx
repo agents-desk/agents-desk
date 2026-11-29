@@ -10,7 +10,7 @@ import { NARROW_QUERY } from "../../layout"
 // 联系人模块：分栏工作台布局（fullBleed）。二级导航是全部/用户/线索（nav 插槽），
 // 左侧常驻联系人名录，选中某位联系人后由框架 AsidePane 响应式展示档案分栏（子路由 contacts/$id）。
 export const Route = createFileRoute("/$slug/contacts")({
-  staticData: { title: "nav.contacts", icon: "contacts", order: 3, permission: "contacts:read", fullBleed: true },
+  staticData: { title: "nav.contacts", icon: "contacts", order: 4, permission: "contacts:read", fullBleed: true },
   validateSearch: validateContactsSearch,
   // 切换分组、视图和筛选时预取联系人名录，最多等一小会儿：数据很快到时新名录一次完整出现，不先闪成骨架
   loaderDeps: ({ search }) => search,

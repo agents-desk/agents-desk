@@ -29,28 +29,21 @@ type TeamSummary struct {
 	Summary
 }
 
-// TicketInboxSummary 是收件箱侧栏中工单分组的未解决数量与未读统计。
-type TicketInboxSummary struct {
-	Mine       int `json:"mine" doc:"指派给我的未解决工单数"`
-	Unassigned int `json:"unassigned" doc:"未指派团队且未指派负责人的未解决工单数"`
-	All        int `json:"all" doc:"我能看到的全部未解决工单数"`
-	MineUnread int `json:"mine_unread" doc:"指派给我的未解决工单中有未读的数量（排除已静音且无未读 @我）"`
-	Unread     int `json:"unread" doc:"工单分组总未读数（含指派给我的未解决工单与工单中未读 @我，排除已静音且无未读 @我）"`
-}
-
-// InboxDTO 是收件箱左侧的全部列表和它们的数量，只算当前成员能看到的会话和工单。
+// InboxDTO 是收件箱左侧的全部列表和它们的数量，以及一级图标栏各模块的守恒未读角标，只算当前成员能看到的会话。
 type InboxDTO struct {
-	Mine            Summary            `json:"mine" doc:"我的"`
-	MineUnread      int                `json:"mine_unread" doc:"指派给我的打开客服会话中有未读的数量（排除已静音且无未读 @我）"`
-	Mentions        Summary            `json:"mentions" doc:"@我"`
-	Unassigned      Summary            `json:"unassigned" doc:"未指派"`
-	All             Summary            `json:"all" doc:"全部"`
-	Teams           []TeamSummary      `json:"teams" nullable:"false" doc:"团队收件箱：我所在的；可见范围是全部会话的成员是全部团队收件箱，按名称排列"`
-	Views           []ViewSummary      `json:"views" nullable:"false" doc:"已保存视图：共享在前、个人在后，各带实时会话数量与积压情况"`
-	Tickets         TicketInboxSummary `json:"tickets" doc:"工单分组的未解决数量"`
-	Spam            int                `json:"spam" doc:"垃圾会话数量（排除在常规统计之外）"`
-	WaitingApproval int                `json:"waiting_approval" doc:"当前等待人工审批 AI 工具调用的打开会话数"`
-	Unread          int                `json:"unread" doc:"与当前成员相关的未读会话总数（含指派给我的打开会话、未读 @我、指派给我的未解决工单与我参与的聊天；排除已静音且无未读 @我）"`
+	Mine            Summary       `json:"mine" doc:"我的"`
+	MineUnread      int           `json:"mine_unread" doc:"指派给我的打开客服会话中有未读的数量（排除已静音且无未读 @我）"`
+	Mentions        Summary       `json:"mentions" doc:"@我"`
+	Unassigned      Summary       `json:"unassigned" doc:"未指派"`
+	All             Summary       `json:"all" doc:"全部"`
+	Teams           []TeamSummary `json:"teams" nullable:"false" doc:"团队收件箱：我所在的；可见范围是全部会话的成员是全部团队收件箱，按名称排列"`
+	Views           []ViewSummary `json:"views" nullable:"false" doc:"已保存视图：共享在前、个人在后，各带实时会话数量与积压情况"`
+	Spam            int           `json:"spam" doc:"垃圾会话数量（排除在常规统计之外）"`
+	WaitingApproval int           `json:"waiting_approval" doc:"当前等待人工审批 AI 工具调用的打开会话数"`
+	ServiceUnread   int           `json:"service_unread" doc:"收件箱（服务型会话）未读总数（含指派给我的打开会话与服务型会话内未读 @我，排除已静音且无未读 @我）"`
+	ChatUnread      int           `json:"chat_unread" doc:"聊天模块未读会话总数（含我参与的内部聊天与商务沟通，排除已静音且无未读 @我）"`
+	TicketUnread    int           `json:"ticket_unread" doc:"工单模块未读总数（含指派给我的未解决工单与工单中未读 @我，排除已静音且无未读 @我）"`
+	Unread          int           `json:"unread" doc:"与当前成员相关的未读会话总数（等于 service_unread + chat_unread + ticket_unread）"`
 }
 
 // InboxOutput 是收件箱列表的响应。
@@ -255,17 +248,6 @@ func (a *GetInbox) Handle(ctx context.Context, sub identity.Subject) (*InboxDTO,
 		return nil, errors.Wrap(err, "count unread mentions")
 	}
 
-	// 工单分组：单次聚合统计当前成员可见的未解决工单数
-	ticketAgg := a.db.NewSelect().TableExpr("conversations AS conversation").
-		ColumnExpr("count(*) FILTER (WHERE conversation.assignee_type = ? AND conversation.assignee_id = ?)", MemberActor, sub.ID).
-		ColumnExpr("count(*) FILTER (WHERE conversation.team_id IS NULL AND conversation.assignee_type = '')").
-		ColumnExpr("count(*)").
-		Where("conversation.tenant_id = ? AND conversation.kind = ? AND conversation.status <> ?", sub.Tenant, Ticket, TicketResolved)
-	ticketAgg = visible(ticketAgg, sub)
-	if err := ticketAgg.Scan(ctx, &out.Tickets.Mine, &out.Tickets.Unassigned, &out.Tickets.All); err != nil {
-		return nil, errors.Wrap(err, "count ticket inbox")
-	}
-
 	// 团队收件箱：只列未停用的；我所在的；可见范围是全部会话时是全部
 	teams := a.db.NewSelect().Table("teams").Column("id", "name").Where("tenant_id = ? AND disabled_at IS NULL", sub.Tenant).OrderExpr("name, id")
 	if auth.ScopeOf(sub) != auth.ScopeAll {
@@ -317,13 +299,14 @@ func (a *GetInbox) Handle(ctx context.Context, sub identity.Subject) (*InboxDTO,
 		return nil, errors.Wrap(err, "count waiting approval inbox")
 	}
 
-	// 与当前成员相关的未读会话总数及各分区未读：
-	// 排除已静音且无未读 @我 的会话，保证左侧图标栏与各分区红标严格守恒。
+	// 与当前成员相关的未读会话总数及一级模块角标未读：
+	// 排除已静音且无未读 @我 的会话，保证浏览器标题总数与收件箱、聊天、工单三个一级角标严格守恒。
 	if sub.Type == member.Type {
-		args := make([]any, 0, len(unreadScopeArgs(sub))+11)
+		args := make([]any, 0, len(unreadScopeArgs(sub))+9)
 		args = append(args,
 			Service, Open, MemberActor, sub.ID,
-			Ticket, TicketResolved, MemberActor, sub.ID,
+			Service,
+			Chat,
 			Ticket,
 			sub.ID, sub.ID,
 		)
@@ -331,12 +314,13 @@ func (a *GetInbox) Handle(ctx context.Context, sub identity.Subject) (*InboxDTO,
 		err = a.db.NewRaw(`SELECT
 				count(*),
 				count(*) FILTER (WHERE c.kind = ? AND c.status = ? AND c.spam_at IS NULL AND c.assignee_type = ? AND c.assignee_id = ?),
-				count(*) FILTER (WHERE c.kind = ? AND c.status <> ? AND c.assignee_type = ? AND c.assignee_id = ?),
+				count(*) FILTER (WHERE c.kind = ?),
+				count(*) FILTER (WHERE c.kind = ?),
 				count(*) FILTER (WHERE c.kind = ?)
 			FROM conversations c
 			LEFT JOIN conversation_reads r ON r.conversation_id = c.id AND r.member_id = ?
 			LEFT JOIN conversation_mutes cmute ON cmute.conversation_id = c.id AND cmute.member_id = ?
-			WHERE `+unreadScopeSQL, args...).Scan(ctx, &out.Unread, &out.MineUnread, &out.Tickets.MineUnread, &out.Tickets.Unread)
+			WHERE `+unreadScopeSQL, args...).Scan(ctx, &out.Unread, &out.MineUnread, &out.ServiceUnread, &out.ChatUnread, &out.TicketUnread)
 		if err != nil {
 			return nil, errors.Wrap(err, "count inbox unread")
 		}

@@ -1152,21 +1152,25 @@ export type ConversationInbox = "mine" | "mentions" | "unassigned" | "all" | "sp
 export interface ConversationInboxDTO {
   /** 全部 */
   all: ConversationSummary
+  /** 聊天模块未读会话总数（含我参与的内部聊天与商务沟通，排除已静音且无未读 @我） */
+  chat_unread: number
   /** @我 */
   mentions: ConversationSummary
   /** 我的 */
   mine: ConversationSummary
   /** 指派给我的打开客服会话中有未读的数量（排除已静音且无未读 @我） */
   mine_unread: number
+  /** 收件箱（服务型会话）未读总数（含指派给我的打开会话与服务型会话内未读 @我，排除已静音且无未读 @我） */
+  service_unread: number
   /** 垃圾会话数量（排除在常规统计之外） */
   spam: number
   /** 团队收件箱：我所在的；可见范围是全部会话的成员是全部团队收件箱，按名称排列 */
   teams: ConversationTeamSummary[]
-  /** 工单分组的未解决数量 */
-  tickets: ConversationTicketInboxSummary
+  /** 工单模块未读总数（含指派给我的未解决工单与工单中未读 @我，排除已静音且无未读 @我） */
+  ticket_unread: number
   /** 未指派 */
   unassigned: ConversationSummary
-  /** 与当前成员相关的未读会话总数（含指派给我的打开会话、未读 @我、指派给我的未解决工单与我参与的聊天；排除已静音且无未读 @我） */
+  /** 与当前成员相关的未读会话总数（等于 service_unread + chat_unread + ticket_unread） */
   unread: number
   /** 已保存视图：共享在前、个人在后，各带实时会话数量与积压情况 */
   views: ConversationViewSummary[]
@@ -1549,22 +1553,33 @@ export interface ConversationTicketDTO {
   visibility: TicketTypeVisibility
 }
 
-export interface ConversationTicketInboxSummary {
+export interface ConversationTicketGroupCount {
+  /** 未解决工单数 */
+  count: number
+  id: string
+  name: string
+}
+
+export interface ConversationTicketStatusInputBody {
+  /** 目标状态：submitted、in_progress、waiting_on_customer 或 resolved */
+  status: TicketStatus
+}
+
+export interface ConversationTicketSummaryDTO {
   /** 我能看到的全部未解决工单数 */
   all: number
   /** 指派给我的未解决工单数 */
   mine: number
   /** 指派给我的未解决工单中有未读的数量（排除已静音且无未读 @我） */
   mine_unread: number
+  /** 团队收件箱的未解决工单数：我所在的；可见范围是全部会话时是全部未停用团队，按名称排列 */
+  teams: ConversationTicketGroupCount[]
+  /** 工单类型的未解决工单数：工作区启用的工单类型与仍有未解决工单的已停用类型，按排序位置与名称排列 */
+  types: ConversationTicketGroupCount[]
   /** 未指派团队且未指派负责人的未解决工单数 */
   unassigned: number
-  /** 工单分组总未读数（含指派给我的未解决工单与工单中未读 @我，排除已静音且无未读 @我） */
+  /** 工单模块总未读数（含指派给我的未解决工单与工单中未读 @我，排除已静音且无未读 @我） */
   unread: number
-}
-
-export interface ConversationTicketStatusInputBody {
-  /** 目标状态：submitted、in_progress、waiting_on_customer 或 resolved */
-  status: TicketStatus
 }
 
 export interface ConversationTranslation {
@@ -5272,6 +5287,13 @@ export function createClient(options: ClientOptions) {
        */
       status: (id: string, body: ConversationTicketStatusInputBody): Promise<ConversationTicketDTO> =>
         rt.request<ConversationTicketDTO>({ method: "PUT", path: `/tickets/${encodeURIComponent(id)}/status`, body }),
+      /**
+       * 工单侧栏分组计数与未读汇总
+       *
+       * GET /tickets/summary
+       */
+      summary: (): Promise<ConversationTicketSummaryDTO> =>
+        rt.request<ConversationTicketSummaryDTO>({ method: "GET", path: `/tickets/summary` }),
       /**
        * 新建工单类型
        *

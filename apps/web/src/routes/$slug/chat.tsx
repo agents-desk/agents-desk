@@ -4,11 +4,12 @@ import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Outlet, useNavigate, useParams } from "@tanstack/react-router"
 import { Pane, preloadQueries, useCan, useNarrow } from "@go-tenon/ui"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { kit } from "../../../api"
-import { type ChatModeFilter, chatListQuery } from "../../../chat/data"
-import { ChatList } from "../../../chat/List"
-import { NewChatModal } from "../../../chat/NewChatModal"
-import { NARROW_QUERY } from "../../../layout"
+import { kit } from "../../api"
+import { type ChatModeFilter, chatListQuery, useChat } from "../../chat/data"
+import { ChatList } from "../../chat/List"
+import { ChatNav, type ChatNavTarget, inChatGroup } from "../../chat/Nav"
+import { NewChatModal } from "../../chat/NewChatModal"
+import { NARROW_QUERY } from "../../layout"
 
 /** ChatSearch 是聊天页的路由查询参数，决定二级导航中高亮的聊天分组与列表筛选模式（内部聊天或商务沟通）。 */
 export interface ChatSearch {
@@ -17,9 +18,10 @@ export interface ChatSearch {
   channel?: string
 }
 
-// 收件箱的内部聊天和商务沟通分组：/inbox/chat，二级导航在上级的收件箱模块中；这里是聊天列表和聊天窗口（子路由 $id）。
-export const Route = createFileRoute("/$slug/inbox/chat")({
-  staticData: { title: "nav.chat", menu: false },
+// 聊天模块（内部聊天与商务沟通）：一级图标栏第 2 位，铺满内容区（fullBleed）。
+// 左侧由 ChatNav 提供二级导航，右侧是聊天列表与聊天窗口（子路由 $id）。
+export const Route = createFileRoute("/$slug/chat")({
+  staticData: { title: "nav.chat", icon: "chat", order: 2, permission: "conversations:read", fullBleed: true },
   validateSearch: (raw: Record<string, unknown>): ChatSearch => {
     const scope: ChatScope | undefined = raw.scope === "external" || raw.scope === "internal" ? raw.scope : undefined
     const filter: Exclude<ChatModeFilter, "all"> | undefined = raw.filter === "direct" || raw.filter === "group" ? raw.filter : undefined
@@ -30,7 +32,6 @@ export const Route = createFileRoute("/$slug/inbox/chat")({
       channel: scope === "external" ? channel : undefined,
     }
   },
-  // 切换分组和渠道时预取聊天列表，最多等一小会儿：数据很快到时新列表一次完整出现，不先闪成骨架
   loaderDeps: ({ search }) => search,
   loader: ({ context, deps }) => {
     const scope = deps.scope ?? "internal"
@@ -51,6 +52,8 @@ function ChatLayout() {
   const scope: ChatScope = search.scope ?? "internal"
   const filter: ChatModeFilter = scope === "external" ? "all" : (search.filter ?? "all")
   const channelId = scope === "external" ? search.channel : undefined
+  const activeNav: ChatNavTarget = { scope, filter: search.filter, channel: search.channel }
+  const openChat = useChat(id ?? "")
 
   const can = useCan()
   const canUseBusiness = can("business-channels:use")
@@ -60,11 +63,11 @@ function ChatLayout() {
   const firstExternalChannel =
     businessLinks.data?.[0]?.id ?? tgAccounts.data?.accounts[0]?.id ?? chatUnread.data?.channels[0]?.channel_id
 
-  // 商务沟通不设“全部商务沟通”聚合入口：从报表等处以 scope=external 跳转且未指定渠道时自动定位至首个可用商务渠道
+  // 商务沟通按具体个人商务渠道浏览：从报表等处以 scope=external 跳转且未指定渠道时自动定位至首个可用商务渠道
   useEffect(() => {
     if (scope !== "external" || channelId || id || !firstExternalChannel) return
     void navigate({
-      to: "/$slug/inbox/chat",
+      to: "/$slug/chat",
       params: { slug },
       search: { scope: "external", channel: firstExternalChannel },
       replace: true,
@@ -80,10 +83,22 @@ function ChatLayout() {
     return chatUnread.data?.channels.find((x) => x.channel_id === channelId)?.channel_name
   }, [businessLinks.data, channelId, chatUnread.data?.channels, tgAccounts.data?.accounts])
 
+  // 切换聊天分组：打开着的聊天属于目标分组时保持打开，否则回到目标分组的列表
+  const selectGroup = (next: ChatNavTarget) => {
+    const chatSearch: ChatSearch = {
+      scope: next.scope === "external" ? "external" : undefined,
+      filter: next.scope === "internal" ? next.filter : undefined,
+      channel: next.scope === "external" ? next.channel : undefined,
+    }
+    void (id && openChat.data && inChatGroup(openChat.data, next)
+      ? navigate({ to: "/$slug/chat/$id", params: { slug, id }, search: chatSearch })
+      : navigate({ to: "/$slug/chat", params: { slug }, search: chatSearch }))
+  }
+
   const open = useCallback(
     (nextId: string) =>
       void navigate({
-        to: "/$slug/inbox/chat/$id",
+        to: "/$slug/chat/$id",
         params: { slug, id: nextId },
         search: {
           scope: search.scope,
@@ -99,31 +114,34 @@ function ChatLayout() {
   }, [navigate, slug])
 
   return (
-    <Box style={{ display: "flex", height: "100%" }}>
-      {(!narrow || !id) && (
-        <Pane
-          width={narrow ? "100%" : undefined}
-          border={narrow ? "none" : "right"}
-          resizable={!narrow && { storageKey: "chat-list", defaultWidth: 320, min: 260, max: 420, side: "right" }}
-        >
-          <ChatList
-            scope={scope}
-            mode={filter}
-            channelId={channelId}
-            channelName={channelName}
-            openId={id}
-            open={open}
-            onNewChat={() => setNewOpen(true)}
-            onManageBusinessChannels={canUseBusiness ? goBusinessSettings : undefined}
-          />
-        </Pane>
-      )}
-      {(!narrow || id) && (
-        <Box style={{ flex: 1, minWidth: 0, display: "flex" }}>
-          <Outlet />
-        </Box>
-      )}
+    <>
+      <ChatNav active={activeNav} onSelect={selectGroup} onNewChat={() => setNewOpen(true)} />
+      <Box style={{ display: "flex", height: "100%" }}>
+        {(!narrow || !id) && (
+          <Pane
+            width={narrow ? "100%" : undefined}
+            border={narrow ? "none" : "right"}
+            resizable={!narrow && { storageKey: "chat-list", defaultWidth: 320, min: 260, max: 420, side: "right" }}
+          >
+            <ChatList
+              scope={scope}
+              mode={filter}
+              channelId={channelId}
+              channelName={channelName}
+              openId={id}
+              open={open}
+              onNewChat={() => setNewOpen(true)}
+              onManageBusinessChannels={canUseBusiness ? goBusinessSettings : undefined}
+            />
+          </Pane>
+        )}
+        {(!narrow || id) && (
+          <Box style={{ flex: 1, minWidth: 0, display: "flex" }}>
+            <Outlet />
+          </Box>
+        )}
+      </Box>
       <NewChatModal opened={newOpen} onClose={() => setNewOpen(false)} onOpened={(chat) => open(chat.id)} />
-    </Box>
+    </>
   )
 }
