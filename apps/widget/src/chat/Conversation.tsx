@@ -9,7 +9,7 @@ import { ActionIcon, Box, Button, Center, Divider, Group, Loader, Stack, Text, T
 import { IconArrowDown, IconChevronRight, IconMessageCircle, IconTicket, IconX } from "@tabler/icons-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useLanguage, useT } from "@go-tenon/ui/core"
-import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { authed, widgetApi } from "../api"
 import { channel as currentChannelId } from "../host"
 import { useIdentity } from "../realtime"
@@ -18,7 +18,6 @@ import { Composer } from "./Composer"
 import { useBrandForeground } from "./contrast"
 import { clock, dayLabel, sameDay } from "./format"
 import { Linkify } from "./linkify"
-import { collectMediaGallery, openMediaInNativeViewer } from "./media"
 import { MediaViewer } from "./MediaViewer"
 import { CollectEmailCard, promptText, ticketPromptTarget } from "./Prompt"
 import { useTimeline } from "./queries"
@@ -138,26 +137,14 @@ export function ConversationView({
   const lastMarkedId = useRef<string | undefined>(undefined)
   const [showScrollDown, setShowScrollDown] = useState(false)
   const [unseenCount, setUnseenCount] = useState(0)
-  const [viewerItemId, setViewerItemId] = useState<string | null>(null)
+  const [viewer, setViewer] = useState<{ items: MediaGalleryItem[]; index: number } | null>(null)
 
   const list = data?.items ?? []
-  const gallery = useMemo(
-    () => collectMediaGallery([...list.map((it) => it.attachments), ...pending.map((p) => p.attachments)]),
-    [list, pending],
-  )
-  const viewerIndex = viewerItemId ? gallery.findIndex((it) => it.id === viewerItemId) : -1
 
-  // handlePreview 优先交由原生媒体画廊，否则在全屏 MediaViewer 中定位到被点击的条目。
-  const handlePreview = useCallback(
-    (item: MediaGalleryItem) => {
-      const idx = gallery.findIndex((g) => g.id === item.id)
-      const targetItems = idx >= 0 ? gallery : [item]
-      const targetIndex = idx >= 0 ? idx : 0
-      if (openMediaInNativeViewer(targetItems, targetIndex)) return
-      setViewerItemId(item.id)
-    },
-    [gallery],
-  )
+  // handlePreview 仅针对被点击消息内的图片与视频打开全屏查看器。
+  const handlePreview = useCallback((items: MediaGalleryItem[], index: number) => {
+    setViewer({ items, index })
+  }, [])
   const byItemId = new Map(list.map((it) => [it.id, it]))
   const conversations = data?.conversations ?? {}
   const latest = data?.latest_conversation
@@ -510,13 +497,12 @@ export function ConversationView({
         onTyping={typing}
       />
       <MediaViewer
-        items={gallery}
-        index={viewerIndex >= 0 ? viewerIndex : null}
+        items={viewer?.items ?? []}
+        index={viewer ? viewer.index : null}
         onIndexChange={(nextIdx) => {
-          const next = gallery[nextIdx]
-          if (next) setViewerItemId(next.id)
+          setViewer((cur) => (cur && nextIdx >= 0 && nextIdx < cur.items.length ? { ...cur, index: nextIdx } : cur))
         }}
-        onClose={() => setViewerItemId(null)}
+        onClose={() => setViewer(null)}
       />
     </>
   )
@@ -552,7 +538,7 @@ export function Bubble({
   last?: boolean
   mt?: number
   state?: "sending" | "failed"
-  onPreview: (item: MediaGalleryItem) => void
+  onPreview: (items: MediaGalleryItem[], index: number) => void
 }): ReactNode {
   const fg = useBrandForeground()
   const mediaOnly = !text && !action && !correction && Boolean(attachments?.length) && attachments!.every((a) => a.kind === "image")

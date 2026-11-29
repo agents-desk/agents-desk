@@ -1,15 +1,11 @@
 import { ActionIcon, Box, Group, Loader, Text, UnstyledButton } from "@mantine/core"
 import {
-  IconCheck,
   IconChevronLeft,
   IconChevronRight,
-  IconCopy,
-  IconDownload,
   IconPlayerPause,
   IconPlayerPlay,
   IconRefresh,
   IconRotateClockwise,
-  IconShare2,
   IconVolume,
   IconVolumeOff,
   IconX,
@@ -22,21 +18,12 @@ import {
   type WheelEvent as ReactWheelEvent,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from "react"
 import { createPortal } from "react-dom"
 import { setFullscreen } from "../host"
-import {
-  copyMediaLink,
-  detectMediaCapabilities,
-  type MediaActionOutcome,
-  type MediaGalleryItem,
-  saveMediaFile,
-  shareMediaFile,
-  toHostMediaPayload,
-} from "./media"
+import type { MediaGalleryItem } from "./media"
 
 /** MediaViewerProps 是统一全屏媒体查看器的属性。 */
 export interface MediaViewerProps {
@@ -75,35 +62,19 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 /**
- * MediaViewer 是面向移动端 WebView、嵌入浮窗与独立浏览器的统一全屏沉浸式媒体画廊：
- *   - 图片与视频同流左右切换，桌面浮窗触发宿主逃逸铺满浏览器视口；
- *   - 图片支持双指捏合缩放、双击缩放、单指拖拽、滚轮缩放、左右切图与下滑跟手关闭；
- *   - 视频采用自绘全屏播控条与 90° 横屏旋转模式，在任意 WebView 中提供一致全屏播放体验；
- *   - 底部按当前宿主能力提供保存、分享与复制链接，并即时反馈操作结果。
+ * MediaViewer 是统一全屏沉浸式媒体画廊：
+ *   - 仅展示当前消息内的图片与视频，桌面浮窗触发宿主逃逸铺满浏览器视口；
+ *   - 图片支持双指捏合缩放、双击缩放、单指拖拽、滚轮缩放、左右切项、下滑关闭与原生长按保存；
+ *   - 视频采用自绘全屏播控条、90° 横屏旋转模式，并在非旋转状态下支持左右切项与下滑关闭。
  */
 export function MediaViewer({ items, index, onIndexChange, onClose }: MediaViewerProps): ReactNode {
   const t = useT()
   const opened = index !== null && index >= 0 && index < items.length
   const current = opened ? items[index] : null
-  const caps = useMemo(() => detectMediaCapabilities(), [])
 
   const [chromeVisible, setChromeVisible] = useState(true)
-  const [busyAction, setBusyAction] = useState<"save" | "share" | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
-  const [copiedFlag, setCopiedFlag] = useState(false)
   const [dismissOffsetY, setDismissOffsetY] = useState(0)
   const [swipeOffsetX, setSwipeOffsetX] = useState(0)
-  const toastTimerRef = useRef<number | null>(null)
-  const copiedTimerRef = useRef<number | null>(null)
-
-  const showToast = useCallback((message: string) => {
-    setToast(message)
-    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast(null)
-      toastTimerRef.current = null
-    }, 2600)
-  }, [])
 
   // 打开查看器时通知宿主进入全屏逃逸模式，关闭或卸载时恢复。
   useEffect(() => {
@@ -116,15 +87,6 @@ export function MediaViewer({ items, index, onIndexChange, onClose }: MediaViewe
       setFullscreen(false)
     }
   }, [opened])
-
-  // 清理定时器避免组件卸载后状态更新。
-  useEffect(
-    () => () => {
-      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
-      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
-    },
-    [],
-  )
 
   const hasPrev = opened && index > 0
   const hasNext = opened && index < items.length - 1
@@ -162,64 +124,10 @@ export function MediaViewer({ items, index, onIndexChange, onClose }: MediaViewe
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [opened, onClose, goPrev, goNext])
 
-  const notifyOutcome = useCallback(
-    (outcome: MediaActionOutcome) => {
-      if (outcome === "cancelled") return
-      if (outcome === "saved") showToast(t("media.saved_hint"))
-      else if (outcome === "shared") showToast(t("media.shared_hint"))
-      else if (outcome === "copied") showToast(t("media.copied_open_hint"))
-      else if (outcome === "hint_long_press") showToast(t("media.long_press_hint"))
-      else showToast(t("media.action_failed"))
-    },
-    [showToast, t],
-  )
-
-  const handleSave = useCallback(async () => {
-    if (!current || busyAction) return
-    setBusyAction("save")
-    try {
-      const outcome = await saveMediaFile(toHostMediaPayload(current))
-      notifyOutcome(outcome)
-    } finally {
-      setBusyAction(null)
-    }
-  }, [busyAction, current, notifyOutcome])
-
-  const handleShare = useCallback(async () => {
-    if (!current || busyAction) return
-    setBusyAction("share")
-    try {
-      const outcome = await shareMediaFile(toHostMediaPayload(current))
-      notifyOutcome(outcome)
-    } finally {
-      setBusyAction(null)
-    }
-  }, [busyAction, current, notifyOutcome])
-
-  const handleCopy = useCallback(async () => {
-    if (!current) return
-    const ok = await copyMediaLink(toHostMediaPayload(current))
-    if (ok) {
-      setCopiedFlag(true)
-      showToast(t("media.link_copied"))
-      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current)
-      copiedTimerRef.current = window.setTimeout(() => {
-        setCopiedFlag(false)
-        copiedTimerRef.current = null
-      }, 1800)
-    } else {
-      showToast(t("media.action_failed"))
-    }
-  }, [current, showToast, t])
-
   if (!opened || !current || typeof document === "undefined") return null
 
   const dismissProgress = clamp(Math.abs(dismissOffsetY) / 260, 0, 1)
   const backdropOpacity = 1 - dismissProgress * 0.65
-  // 在无桥且无 Web Share 的受限 Android WebView 查看图片时，隐藏无效下载按钮，改由长按提示和复制链接承接。
-  const showSaveButton = !(caps.restrictedWebView && !caps.webShare && current.kind === "image")
-  const showShareButton = caps.nativeShare || caps.webShare
-  const showLongPressHint = caps.restrictedWebView && current.kind === "image"
 
   return createPortal(
     <Box
@@ -309,54 +217,17 @@ export function MediaViewer({ items, index, onIndexChange, onClose }: MediaViewe
           <VideoStage
             key={current.id}
             item={current}
+            hasPrev={hasPrev}
+            hasNext={hasNext}
+            onPrev={goPrev}
+            onNext={goNext}
+            onDismiss={onClose}
+            onDismissOffset={setDismissOffsetY}
+            onSwipeOffset={setSwipeOffsetX}
             chromeVisible={chromeVisible}
             onToggleChrome={() => setChromeVisible((v) => !v)}
           />
         )}
-      </Box>
-
-      {toast && (
-        <Box className="w-mv-toast" role="status" aria-live="polite">
-          <Text size="xs" c="white">
-            {toast}
-          </Text>
-        </Box>
-      )}
-
-      <Box className="w-mv-bottombar w-safe-bottom" data-hidden={!chromeVisible || undefined}>
-        {showLongPressHint && (
-          <Text size="xs" className="w-mv-hint" mb={6} ta="center">
-            {t("media.long_press_hint")}
-          </Text>
-        )}
-        <Group justify="center" gap="sm" wrap="nowrap">
-          {showSaveButton && (
-            <UnstyledButton
-              className="w-mv-action"
-              disabled={busyAction !== null}
-              onClick={() => void handleSave()}
-              aria-label={t("media.save")}
-            >
-              {busyAction === "save" ? <Loader size={15} color="white" /> : <IconDownload size={16} />}
-              <span>{t("media.save")}</span>
-            </UnstyledButton>
-          )}
-          {showShareButton && (
-            <UnstyledButton
-              className="w-mv-action"
-              disabled={busyAction !== null}
-              onClick={() => void handleShare()}
-              aria-label={t("media.share")}
-            >
-              {busyAction === "share" ? <Loader size={15} color="white" /> : <IconShare2 size={16} />}
-              <span>{t("media.share")}</span>
-            </UnstyledButton>
-          )}
-          <UnstyledButton className="w-mv-action" onClick={() => void handleCopy()} aria-label={t("media.copy_link")}>
-            {copiedFlag ? <IconCheck size={16} /> : <IconCopy size={16} />}
-            <span>{t(copiedFlag ? "media.copied_short" : "media.copy_link")}</span>
-          </UnstyledButton>
-        </Group>
       </Box>
     </Box>,
     document.body,
@@ -621,6 +492,7 @@ function ImageStage({
       return
     }
 
+    const cancelled = e.type === "pointercancel"
     const dx = e.clientX - g.startX
     const dy = e.clientY - g.startY
     const elapsed = Math.max(1, Date.now() - g.startTime)
@@ -628,16 +500,16 @@ function ImageStage({
     if (g.mode === "swipe-x") {
       const velocity = Math.abs(dx) / elapsed
       onSwipeOffset(0)
-      if ((dx > 64 || (dx > 28 && velocity > 0.35)) && hasPrev) onPrev()
-      else if ((dx < -64 || (dx < -28 && velocity > 0.35)) && hasNext) onNext()
+      if (!cancelled && (dx > 64 || (dx > 28 && velocity > 0.35)) && hasPrev) onPrev()
+      else if (!cancelled && (dx < -64 || (dx < -28 && velocity > 0.35)) && hasNext) onNext()
     } else if (g.mode === "dismiss-y") {
       const velocity = dy / elapsed
-      if (dy > 96 || (dy > 44 && velocity > 0.45)) {
+      if (!cancelled && (dy > 96 || (dy > 44 && velocity > 0.45))) {
         onDismiss()
       } else {
         onDismissOffset(0)
       }
-    } else if (!g.moved && elapsed < 380) {
+    } else if (!cancelled && !g.moved && elapsed < 380) {
       // 区分单击（切换控制条显隐）与双击（1x ↔ 2.5x 缩放）。
       const now = Date.now()
       const last = lastTapRef.current
@@ -702,14 +574,28 @@ function ImageStage({
 
 /**
  * VideoStage 是自绘控制条的全屏视频播放器：
- * 通过网页全屏视口提供进度拖动、缓冲指示、倍速切换、静音与一键 90° 横屏旋转。
+ * 提供进度拖动、缓冲指示、倍速切换、静音与一键 90° 横屏旋转；非旋转状态下支持左右滑切项与下拉关闭。
  */
 function VideoStage({
   item,
+  hasPrev,
+  hasNext,
+  onPrev,
+  onNext,
+  onDismiss,
+  onDismissOffset,
+  onSwipeOffset,
   chromeVisible,
   onToggleChrome,
 }: {
   item: MediaGalleryItem
+  hasPrev: boolean
+  hasNext: boolean
+  onPrev: () => void
+  onNext: () => void
+  onDismiss: () => void
+  onDismissOffset: (dy: number) => void
+  onSwipeOffset: (dx: number) => void
   chromeVisible: boolean
   onToggleChrome: () => void
 }): ReactNode {
@@ -726,6 +612,21 @@ function VideoStage({
   const [duration, setDuration] = useState(item.durationMs ? item.durationMs / 1000 : 0)
   const [bufferedEnd, setBufferedEnd] = useState(0)
   const seekingRef = useRef(false)
+  const swipeRef = useRef<{
+    pointerId: number | null
+    mode: "none" | "swipe-x" | "dismiss-y"
+    startX: number
+    startY: number
+    startTime: number
+    moved: boolean
+  }>({
+    pointerId: null,
+    mode: "none",
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    moved: false,
+  })
 
   const togglePlay = useCallback(() => {
     const v = videoRef.current
@@ -813,12 +714,82 @@ function VideoStage({
     }
   }
 
+  const handleStagePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return
+    if (swipeRef.current.pointerId !== null) return
+    swipeRef.current = {
+      pointerId: e.pointerId,
+      mode: "none",
+      startX: e.clientX,
+      startY: e.clientY,
+      startTime: Date.now(),
+      moved: false,
+    }
+  }
+
+  const handleStagePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const g = swipeRef.current
+    if (g.pointerId !== e.pointerId) return
+    const dx = e.clientX - g.startX
+    const dy = e.clientY - g.startY
+    if (!g.moved && Math.hypot(dx, dy) > 8) {
+      g.moved = true
+      if (!rotated && g.mode === "none") {
+        if (Math.abs(dx) > Math.abs(dy) && (hasPrev || hasNext)) {
+          g.mode = "swipe-x"
+        } else if (dy > 0) {
+          g.mode = "dismiss-y"
+        }
+      }
+    }
+    if (g.mode === "swipe-x") {
+      const resisted = (dx > 0 && !hasPrev) || (dx < 0 && !hasNext) ? dx * 0.25 : dx
+      onSwipeOffset(resisted)
+    } else if (g.mode === "dismiss-y") {
+      onDismissOffset(Math.max(0, dy))
+    }
+  }
+
+  const handleStagePointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const g = swipeRef.current
+    if (g.pointerId !== e.pointerId) return
+    g.pointerId = null
+    const cancelled = e.type === "pointercancel"
+    const dx = e.clientX - g.startX
+    const dy = e.clientY - g.startY
+    const elapsed = Math.max(1, Date.now() - g.startTime)
+
+    if (g.mode === "swipe-x") {
+      const velocity = Math.abs(dx) / elapsed
+      onSwipeOffset(0)
+      if (!cancelled && (dx > 64 || (dx > 28 && velocity > 0.35)) && hasPrev) onPrev()
+      else if (!cancelled && (dx < -64 || (dx < -28 && velocity > 0.35)) && hasNext) onNext()
+    } else if (g.mode === "dismiss-y") {
+      const velocity = dy / elapsed
+      if (!cancelled && (dy > 96 || (dy > 44 && velocity > 0.45))) {
+        onDismiss()
+      } else {
+        onDismissOffset(0)
+      }
+    } else if (!cancelled && !g.moved && elapsed < 380) {
+      onToggleChrome()
+    }
+    g.mode = "none"
+  }
+
   const progressPct = duration > 0 ? clamp((currentTime / duration) * 100, 0, 100) : 0
   const bufferedPct = duration > 0 ? clamp((bufferedEnd / duration) * 100, 0, 100) : 0
   const rate = PLAYBACK_RATES[rateIdx]
 
   return (
-    <Box className="w-mv-video-stage" data-rotated={rotated || undefined} onClick={onToggleChrome}>
+    <Box
+      className="w-mv-video-stage"
+      data-rotated={rotated || undefined}
+      onPointerDown={handleStagePointerDown}
+      onPointerMove={handleStagePointerMove}
+      onPointerUp={handleStagePointerEnd}
+      onPointerCancel={handleStagePointerEnd}
+    >
       <Box className="w-mv-video-frame">
         {/* biome-ignore lint/a11y/useMediaCaption: 聊天短视频无外挂字幕 */}
         <video
@@ -859,7 +830,11 @@ function VideoStage({
         )}
 
         {errored && (
-          <Box className="w-mv-error" onClick={(e) => e.stopPropagation()}>
+          <Box
+            className="w-mv-error"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
             <Text size="sm" c="white" mb="xs">
               {t("chat.media_unavailable")}
             </Text>
@@ -873,6 +848,7 @@ function VideoStage({
         {!playing && !buffering && !errored && (
           <UnstyledButton
             className="w-mv-big-play"
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation()
               togglePlay()
@@ -886,6 +862,7 @@ function VideoStage({
         <Box
           className="w-mv-video-controls"
           data-hidden={!chromeVisible && playing ? "" : undefined}
+          onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
           <Box

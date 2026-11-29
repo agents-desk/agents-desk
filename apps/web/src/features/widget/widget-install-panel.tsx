@@ -29,11 +29,11 @@ function Copy({ value, alignInput = false }: { value: string; alignInput?: boole
 
 /** iosExample 是 iOS（Swift、WKWebView）打开聊天窗口的示例。 */
 const iosExample = (appURL: string) => `let config = WKWebViewConfiguration()
-// Pass the signed-in user's identity and native media capabilities before the page loads
-let identity = "window.agentsDesk = { user_token: \\"\\(userToken)\\", capabilities: [\\"save_media\\", \\"share_media\\"] };"
+// Pass the signed-in user's identity before the page loads (omit for guests)
+let identity = "window.agentsDesk = { user_token: \\"\\(userToken)\\" };"
 config.userContentController.addUserScript(
   WKUserScript(source: identity, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-// Receive close / unread / open_url / save_media / share_media from the chat window
+// Receive close / unread / open_url from the chat window
 config.userContentController.add(self, name: "agentsDesk")
 let webView = WKWebView(frame: .zero, configuration: config)
 webView.load(URLRequest(url: URL(string: "${appURL}")!))
@@ -45,14 +45,6 @@ func userContentController(_ c: WKUserContentController, didReceive message: WKS
   case "unread": updateBadge(body["count"] as? Int ?? 0)
   case "open_url":
     if let s = body["url"] as? String, let url = URL(string: s) { UIApplication.shared.open(url) }
-  case "save_media":
-    if let s = body["url"] as? String, let url = URL(string: s) {
-      saveMediaToPhotosOrFiles(url: url, filename: body["filename"] as? String, kind: body["kind"] as? String)
-    }
-  case "share_media":
-    if let s = body["url"] as? String, let url = URL(string: s) {
-      presentShareSheet(url: url, filename: body["filename"] as? String)
-    }
   default: break
   }
 }`
@@ -60,15 +52,12 @@ func userContentController(_ c: WKUserContentController, didReceive message: WKS
 /** androidExample 是 Android（Kotlin、WebView）打开聊天窗口的示例。 */
 const androidExample = (appURL: string) => `webView.settings.javaScriptEnabled = true
 webView.settings.domStorageEnabled = true
-// Pass the signed-in user's identity and native media capabilities before the page loads
+// Pass the signed-in user's identity before the page loads (omit for guests)
 if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
   WebViewCompat.addDocumentStartJavaScript(
-    webView,
-    "window.agentsDesk = { user_token: \\"$userToken\\", capabilities: [\\"save_media\\", \\"share_media\\"] };",
-    setOf("${new URL(appURL).origin}"),
-  )
+    webView, "window.agentsDesk = { user_token: \\"$userToken\\" };", setOf("${new URL(appURL).origin}"))
 }
-// Receive close / unread / open_url / save_media / share_media from the chat window
+// Receive close / unread / open_url from the chat window
 webView.addJavascriptInterface(object {
   @JavascriptInterface
   fun postMessage(json: String) {
@@ -77,8 +66,6 @@ webView.addJavascriptInterface(object {
       "close" -> runOnUiThread { finish() }
       "unread" -> runOnUiThread { updateBadge(msg.getInt("count")) }
       "open_url" -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(msg.getString("url"))))
-      "save_media" -> saveToMediaStoreOrDownloads(msg.getString("url"), msg.optString("filename"), msg.optString("kind"))
-      "share_media" -> shareMediaViaSystemSheet(msg.getString("url"), msg.optString("filename"), msg.optString("mime"))
     }
   }
 }, "AgentsDeskBridge")
@@ -90,9 +77,6 @@ const bridgeMessages = [
   { type: "close", when: "widget_install.app_msg_close" },
   { type: "unread {count}", when: "widget_install.app_msg_unread" },
   { type: "open_url {url}", when: "widget_install.app_msg_open_url" },
-  { type: "save_media {url, filename, mime, kind}", when: "widget_install.app_msg_save_media" },
-  { type: "share_media {url, filename, mime, kind}", when: "widget_install.app_msg_share_media" },
-  { type: "view_media {items, index}", when: "widget_install.app_msg_view_media" },
   { type: "need_token", when: "widget_install.app_msg_need_token" },
 ] as const
 

@@ -2,14 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test"
 
 type MessageListener = (e: MessageEvent) => void
 
-/** 构造模拟的浏览器窗口环境，用于独立验证 host.ts 在不同嵌入参数与原生桥下的握手与媒体协议。 */
+/** 构造模拟的浏览器窗口环境，用于独立验证 host.ts 在不同嵌入参数与原生桥下的握手与外链协议。 */
 function installMockBrowser(
   search: string,
   inIframe: boolean,
   options?: {
     href?: string
-    userAgent?: string
-    agentsDesk?: { channel?: string; user_token?: string; lang?: string; capabilities?: string[] }
+    agentsDesk?: { channel?: string; user_token?: string; lang?: string }
     withAndroidBridge?: boolean
   },
 ) {
@@ -53,13 +52,6 @@ function installMockBrowser(
     configurable: true,
     writable: true,
   })
-  if (options?.userAgent !== undefined) {
-    Object.defineProperty(globalThis, "navigator", {
-      value: { userAgent: options.userAgent },
-      configurable: true,
-      writable: true,
-    })
-  }
 
   return {
     posted,
@@ -74,7 +66,7 @@ function installMockBrowser(
   }
 }
 
-describe("widget host inline embed, fullscreen escape, and bridge capabilities", () => {
+describe("widget host inline embed, fullscreen escape, and open_url bridge", () => {
   afterEach(() => {
     delete (globalThis as Record<string, unknown>).window
     delete (globalThis as Record<string, unknown>).document
@@ -163,90 +155,21 @@ describe("widget host inline embed, fullscreen escape, and bridge capabilities",
     ])
   })
 
-  test("standalone Android bridge resolves relative attachment URLs and dispatches structured media messages", async () => {
+  test("standalone Android bridge resolves relative attachment URLs for open_url", async () => {
     const env = installMockBrowser("?channel=ch-1", false, {
       href: "https://support.acme.com/widget/?channel=ch-1",
-      userAgent:
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36",
       agentsDesk: {
         user_token: "tok",
-        capabilities: ["save_media", "share_media", "native_media_viewer"],
       },
       withAndroidBridge: true,
     })
-    const host = await import(`../src/host.ts?case=android-bridge-media`)
+    const host = await import(`../src/host.ts?case=android-bridge-open-url`)
     await host.waitInit()
 
-    expect(host.isAndroidWebView()).toBe(true)
-    expect(host.hasHostCapability("open_url")).toBe(true)
-    expect(host.hasHostCapability("save_media")).toBe(true)
-    expect(host.hasHostCapability("share_media")).toBe(true)
-    expect(host.hasHostCapability("native_media_viewer")).toBe(true)
-
+    expect(host.delegatesOpenLink()).toBe(true)
     host.openLink("/w/ch-1/api/attachments/a1/file?sig=1")
-    expect(host.saveMedia({
-      id: "a1",
-      kind: "image",
-      url: "/w/ch-1/api/attachments/a1/file?sig=1",
-      download_url: "/w/ch-1/api/attachments/a1/file?download=1&sig=2",
-      filename: "shot.png",
-      mime: "image/png",
-      size: 1024,
-    })).toBe(true)
-    expect(host.shareMedia({
-      id: "a2",
-      kind: "video",
-      url: "/w/ch-1/api/attachments/a2/file?sig=3",
-      download_url: "/w/ch-1/api/attachments/a2/file?download=1&sig=4",
-      filename: "clip.mp4",
-      mime: "video/mp4",
-      size: 4096,
-    })).toBe(true)
-    expect(host.viewNativeMedia([
-      {
-        id: "a1",
-        kind: "image",
-        url: "/w/ch-1/api/attachments/a1/file?sig=1",
-        download_url: "/w/ch-1/api/attachments/a1/file?download=1&sig=2",
-        thumb_url: "/w/ch-1/api/attachments/a1/file?variant=thumb&sig=5",
-        filename: "shot.png",
-      },
-    ], 0)).toBe(true)
-
     expect(env.androidPosted).toEqual([
       { type: "open_url", url: "https://support.acme.com/w/ch-1/api/attachments/a1/file?sig=1" },
-      {
-        type: "save_media",
-        url: "https://support.acme.com/w/ch-1/api/attachments/a1/file?download=1&sig=2",
-        preview_url: "https://support.acme.com/w/ch-1/api/attachments/a1/file?sig=1",
-        filename: "shot.png",
-        mime: "image/png",
-        kind: "image",
-        size: 1024,
-      },
-      {
-        type: "share_media",
-        url: "https://support.acme.com/w/ch-1/api/attachments/a2/file?download=1&sig=4",
-        preview_url: "https://support.acme.com/w/ch-1/api/attachments/a2/file?sig=3",
-        filename: "clip.mp4",
-        mime: "video/mp4",
-        kind: "video",
-        size: 4096,
-      },
-      {
-        type: "view_media",
-        items: [
-          {
-            id: "a1",
-            kind: "image",
-            url: "https://support.acme.com/w/ch-1/api/attachments/a1/file?sig=1",
-            download_url: "https://support.acme.com/w/ch-1/api/attachments/a1/file?download=1&sig=2",
-            thumb_url: "https://support.acme.com/w/ch-1/api/attachments/a1/file?variant=thumb&sig=5",
-            filename: "shot.png",
-          },
-        ],
-        index: 0,
-      },
     ])
   })
 })

@@ -514,14 +514,9 @@ body {
   justify-content: center;
   will-change: transform;
 }
-.w-mv-topbar,
-.w-mv-bottombar {
+.w-mv-topbar {
   position: absolute;
   inset-inline: 0;
-  z-index: 3;
-  transition: opacity 180ms ease, transform 180ms ease;
-}
-.w-mv-topbar {
   top: 0;
   z-index: 5;
   display: flex;
@@ -533,28 +528,14 @@ body {
     color-mix(in srgb, var(--mantine-color-black) 72%, transparent),
     transparent
   );
+  transition: opacity 180ms ease, transform 180ms ease;
 }
 .w-mv-topbar[data-hidden] {
   opacity: 0;
   pointer-events: none;
   transform: translateY(-10px);
 }
-.w-mv-bottombar {
-  bottom: 0;
-  padding: 16px 16px calc(14px + env(safe-area-inset-bottom));
-  background: linear-gradient(
-    to top,
-    color-mix(in srgb, var(--mantine-color-black) 76%, transparent),
-    transparent
-  );
-}
-.w-mv-bottombar[data-hidden] {
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(10px);
-}
-.w-mv-counter,
-.w-mv-hint {
+.w-mv-counter {
   color: color-mix(in srgb, var(--mantine-color-white) 76%, transparent);
   font-variant-numeric: tabular-nums;
 }
@@ -619,20 +600,6 @@ body {
     background: color-mix(in srgb, var(--mantine-color-white) 26%, transparent);
   }
 }
-.w-mv-toast {
-  position: absolute;
-  left: 50%;
-  bottom: calc(82px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  z-index: 6;
-  max-width: calc(100vw - 32px);
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--mantine-color-dark-7) 92%, transparent);
-  border: 1px solid color-mix(in srgb, var(--mantine-color-white) 14%, transparent);
-  pointer-events: none;
-  animation: w-fade-in 140ms ease;
-}
 .w-mv-center-indicator,
 .w-mv-error {
   position: absolute;
@@ -665,6 +632,8 @@ body {
   display: block;
   transform-origin: center center;
   will-change: transform;
+  -webkit-user-select: auto;
+  user-select: auto;
   -webkit-touch-callout: default;
 }
 .w-mv-image[data-animating] {
@@ -680,6 +649,7 @@ body {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  touch-action: none;
 }
 .w-mv-video-frame {
   position: relative;
@@ -724,9 +694,9 @@ body {
 .w-mv-video-controls {
   position: absolute;
   inset-inline: 0;
-  bottom: calc(64px + env(safe-area-inset-bottom));
+  bottom: 0;
   z-index: 3;
-  padding: 12px 16px 8px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
   background: linear-gradient(
     to top,
     color-mix(in srgb, var(--mantine-color-black) 72%, transparent),
@@ -793,13 +763,11 @@ body {
   cursor: pointer;
 }
 @media (prefers-reduced-motion: reduce) {
-  .w-media-viewer,
-  .w-mv-toast {
+  .w-media-viewer {
     animation: none;
   }
   .w-mv-image[data-animating],
   .w-mv-topbar,
-  .w-mv-bottombar,
   .w-mv-nav,
   .w-mv-video-controls {
     transition: none;

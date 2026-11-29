@@ -7,7 +7,6 @@ import type {
 import { ActionIcon, Box, Group, Loader, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core"
 import {
   IconAlertCircle,
-  IconCheck,
   IconDownload,
   IconFile,
   IconFileSpreadsheet,
@@ -21,8 +20,9 @@ import {
   IconX,
 } from "@tabler/icons-react"
 import { formatFileSize, type UploadQueueItem, useT } from "@go-tenon/ui/core"
-import { type ReactNode, useState } from "react"
-import { type MediaGalleryItem, saveMediaFile, toHostMediaPayload, toMediaGalleryItem } from "./media"
+import type { ReactNode } from "react"
+import { delegatesOpenLink, openLink } from "../host"
+import { collectMessageMedia, type MediaGalleryItem, toMediaGalleryItem } from "./media"
 
 /** ATTACHMENT_ACCEPT 是聊天窗口允许选择的图片、视频、音频和常用文件类型，与服务端白名单一致。 */
 export const ATTACHMENT_ACCEPT =
@@ -323,7 +323,7 @@ export function WidgetAttachmentStrip({
 
 /**
  * WidgetMessageAttachments 渲染聊天窗口消息气泡中的图片缩略图、视频封面卡、音频/语音条与文件下载卡片。
- * 图片与视频点击后统一进入全屏媒体画廊，文件卡片按宿主能力阶梯执行无跳转保存。
+ * 图片与视频点击后仅在当前消息的媒体列表内打开全屏查看器。
  */
 export function WidgetMessageAttachments({
   attachments,
@@ -334,7 +334,7 @@ export function WidgetMessageAttachments({
   attachments?: ConversationAttachmentDTO[]
   hasText: boolean
   mine: boolean
-  onPreview: (item: MediaGalleryItem) => void
+  onPreview: (items: MediaGalleryItem[], index: number) => void
 }): ReactNode {
   const t = useT()
   if (!attachments || attachments.length === 0) return null
@@ -342,7 +342,17 @@ export function WidgetMessageAttachments({
   const videos = attachments.filter((a) => a.kind === "video")
   const audios = attachments.filter((a) => a.kind === "audio")
   const files = attachments.filter((a) => a.kind === "file")
+  const messageMedia = collectMessageMedia(attachments)
   const cols = images.length === 1 ? 1 : images.length === 2 || images.length === 4 ? 2 : 3
+
+  const openMediaItem = (item: MediaGalleryItem) => {
+    const idx = messageMedia.findIndex((m) => m.id === item.id)
+    if (idx >= 0) {
+      onPreview(messageMedia, idx)
+    } else {
+      onPreview([item], 0)
+    }
+  }
 
   return (
     <Stack gap={6} mt={hasText ? 6 : 0}>
@@ -359,7 +369,7 @@ export function WidgetMessageAttachments({
                 data-single={images.length === 1 || undefined}
                 style={singleStyle}
                 disabled={!item}
-                onClick={() => item && onPreview(item)}
+                onClick={() => item && openMediaItem(item)}
                 aria-label={t("chat.view_image")}
               >
                 {item ? <img src={item.thumbUrl || item.url} alt={img.filename} loading="lazy" /> : <Loader size={16} />}
@@ -371,7 +381,7 @@ export function WidgetMessageAttachments({
       {videos.length > 0 && (
         <Stack gap={6}>
           {videos.map((v) => (
-            <WidgetVideoCard key={v.id} att={v} onPreview={onPreview} />
+            <WidgetVideoCard key={v.id} att={v} onPreview={openMediaItem} />
           ))}
         </Stack>
       )}
@@ -404,63 +414,47 @@ export function WidgetMessageAttachments({
       )}
       {files.length > 0 && (
         <Stack gap={4}>
-          {files.map((f) => (
-            <WidgetFileCard key={f.id} att={f} mine={mine} />
-          ))}
+          {files.map((f) => {
+            const href = f.download_url || f.url || undefined
+            return (
+              <a
+                key={f.id}
+                href={href}
+                download={f.filename}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-msg-file"
+                data-mine={mine || undefined}
+                aria-label={t("chat.download_file")}
+                onClick={(e) => {
+                  if (!href) {
+                    e.preventDefault()
+                    return
+                  }
+                  if (delegatesOpenLink()) {
+                    e.preventDefault()
+                    openLink(href)
+                  }
+                }}
+              >
+                <Box className="w-attach-icon">{fileIcon(f.content_type, f.filename, 17)}</Box>
+                <Box style={{ minWidth: 0, flex: 1 }}>
+                  <Text size="xs" fw={500} truncate>
+                    {f.filename}
+                  </Text>
+                  <Text size="xs" className="w-msg-file-size" truncate>
+                    {formatFileSize(f.size)}
+                  </Text>
+                </Box>
+                <Box className="w-attach-icon">
+                  <IconDownload size={14} />
+                </Box>
+              </a>
+            )
+          })}
         </Stack>
       )}
     </Stack>
-  )
-}
-
-/** WidgetFileCard 渲染气泡中的文档附件卡片，按宿主能力执行保存、分享或复制链接，避免 WebView 假死。 */
-function WidgetFileCard({ att, mine }: { att: ConversationAttachmentDTO; mine: boolean }): ReactNode {
-  const t = useT()
-  const [status, setStatus] = useState<"idle" | "busy" | "copied" | "done">("idle")
-  const available = Boolean(att.download_url || att.url)
-
-  const handleDownload = async () => {
-    if (!available || status === "busy") return
-    setStatus("busy")
-    const outcome = await saveMediaFile(toHostMediaPayload(att))
-    if (outcome === "copied") {
-      setStatus("copied")
-      window.setTimeout(() => setStatus("idle"), 2600)
-    } else if (outcome === "saved" || outcome === "shared") {
-      setStatus("done")
-      window.setTimeout(() => setStatus("idle"), 1600)
-    } else {
-      setStatus("idle")
-    }
-  }
-
-  return (
-    <UnstyledButton
-      className="w-msg-file"
-      data-mine={mine || undefined}
-      disabled={!available}
-      aria-label={t("chat.download_file")}
-      onClick={() => void handleDownload()}
-    >
-      <Box className="w-attach-icon">{fileIcon(att.content_type, att.filename, 17)}</Box>
-      <Box style={{ minWidth: 0, flex: 1 }}>
-        <Text size="xs" fw={500} truncate>
-          {att.filename}
-        </Text>
-        <Text size="xs" className="w-msg-file-size" truncate>
-          {status === "copied" ? t("media.copied_open_hint") : formatFileSize(att.size)}
-        </Text>
-      </Box>
-      <Box className="w-attach-icon">
-        {status === "busy" ? (
-          <Loader size={13} color="currentColor" />
-        ) : status === "done" || status === "copied" ? (
-          <IconCheck size={14} />
-        ) : (
-          <IconDownload size={14} />
-        )}
-      </Box>
-    </UnstyledButton>
   )
 }
 
