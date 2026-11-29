@@ -94,6 +94,7 @@ import { GroupDetails } from "./GroupDetails"
 import { PeerDetails } from "./PeerDetails"
 import { firstUnread, NewMessagesDivider, ScrollToBottomButton, useStickToBottom } from "../inbox/stick-to-bottom"
 import { clearDraft, type DraftMode, getDraft, saveDraft } from "../inbox/drafts"
+import { MobileComposerBar, MobileComposerCollapseButton, useMobileComposer } from "../inbox/MobileComposerBar"
 import { ConversationSkeleton, TimelineSkeleton } from "../components/detail-skeleton"
 
 /**
@@ -1000,6 +1001,12 @@ function ChatComposer({
     previewMode: isExternal && !note ? "outbound" : "internal",
     mentions: !isExternal || note ? mentionIds : undefined,
   })
+  const hasActiveComposerContext = Boolean(correcting || queue.items.length > 0 || preview.expanded || dragging)
+  const mobile = useMobileComposer({
+    textareaRef: area,
+    activeContext: hasActiveComposerContext,
+    canAutoCollapse: !value && !hasActiveComposerContext && !preview.confirming,
+  })
 
   const send = useMutation({
     mutationFn: (vars: { translation?: ConversationTranslation; autoTranslate?: ConversationAutoTranslateRequest }) => {
@@ -1021,6 +1028,7 @@ function ChatComposer({
       onClearCorrecting?.()
       queue.clear()
       preview.reset()
+      if (mobile.isMobile) mobile.collapse()
       void queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() })
       void queryClient.invalidateQueries({ queryKey: [...kit.queries.conversation.key(), "timeline", chat.id] })
     },
@@ -1088,17 +1096,7 @@ function ChatComposer({
     [preview, replyMode, trigger],
   )
 
-  const focusEnd = useCallback(() => {
-    requestAnimationFrame(() => {
-      const el = area.current
-      if (!el) return
-      el.focus()
-      const end = el.value.length
-      el.setSelectionRange(end, end)
-    })
-  }, [])
-
-  // 非输入态按 R 聚焦回复，商务沟通中按 N 切到内部备注并聚焦到末尾
+  // 非输入态按 R 聚焦回复，商务沟通中按 N 切到内部备注并展开聚焦到末尾
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTypingTarget(e.target)) return
@@ -1106,16 +1104,16 @@ function ChatComposer({
       if (key === "r") {
         e.preventDefault()
         switchMode("reply")
-        focusEnd()
+        mobile.expand()
       } else if (key === "n" && isExternal) {
         e.preventDefault()
         switchMode("note")
-        focusEnd()
+        mobile.expand()
       }
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [focusEnd, isExternal, switchMode])
+  }, [isExternal, mobile, switchMode])
 
   const canSubmit = hasContent && !queue.uploading && !queue.hasError && !send.isPending && !preview.pending
   const sendHint = ctrlEnterSend ? t("inbox.ctrl_enter_hint", { key: sendModKey }) : t("inbox.enter_hint")
@@ -1136,8 +1134,11 @@ function ChatComposer({
         : t("chat.business_reply_placeholder")
     : t("chat.composer_placeholder")
 
+  const hasHead = isExternal || dragging
+
   return (
     <Box
+      ref={mobile.containerRef}
       className="inbox-composer"
       onDragEnter={(e) => {
         if (!e.dataTransfer.types.includes("Files")) return
@@ -1160,7 +1161,20 @@ function ChatComposer({
         queue.handleDrop(e)
       }}
     >
-      {!note && correcting && (
+      {mobile.collapsed ? (
+        <MobileComposerBar
+          placeholder={placeholder}
+          draftText={text}
+          attachmentCount={queue.items.length}
+          modeIcon={note ? <IconLock size={14} className="inbox-note-accent" style={{ flex: "none" }} /> : undefined}
+          tone={note ? "note" : "default"}
+          onExpand={mobile.expand}
+          onAttach={(files) => queue.add(files)}
+          attachAccept={ATTACHMENT_ACCEPT}
+        />
+      ) : (
+        <>
+          {!note && correcting && (
         <Paper withBorder radius="md" px="xs" py={6} mb={8} bg="var(--mantine-color-deep-orange-light)">
           <Group gap={6} wrap="nowrap">
             <IconPencil size={13} style={{ flex: "none", color: "var(--mantine-color-deep-orange-6)" }} />
@@ -1177,7 +1191,7 @@ function ChatComposer({
       )}
       <Box className="inbox-composer-box" data-note={note || undefined} data-dragging={dragging || undefined}>
         <TriggerMenu trigger={trigger} position="top" width="min(100%, 280px)" maxHeight={240} />
-        {(isExternal || dragging) && (
+        {hasHead && (
           <Group gap="xs" className="inbox-composer-head" data-tn-density="inspector" wrap="wrap">
             {isExternal && (
               <Tooltip label={t("inbox.switch_mode_hint", { key: modeKey })} openDelay={350}>
@@ -1199,10 +1213,15 @@ function ChatComposer({
                 </Text>
               </Group>
             )}
-            {dragging && (
-              <Text size="xs" c="brand" fw={500} ml="auto">
-                {t("inbox.attach_drop")}
-              </Text>
+            {(dragging || mobile.isMobile) && (
+              <Group gap="xs" ml="auto" wrap="nowrap">
+                {dragging && (
+                  <Text size="xs" c="brand" fw={500}>
+                    {t("inbox.attach_drop")}
+                  </Text>
+                )}
+                {mobile.isMobile && <MobileComposerCollapseButton onClick={mobile.collapse} />}
+              </Group>
             )}
           </Group>
         )}
@@ -1242,8 +1261,8 @@ function ChatComposer({
               }}
               placeholder={placeholder}
               autosize
-              minRows={3}
-              maxRows={10}
+              minRows={mobile.isMobile ? 2 : 3}
+              maxRows={mobile.isMobile ? 5 : 10}
               maxLength={10000}
               aria-label={placeholder}
             />
@@ -1261,6 +1280,7 @@ function ChatComposer({
         </Box>
 
         <Group gap={6} className="inbox-composer-foot" data-tn-density="dense">
+          {mobile.isMobile && !hasHead && <MobileComposerCollapseButton onClick={mobile.collapse} />}
           <FileButton
             resetRef={resetFile}
             multiple
@@ -1305,6 +1325,8 @@ function ChatComposer({
           />
         </Group>
       </Box>
+        </>
+      )}
     </Box>
   )
 }

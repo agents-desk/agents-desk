@@ -91,6 +91,7 @@ import {
 } from "./ComposerTranslation"
 import { useAttributes, useMacros, useMe, useMembers, useTags, useTeams, useTimeline } from "./data"
 import { clearDraft, type DraftMode, getDraft, saveDraft } from "./drafts"
+import { MobileComposerBar, MobileComposerCollapseButton, useMobileComposer } from "./MobileComposerBar"
 import { snoozeOptions } from "./menus"
 
 /** Mode 是回复框的模式：回复发给对方；内部备注只有成员可见，可以 @ 同事。 */
@@ -243,6 +244,17 @@ export function Composer({
   })
   const attachmentInputs = queue.ready.map(toAttachmentInput)
   const hasContent = Boolean(value) || attachmentInputs.length > 0
+  const hasActiveComposerContext = Boolean(
+    (!note && (replyTo || correcting || adoptedDraft || activeExtMentions.length > 0 || hasPending)) ||
+      queue.items.length > 0 ||
+      preview.expanded ||
+      dragging,
+  )
+  const mobile = useMobileComposer({
+    textareaRef: area,
+    activeContext: hasActiveComposerContext,
+    canAutoCollapse: !value && !hasActiveComposerContext && !preview.confirming,
+  })
 
   // 选定更正目标且输入框为空时，自动带入原消息正文方便直接修改
   const prevCorrectingRef = useRef<string | null>(null)
@@ -333,6 +345,7 @@ export function Composer({
       }
       queue.clear()
       preview.reset()
+      if (mobile.isMobile) mobile.collapse()
       void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.key() })
       void queryClient.invalidateQueries({ queryKey: kit.queries.generation.key() })
       // 回复发送成功且开启了“发送后自动打开下一个待回复”时，自动跳转（内部备注不跳转）
@@ -485,7 +498,7 @@ export function Composer({
     switchMode(mode === "reply" ? "note" : "reply")
   }
 
-  // 供 R / N 快捷键切换到对应模式并聚焦回复框
+  // 供 R / N 快捷键、引用回复、更正或采纳 AI 草稿切换到对应模式并展开聚焦回复框
   useImperativeHandle(
     handleRef,
     () => ({
@@ -496,16 +509,10 @@ export function Composer({
           preview.reset()
           trigger.close()
         }
-        requestAnimationFrame(() => {
-          const el = area.current
-          if (!el) return
-          el.focus()
-          const end = el.value.length
-          el.setSelectionRange(end, end)
-        })
+        mobile.expand()
       },
     }),
-    [mode, preview, trigger],
+    [mobile, mode, preview, trigger],
   )
 
   const canSubmit =
@@ -547,6 +554,7 @@ export function Composer({
 
   return (
     <Box
+      ref={mobile.containerRef}
       className="inbox-composer"
       onDragEnter={(e) => {
         if (!e.dataTransfer.types.includes("Files")) return
@@ -583,7 +591,21 @@ export function Composer({
           <Text size="xs">{t("inbox.group_removed_notice")}</Text>
         </Alert>
       )}
-      {!note && correcting && (
+      {mobile.collapsed ? (
+        <MobileComposerBar
+          placeholder={note ? t("inbox.note_placeholder") : replyPlaceholder}
+          draftText={text}
+          attachmentCount={queue.items.length}
+          modeIcon={note ? <IconLock size={14} className="inbox-note-accent" style={{ flex: "none" }} /> : undefined}
+          tone={note ? "note" : "default"}
+          disabled={!note && groupRemoved}
+          onExpand={mobile.expand}
+          onAttach={(files) => queue.add(files)}
+          attachAccept={ATTACHMENT_ACCEPT}
+        />
+      ) : (
+        <>
+          {!note && correcting && (
         <Paper withBorder radius="md" px="xs" py={6} mb={8} bg="var(--mantine-color-deep-orange-light)">
           <Group gap={6} wrap="nowrap">
             <IconPencil size={13} style={{ flex: "none", color: "var(--mantine-color-deep-orange-6)" }} />
@@ -733,10 +755,15 @@ export function Composer({
               </Menu.Dropdown>
             </Menu>
           )}
-          {dragging && (
-            <Text size="xs" c="brand" fw={500} ml="auto">
-              {t("inbox.attach_drop")}
-            </Text>
+          {(dragging || mobile.isMobile) && (
+            <Group gap="xs" ml="auto" wrap="nowrap">
+              {dragging && (
+                <Text size="xs" c="brand" fw={500}>
+                  {t("inbox.attach_drop")}
+                </Text>
+              )}
+              {mobile.isMobile && <MobileComposerCollapseButton onClick={mobile.collapse} />}
+            </Group>
           )}
         </Group>
         <AttachmentStrip items={queue.items} onRemove={queue.remove} onRetry={queue.retry} />
@@ -775,8 +802,8 @@ export function Composer({
               }}
               placeholder={note ? t("inbox.note_placeholder") : replyPlaceholder}
               autosize
-              minRows={3}
-              maxRows={10}
+              minRows={mobile.isMobile ? 2 : 3}
+              maxRows={mobile.isMobile ? 5 : 10}
               maxLength={10000}
               aria-label={t(note ? "inbox.mode_note" : "inbox.mode_reply")}
             />
@@ -889,6 +916,8 @@ export function Composer({
           />
         </Group>
       </Box>
+        </>
+      )}
     </Box>
   )
 }

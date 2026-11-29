@@ -23,6 +23,7 @@ import {
 } from "../inbox/ComposerTranslation"
 import { useMe, useMembers, useTimeline } from "../inbox/data"
 import { clearDraft, getDraft, saveDraft } from "../inbox/drafts"
+import { MobileComposerBar, MobileComposerCollapseButton, useMobileComposer } from "../inbox/MobileComposerBar"
 import { languageName, sameLanguage } from "../languages"
 import { isTypingTarget } from "../layout"
 import { invalidateTicket, mergeTimelineItem } from "./meta"
@@ -119,6 +120,12 @@ export function TicketComposer({ ticket, onTyping }: { ticket: ConversationTicke
     previewMode: note ? "internal" : "outbound",
     mentions: note ? mentionIds : undefined,
   })
+  const hasActiveComposerContext = Boolean(queue.items.length > 0 || preview.expanded || dragging)
+  const mobile = useMobileComposer({
+    textareaRef: area,
+    activeContext: hasActiveComposerContext,
+    canAutoCollapse: !value && !hasActiveComposerContext && !preview.confirming,
+  })
 
   const send = useMutation({
     mutationFn: async ({ translation, sendMode }: { translation?: ConversationTranslation; sendMode: TicketComposerMode }) => {
@@ -146,6 +153,7 @@ export function TicketComposer({ ticket, onTyping }: { ticket: ConversationTicke
       setMentionIds([])
       queue.clear()
       preview.reset()
+      if (mobile.isMobile) mobile.collapse()
       mergeTimelineItem(queryClient, ticket.id, item)
       if (sentMode === "public") notifySuccess(t("tickets.public_sent"))
       invalidateTicket(queryClient, ticket.id)
@@ -217,17 +225,7 @@ export function TicketComposer({ ticket, onTyping }: { ticket: ConversationTicke
     [canPublish, mode, preview, trigger],
   )
 
-  const focusEnd = useCallback(() => {
-    requestAnimationFrame(() => {
-      const el = area.current
-      if (!el) return
-      el.focus()
-      const end = el.value.length
-      el.setSelectionRange(end, end)
-    })
-  }, [])
-
-  // 非输入态按 N 聚焦内部讨论，可公开时按 R 切到公开进度并聚焦到末尾
+  // 非输入态按 N 聚焦内部讨论，可公开时按 R 切到公开进度并展开聚焦到末尾
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTypingTarget(e.target)) return
@@ -235,16 +233,16 @@ export function TicketComposer({ ticket, onTyping }: { ticket: ConversationTicke
       if (key === "n" || (key === "r" && !canPublish)) {
         e.preventDefault()
         switchMode("note")
-        focusEnd()
+        mobile.expand()
       } else if (key === "r") {
         e.preventDefault()
         switchMode("public")
-        focusEnd()
+        mobile.expand()
       }
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [canPublish, focusEnd, switchMode])
+  }, [canPublish, mobile, switchMode])
 
   if (!can("conversations:reply")) return null
 
@@ -254,6 +252,7 @@ export function TicketComposer({ ticket, onTyping }: { ticket: ConversationTicke
 
   return (
     <Box
+      ref={mobile.containerRef}
       className="inbox-composer"
       onDragEnter={(e) => {
         if (!e.dataTransfer.types.includes("Files")) return
@@ -276,7 +275,25 @@ export function TicketComposer({ ticket, onTyping }: { ticket: ConversationTicke
         queue.handleDrop(e)
       }}
     >
-      <Box className="inbox-composer-box" data-public={!note || undefined} data-dragging={dragging || undefined}>
+      {mobile.collapsed ? (
+        <MobileComposerBar
+          placeholder={t(note ? "tickets.note_placeholder" : "tickets.public_placeholder")}
+          draftText={text}
+          attachmentCount={queue.items.length}
+          modeIcon={
+            note ? (
+              <IconLock size={14} color="var(--mantine-color-dimmed)" style={{ flex: "none" }} />
+            ) : (
+              <IconWorld size={14} color="var(--mantine-primary-color-filled)" style={{ flex: "none" }} />
+            )
+          }
+          tone={note ? "default" : "public"}
+          onExpand={mobile.expand}
+          onAttach={(files) => queue.add(files)}
+          attachAccept={ATTACHMENT_ACCEPT}
+        />
+      ) : (
+        <Box className="inbox-composer-box" data-public={!note || undefined} data-dragging={dragging || undefined}>
         <TriggerMenu trigger={trigger} position="top" width="min(100%, 280px)" maxHeight={240} />
         <Group gap="xs" className="inbox-composer-head" data-tn-density="inspector" wrap="wrap">
           <Tooltip label={t("tickets.switch_mode_hint", { key: modeKey })} disabled={!canPublish} openDelay={350}>
@@ -306,10 +323,15 @@ export function TicketComposer({ ticket, onTyping }: { ticket: ConversationTicke
               </Text>
             </Group>
           )}
-          {dragging && (
-            <Text size="xs" c="brand" fw={500} ml="auto">
-              {t("inbox.attach_drop")}
-            </Text>
+          {(dragging || mobile.isMobile) && (
+            <Group gap="xs" ml="auto" wrap="nowrap">
+              {dragging && (
+                <Text size="xs" c="brand" fw={500}>
+                  {t("inbox.attach_drop")}
+                </Text>
+              )}
+              {mobile.isMobile && <MobileComposerCollapseButton onClick={mobile.collapse} />}
+            </Group>
           )}
         </Group>
 
@@ -348,8 +370,8 @@ export function TicketComposer({ ticket, onTyping }: { ticket: ConversationTicke
               }}
               placeholder={t(note ? "tickets.note_placeholder" : "tickets.public_placeholder")}
               autosize
-              minRows={3}
-              maxRows={10}
+              minRows={mobile.isMobile ? 2 : 3}
+              maxRows={mobile.isMobile ? 5 : 10}
               maxLength={10000}
               aria-label={t(note ? "tickets.mode_note" : "tickets.mode_public")}
             />
@@ -416,6 +438,7 @@ export function TicketComposer({ ticket, onTyping }: { ticket: ConversationTicke
           />
         </Group>
       </Box>
+      )}
     </Box>
   )
 }
