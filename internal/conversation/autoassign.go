@@ -149,6 +149,11 @@ func OnMemberLeft(down Downstream) member.RemovedHook {
 		}
 		leavingSub := identity.Subject{Type: member.Type, ID: memberID, Tenant: tenant}
 		for i := range chatConvs {
+			cm := new(ChatMeta)
+			err = tx.NewSelect().Model(cm).Where("conversation_id = ? AND tenant_id = ?", chatConvs[i].ID, tenant).For("UPDATE").Scan(ctx)
+			if err != nil {
+				return errors.Wrap(err, "load chat meta for leaving member")
+			}
 			at := database.Now()
 			res, err := tx.NewRaw(`UPDATE conversation_participants SET left_at = ?, updated_at = ?
 				WHERE conversation_id = ? AND participant_type = ? AND participant_id = ? AND left_at IS NULL`,
@@ -163,13 +168,24 @@ func OnMemberLeft(down Downstream) member.RemovedHook {
 			if n == 0 {
 				continue
 			}
+			items := []*Item{
+				event(leavingSub, "chat.member_left", map[string]any{
+					"participant_type": string(MemberActor),
+					"participant_id":   memberID,
+					"reason":           string(ReasonMemberLeft),
+				}),
+			}
+			if isInternalGroup(cm) {
+				extraEv, err := handleInternalGroupMemberDeparture(ctx, tx, &chatConvs[i], cm, leavingSub, memberID, "", string(ReasonMemberLeft), at)
+				if err != nil {
+					return err
+				}
+				if extraEv != nil {
+					items = append(items, extraEv)
+				}
+			}
 			chatConvs[i].LastMessageAt = at
-			ev := event(leavingSub, "chat.member_left", map[string]any{
-				"participant_type": string(MemberActor),
-				"participant_id":   memberID,
-				"reason":           string(ReasonMemberLeft),
-			})
-			if err := commit(ctx, tx, down, &chatConvs[i], ev); err != nil {
+			if err := commit(ctx, tx, down, &chatConvs[i], items...); err != nil {
 				return err
 			}
 		}

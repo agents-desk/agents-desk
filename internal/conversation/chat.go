@@ -63,6 +63,8 @@ type ChatMeta struct {
 	ChannelID        *string        `bun:"channel_id"`
 	ExternalChatID   string         `bun:"external_chat_id,notnull"`
 	CreatedBy        *string        `bun:"created_by"`
+	OwnerID          *string        `bun:"owner_id"`
+	DisbandedAt      *time.Time     `bun:"disbanded_at"`
 	AutoTranslate    bool           `bun:"auto_translate,notnull"`
 	PeerMeta         map[string]any `bun:"peer_meta,type:jsonb,notnull"`
 	HistoryExhausted bool           `bun:"history_exhausted,notnull"`
@@ -108,6 +110,8 @@ type ChatDTO struct {
 	ReadSeq             int64                `json:"read_seq"`
 	Muted               bool                 `json:"muted" doc:"当前成员是否已将该聊天设为静音免打扰"`
 	CreatedBy           *string              `json:"created_by,omitempty"`
+	OwnerID             *string              `json:"owner_id,omitempty" doc:"内部群聊当前群主成员 ID"`
+	DisbandedAt         *time.Time           `json:"disbanded_at,omitempty" doc:"内部群聊解散时间"`
 	CreatedAt           time.Time            `json:"created_at"`
 	UpdatedAt           time.Time            `json:"updated_at"`
 }
@@ -415,6 +419,8 @@ func toChatDTOs(ctx context.Context, db bun.IDB, files *filesystem.Service, sub 
 			ReadSeq:          readSeq[c.ID],
 			Muted:            muted[c.ID],
 			CreatedBy:        m.CreatedBy,
+			OwnerID:          m.OwnerID,
+			DisbandedAt:      m.DisbandedAt,
 			CreatedAt:        c.CreatedAt,
 			UpdatedAt:        c.UpdatedAt,
 		}

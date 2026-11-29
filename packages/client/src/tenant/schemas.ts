@@ -157,6 +157,11 @@ export const schemas = {
         "$ref": "#/components/schemas/ConversationLoadChatHistoryBody"
       },
     },
+    leave: {
+      body: {
+        "$ref": "#/components/schemas/ConversationLeaveChatBody"
+      },
+    },
     list: {
       query: {
         "properties": {
@@ -199,6 +204,11 @@ export const schemas = {
     participantsAdd: {
       body: {
         "$ref": "#/components/schemas/ConversationAddChatParticipantsBody"
+      },
+    },
+    transferOwner: {
+      body: {
+        "$ref": "#/components/schemas/ConversationTransferChatOwnerBody"
       },
     },
     update: {
@@ -2770,6 +2780,16 @@ export const components = {
     ],
     "type": "object"
   },
+  ConversationLeaveChatBody: {
+    "additionalProperties": false,
+    "properties": {
+      "next_owner_id": {
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
   ConversationLinkTicketContactBody: {
     "additionalProperties": false,
     "properties": {
@@ -3163,6 +3183,19 @@ export const components = {
     },
     "required": [
       "status"
+    ],
+    "type": "object"
+  },
+  ConversationTransferChatOwnerBody: {
+    "additionalProperties": false,
+    "properties": {
+      "owner_id": {
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "required": [
+      "owner_id"
     ],
     "type": "object"
   },

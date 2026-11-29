@@ -765,6 +765,9 @@ chat.not_participant: 该成员不在这个群聊中
 chat.name_required: 群聊名称不能为空
 chat.owner_protected: 不能移出该商务渠道的归属成员
 chat.contact_protected: 不能移出外部联系人参与者
+chat.owner_required: 仅群主可以执行此操作
+chat.disbanded: 该群聊已解散
+chat.internal_group_only: 该操作仅适用于内部群聊
 agent.generation_not_found: 生成不存在
 agent.generation_finished: 这次生成已经结束
 agent.forbidden: 你没有权限执行这个操作

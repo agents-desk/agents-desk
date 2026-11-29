@@ -225,9 +225,14 @@ func (a *CreateGroupChat) Handle(ctx context.Context, sub identity.Subject, p Cr
 			return errors.Wrap(err, "insert group chat conversation")
 		}
 		var createdBy *string
+		var ownerID *string
 		if sub.Type == member.Type {
 			id := sub.ID
 			createdBy = &id
+			ownerID = &id
+		} else if len(memberIDs) > 0 {
+			id := memberIDs[0]
+			ownerID = &id
 		}
 		cm := &ChatMeta{
 			ConversationID: c.ID,
@@ -236,6 +241,7 @@ func (a *CreateGroupChat) Handle(ctx context.Context, sub identity.Subject, p Cr
 			Scope:          ChatInternal,
 			Name:           name,
 			CreatedBy:      createdBy,
+			OwnerID:        ownerID,
 			PeerMeta:       map[string]any{},
 		}
 		if _, err := tx.NewInsert().Model(cm).Exec(ctx); err != nil {

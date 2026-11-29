@@ -249,6 +249,12 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "chat"),
       }),
+      /** POST /chats/{id}/disband */
+      disband: () => ({
+        mutationFn: (variables: Parameters<Client["chat"]["disband"]>[0]) => client.chat.disband(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "chat"),
+      }),
       /** GET /chats/{id} */
       get: (...args: Parameters<Client["chat"]["get"]>) => ({
         queryKey: key("chat", "get", ...args),
@@ -262,7 +268,7 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
       }),
       /** POST /chats/{id}/leave */
       leave: () => ({
-        mutationFn: (variables: Parameters<Client["chat"]["leave"]>[0]) => client.chat.leave(variables),
+        mutationFn: (variables: Parameters<Client["chat"]["leave"]>) => client.chat.leave(...variables),
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "chat"),
       }),
@@ -286,6 +292,12 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
       /** POST /chats/{id}/participants */
       participantsAdd: () => ({
         mutationFn: (variables: Parameters<Client["chat"]["participantsAdd"]>) => client.chat.participantsAdd(...variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "chat"),
+      }),
+      /** POST /chats/{id}/transfer-owner */
+      transferOwner: () => ({
+        mutationFn: (variables: Parameters<Client["chat"]["transferOwner"]>) => client.chat.transferOwner(...variables),
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "chat"),
       }),

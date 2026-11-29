@@ -62,6 +62,9 @@ func (a *SendChatMessage) Handle(ctx context.Context, sub identity.Subject, id s
 		if err != nil {
 			return err
 		}
+		if cm.DisbandedAt != nil {
+			return ErrChatDisbanded.New()
+		}
 		confirmed, err := confirmAttachmentInputs(ctx, tx, a.down.Media, sub, body.Attachments)
 		if err != nil {
 			return err
