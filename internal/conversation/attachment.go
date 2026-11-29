@@ -144,6 +144,7 @@ type AttachmentDTO struct {
 	DurationMs  int            `json:"duration_ms,omitempty" doc:"音频或视频时长（毫秒）"`
 	IsVoice     bool           `json:"is_voice,omitempty" doc:"是否为语音条消息"`
 	URL         string         `json:"url,omitempty" doc:"原文件的公开地址；尚未拉取时为空"`
+	DownloadURL string         `json:"download_url,omitempty" doc:"原文件的强制下载地址；尚未拉取时为空"`
 	ThumbURL    string         `json:"thumb_url,omitempty" doc:"图片缩略图或视频封面地址"`
 }
 
@@ -533,6 +534,7 @@ func buildAttachmentDTOs(ctx context.Context, db bun.IDB, media Media, rows []At
 				} else {
 					dto.URL = "/api/attachments/" + r.ID + "/file"
 				}
+				dto.DownloadURL = "/api/attachments/" + r.ID + "/file?download=1"
 				if dto.Filename == "" {
 					dto.Filename = f.Filename
 				}
@@ -592,6 +594,7 @@ func SignContactAttachments(atts []AttachmentDTO, channelID string, signer *cryp
 	out := make([]AttachmentDTO, len(atts))
 	for i, att := range atts {
 		att.URL = rewrite(att.URL)
+		att.DownloadURL = rewrite(att.DownloadURL)
 		att.ThumbURL = rewrite(att.ThumbURL)
 		out[i] = att
 	}

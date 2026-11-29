@@ -754,6 +754,8 @@ export interface ConversationAssignmentSettingsInputBody {
 
 export interface ConversationAttachmentDTO {
   content_type: string
+  /** 原文件的强制下载地址；尚未拉取时为空 */
+  download_url?: string
   /** 音频或视频时长（毫秒） */
   duration_ms?: number
   /** 不可用或拉取失败的原因码 */

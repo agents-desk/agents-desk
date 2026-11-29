@@ -2010,9 +2010,12 @@ export const messages = {
     "widget_install.app_msg": "Message",
     "widget_install.app_msg_close": "The customer tapped close; the app closes the WebView",
     "widget_install.app_msg_need_token": "The user identity token expired while renewing the session; issue a fresh JWT and call AgentsDesk('login', { user_token })",
-    "widget_install.app_msg_open_url": "The customer tapped a link in a message; the app opens it in the system browser",
+    "widget_install.app_msg_open_url": "The customer tapped a link in a message; the app opens the absolute URL in the system browser",
     "widget_install.app_msg_ready": "The chat window is ready",
+    "widget_install.app_msg_save_media": "When capabilities includes save_media, the customer tapped save; the app downloads the image/video to Photos or files to Downloads",
+    "widget_install.app_msg_share_media": "When capabilities includes share_media, the customer tapped share; the app opens the system share sheet",
     "widget_install.app_msg_unread": "The unread count changed; the app can show a badge on its support entry",
+    "widget_install.app_msg_view_media": "When capabilities includes native_media_viewer, the customer tapped an image or video; the app opens the gallery natively",
     "widget_install.app_msg_when": "When",
     "widget_install.app_url": "Address for apps",
     "widget_install.claims_example": "{\"sub\": \"the user ID in your product\", \"name\": \"Rahul Sharma\", \"email\": \"rahul@example.com\", \"exp\": 1767225600}",
@@ -4082,9 +4085,12 @@ export const messages = {
     "widget_install.app_msg": "消息",
     "widget_install.app_msg_close": "客户点了关闭按钮，App 关闭 WebView",
     "widget_install.app_msg_need_token": "用户身份令牌已过期需要重建会话，重新签发后调用 AgentsDesk('login', { user_token })",
-    "widget_install.app_msg_open_url": "客户点了消息中的链接，App 用系统浏览器打开",
+    "widget_install.app_msg_open_url": "客户点了消息中的链接，App 用系统浏览器打开（已转为绝对地址）",
     "widget_install.app_msg_ready": "聊天窗口准备好了",
+    "widget_install.app_msg_save_media": "App 声明 capabilities 含 save_media 时，客户点保存，App 下载图片/视频到相册或文档到下载目录",
+    "widget_install.app_msg_share_media": "App 声明 capabilities 含 share_media 时，客户点分享，App 拉起系统分享面板",
     "widget_install.app_msg_unread": "未读数变化，App 可以在客服入口上显示角标",
+    "widget_install.app_msg_view_media": "App 声明 capabilities 含 native_media_viewer 时，客户点图片或视频，App 用原生组件打开画廊",
     "widget_install.app_msg_when": "什么时候发",
     "widget_install.app_url": "App 打开的地址",
     "widget_install.claims_example": "{\"sub\": \"产品中的用户编号\", \"name\": \"Rahul Sharma\", \"email\": \"rahul@example.com\", \"exp\": 1767225600}",
@@ -6159,7 +6165,10 @@ export type MessageId =
   | "widget_install.app_msg_need_token"
   | "widget_install.app_msg_open_url"
   | "widget_install.app_msg_ready"
+  | "widget_install.app_msg_save_media"
+  | "widget_install.app_msg_share_media"
   | "widget_install.app_msg_unread"
+  | "widget_install.app_msg_view_media"
   | "widget_install.app_msg_when"
   | "widget_install.app_url"
   | "widget_install.claims_example"

@@ -7,16 +7,18 @@ import type {
 import { ActionIcon, Box, Button, Center, Divider, Group, Loader, Stack, Text, ThemeIcon, UnstyledButton } from "@mantine/core"
 import { IconArrowDown, IconChevronRight, IconMessageCircle, IconTicket, IconX } from "@tabler/icons-react"
 import { useQueryClient } from "@tanstack/react-query"
-import { ImageLightbox, useLanguage, useT } from "@go-tenon/ui/core"
-import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useLanguage, useT } from "@go-tenon/ui/core"
+import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { authed, widgetApi } from "../api"
-import { channel as currentChannelId, delegatesOpenLink, openLink } from "../host"
+import { channel as currentChannelId } from "../host"
 import { useIdentity } from "../realtime"
-import { type LightboxImage, WidgetMessageAttachments } from "./Attachments"
+import { type MediaGalleryItem, WidgetMessageAttachments } from "./Attachments"
 import { Composer } from "./Composer"
 import { useBrandForeground } from "./contrast"
 import { clock, dayLabel, sameDay } from "./format"
 import { Linkify } from "./linkify"
+import { collectMediaGallery, openMediaInNativeViewer } from "./media"
+import { MediaViewer } from "./MediaViewer"
 import { CollectEmailCard, promptText, ticketPromptTarget } from "./Prompt"
 import { useTimeline } from "./queries"
 import { RatingCard } from "./Rating"
@@ -133,9 +135,26 @@ export function ConversationView({
   const lastMarkedId = useRef<string | undefined>(undefined)
   const [showScrollDown, setShowScrollDown] = useState(false)
   const [unseenCount, setUnseenCount] = useState(0)
-  const [lightbox, setLightbox] = useState<LightboxImage | null>(null)
+  const [viewerItemId, setViewerItemId] = useState<string | null>(null)
 
   const list = data?.items ?? []
+  const gallery = useMemo(
+    () => collectMediaGallery([...list.map((it) => it.attachments), ...pending.map((p) => p.attachments)]),
+    [list, pending],
+  )
+  const viewerIndex = viewerItemId ? gallery.findIndex((it) => it.id === viewerItemId) : -1
+
+  // handlePreview 优先交由原生媒体画廊，否则在全屏 MediaViewer 中定位到被点击的条目。
+  const handlePreview = useCallback(
+    (item: MediaGalleryItem) => {
+      const idx = gallery.findIndex((g) => g.id === item.id)
+      const targetItems = idx >= 0 ? gallery : [item]
+      const targetIndex = idx >= 0 ? idx : 0
+      if (openMediaInNativeViewer(targetItems, targetIndex)) return
+      setViewerItemId(item.id)
+    },
+    [gallery],
+  )
   const byItemId = new Map(list.map((it) => [it.id, it]))
   const conversations = data?.conversations ?? {}
   const latest = data?.latest_conversation
@@ -396,7 +415,7 @@ export function ConversationView({
                       first={!groupedWithPrev}
                       last={!groupedWithNext}
                       mt={gapTop}
-                      onPreview={setLightbox}
+                      onPreview={handlePreview}
                     />
                   )}
                 </Fragment>
@@ -413,7 +432,7 @@ export function ConversationView({
                 last={idx === pending.length - 1}
                 mt={idx === 0 ? 10 : 4}
                 state={p.failed ? "failed" : "sending"}
-                onPreview={setLightbox}
+                onPreview={handlePreview}
                 meta={
                   p.failed ? (
                     <>
@@ -486,11 +505,14 @@ export function ConversationView({
         }
         onTyping={typing}
       />
-      <ImageLightbox
-        src={lightbox?.src ?? null}
-        filename={lightbox?.filename}
-        onOpenUrl={delegatesOpenLink() ? openLink : undefined}
-        onClose={() => setLightbox(null)}
+      <MediaViewer
+        items={gallery}
+        index={viewerIndex >= 0 ? viewerIndex : null}
+        onIndexChange={(nextIdx) => {
+          const next = gallery[nextIdx]
+          if (next) setViewerItemId(next.id)
+        }}
+        onClose={() => setViewerItemId(null)}
       />
     </>
   )
@@ -526,7 +548,7 @@ export function Bubble({
   last?: boolean
   mt?: number
   state?: "sending" | "failed"
-  onPreview: (image: LightboxImage) => void
+  onPreview: (item: MediaGalleryItem) => void
 }): ReactNode {
   const fg = useBrandForeground()
   const mediaOnly = !text && !action && !correction && Boolean(attachments?.length) && attachments!.every((a) => a.kind === "image")

@@ -3,8 +3,19 @@ import { Box, Button, Center, Indicator, Loader, Paper, Stack, Text } from "@man
 import { IconTicket } from "@tabler/icons-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useT } from "@go-tenon/ui/core"
-import { type ReactNode, useEffect, useRef, useState } from "react"
-import { channel, embedded, hasCloseButton, type Init, inline, listen, tell, waitInit } from "../host"
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import {
+  channel,
+  embedded,
+  hasCloseButton,
+  type Init,
+  inline,
+  isFullscreenActive,
+  listen,
+  subscribeFullscreen,
+  tell,
+  waitInit,
+} from "../host"
 import {
   applyChannelDefaultLanguage,
   applyHostCommandLanguage,
@@ -52,6 +63,7 @@ export function Widget(): ReactNode {
   const [view, setView] = useState<View>({ kind: "chat" })
   const [replyTicket, setReplyTicket] = useState<ReplyTicketContext | null>(null)
   const [visible, setVisible] = useState(() => typeof document === "undefined" || document.visibilityState === "visible")
+  const fullscreen = useSyncExternalStore(subscribeFullscreen, isFullscreenActive, () => false)
   const height = useViewportHeight()
   const { contact } = useIdentity()
   const config = useConfig()
@@ -382,7 +394,7 @@ export function Widget(): ReactNode {
   )
   if (full) return panel
   return (
-    <Box className="w-dock w-dock-open">
+    <Box className="w-dock w-dock-open" data-fullscreen={fullscreen || undefined}>
       {panel}
       <Launcher color={color} open unread={0} onClick={() => toggle(false)} />
     </Box>
