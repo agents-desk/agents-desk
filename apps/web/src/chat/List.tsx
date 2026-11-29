@@ -229,6 +229,11 @@ function ChatRow({
     } else if (chat.preview_actor.type === "contact") {
       const name = chat.preview_actor.name || chat.contact?.name || t("inbox.visitor")
       if (name) senderPrefix = `${name}: `
+    } else if (chat.preview_actor.type === "external_user") {
+      const name = chat.preview_actor.name || chat.preview_actor.external_id || t("inbox.visitor")
+      if (name) senderPrefix = `${name}: `
+    } else if (chat.preview_actor.type === "bot" && chat.preview_actor.name) {
+      senderPrefix = `${chat.preview_actor.name}: `
     }
   }
   const previewText = rawPreview ? `${senderPrefix}${rawPreview}` : t("chat.no_messages")

@@ -17,6 +17,7 @@ import {
   ActorAvatar,
   canGroupItems,
   DeliveryStatus,
+  isExternalActor,
   MessageBubble,
   TimelineNote,
   TranslationCaption,
@@ -35,9 +36,6 @@ import { TimelineSkeleton } from "../components/detail-skeleton"
  * 非本人消息默认展示当前成员语言的译文，每条消息或备注可单独切换查看原文；
  * 成员翻译后发出的消息显示成员写的原文，可以展开发给对方的译文。
  */
-/** isExternalActor 判断时间线项是否由外部对方（联系人或外部群发言人）发出。 */
-const isExternalActor = (type: string) => type === "contact" || type === "external_user"
-
 export function Timeline({
   c,
   readSeq,

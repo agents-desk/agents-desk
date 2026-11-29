@@ -76,6 +76,7 @@ import {
   ActorAvatar,
   canGroupItems,
   DeliveryStatus,
+  isExternalActor,
   MessageBubble,
   TimelineNote,
   TranslationCaption,
@@ -133,7 +134,7 @@ export function ChatView({
   const last = timeline.data?.at(-1)
   useEffect(() => {
     if (last?.kind === "message" || last?.kind === "note") {
-      clearTyping(last.actor.type === "contact" ? "contact" : last.actor.id)
+      clearTyping(isExternalActor(last.actor.type) ? "contact" : last.actor.id)
     }
   }, [last, clearTyping])
 
@@ -335,8 +336,14 @@ function ChatTimeline({
     if (it.actor.type === "contact") {
       return it.actor.name || chat.contact?.name || t("inbox.visitor")
     }
+    if (it.actor.type === "external_user") {
+      return it.actor.name || it.actor.external_id || t("inbox.visitor")
+    }
     if (it.actor.type === "member") {
       return names.member(it.actor.id)
+    }
+    if (it.actor.type === "bot") {
+      return it.actor.name || t("event.system")
     }
     return t("event.system")
   }
@@ -385,7 +392,7 @@ function ChatTimeline({
             const groupedWithNext = Boolean(next) && canGroupItems(it, next, firstNew, bothMessages, zone)
             const gapTop = i === 0 ? 0 : groupedWithPrev ? 4 : 16
             const isOwn = it.actor.type === "member" && it.actor.id === me.data?.id
-            const mine = isExternal ? it.actor.type !== "contact" : isOwn
+            const mine = isExternal ? !isExternalActor(it.actor.type) : isOwn
             const author = authorOf(it)
             const correctedOrig = it.corrects_item_id ? byItemId.get(it.corrects_item_id) : undefined
             const correction = it.corrects_item_id
@@ -554,7 +561,7 @@ function ChatBubble({
 
   const isExternal = chat.scope === "external"
   const raw = it.content.text ?? ""
-  const translatableForViewer = it.actor.type === "contact" || (it.actor.type === "member" && !isOwn)
+  const translatableForViewer = isExternalActor(it.actor.type) || (it.actor.type === "member" && !isOwn)
   const translated = translatableForViewer ? translationOf(it, lang) : undefined
   const sentAs = isExternal && mine && it.content.original ? it.content.language : undefined
   const verified = !sentAs && isOwn ? verifiedTranslationOf(it) : undefined

@@ -86,6 +86,11 @@ export function DeliveryStatus({
   )
 }
 
+/** isExternalActor 判断时间线参与者类型是否属于外部对方（客户联系人或外部群发言人）。 */
+export function isExternalActor(type: string): boolean {
+  return type === "contact" || type === "external_user"
+}
+
 /** translationOf 返回他人的消息在目标语言 lang 中的译文；缺少译文或同语言时返回 undefined。 */
 export function translationOf(it: ConversationItemDTO, lang: string | undefined): string | undefined {
   const all = it.derived.translations as Record<string, string> | undefined
