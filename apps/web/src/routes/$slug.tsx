@@ -246,7 +246,6 @@ function TenantLayout() {
       <RealtimeContext.Provider value={centrifuge}>
         <RailLayout
           title={tenant.name}
-          documentTitle={false}
           titleBadge={unread}
           logo={<WorkspaceSwitcher tenant={tenant} impersonation={Boolean(impersonation)} />}
           settings={settings}

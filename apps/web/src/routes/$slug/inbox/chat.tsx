@@ -19,6 +19,7 @@ export interface ChatSearch {
 
 // 收件箱的内部聊天和商务沟通分组：/inbox/chat，二级导航在上级的收件箱模块中；这里是聊天列表和聊天窗口（子路由 $id）。
 export const Route = createFileRoute("/$slug/inbox/chat")({
+  staticData: { title: "nav.chat", menu: false },
   validateSearch: (raw: Record<string, unknown>): ChatSearch => {
     const scope: ChatScope | undefined = raw.scope === "external" || raw.scope === "internal" ? raw.scope : undefined
     const filter: Exclude<ChatModeFilter, "all"> | undefined = raw.filter === "direct" || raw.filter === "group" ? raw.filter : undefined
