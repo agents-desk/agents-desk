@@ -1,7 +1,7 @@
 // 聊天窗口的多语言引擎：与后台管理端语言解耦，独立维护面向全球访客的轻量语种目录。
-// en.json 静态内联作为类型基准与兜底，其余语种经 Vite import.meta.glob 按需懒加载。
+// en.json 静态内联作为类型基准与兜底，其余语种经标准动态 import 按需懒加载。
 // 严格区分 requestedLanguage（完整 BCP 47 访客意图，用于 Accept-Language、自定义文案解析和会话冷启动先验）
-// 与 language（命中的 UI 界面语种包，用于界面固定文案、排版方向与日期格式化）。
+// 与 language（已加载就绪的 UI 界面语种包，用于界面固定文案、排版方向与日期格式化）。
 
 import { formatMessage, type Catalog, type I18n, type Message, type MessageData, type MessageTable } from "@go-tenon/client"
 import type {} from "@go-tenon/ui/i18n"
@@ -84,20 +84,16 @@ export function languageEndonym(tag: string): string {
   return canon
 }
 
-/** localeLoaders 按语种文件名注册 Vite 懒加载 chunk；en.json 已静态内联，非 Vite 测试环境回退空映射。 */
-const localeLoaders: Record<string, () => Promise<{ default: Record<string, string> }>> =
-  typeof import.meta.glob === "function"
-    ? import.meta.glob<{ default: Record<string, string> }>("./locales/*.json")
-    : {}
+/** LocaleLoader 是按需加载单个语种 JSON 词条表的异步函数。 */
+export type LocaleLoader = () => Promise<{ default: Record<string, string> }>
 
-/** loaded 保存已加载完成的语种词条表，初始包含静态内联的 en。 */
-const loaded = new Map<string, MessageTable>([["en", en]])
-
-/** inflight 合并对同一语种的并发加载请求。 */
-const inflight = new Map<string, Promise<void>>()
-
-/** lower 保存经 extend 加入的低优先级词条（如 @go-tenon/ui 内置文字）。 */
-const lower: Catalog[] = []
+/** defaultLocaleLoaders 为非 en 语种注册标准动态 import 懒加载器；en.json 已静态内联。 */
+const defaultLocaleLoaders: Record<string, LocaleLoader> = {
+  "zh-CN": () => import("./locales/zh-CN.json"),
+  "zh-TW": () => import("./locales/zh-TW.json"),
+  hi: () => import("./locales/hi.json"),
+  "hi-Latn": () => import("./locales/hi-Latn.json"),
+}
 
 /** browserLanguages 返回浏览器偏好语言列表。 */
 function browserLanguages(): string[] {
@@ -114,102 +110,6 @@ interface LanguageSources {
   channelDefault: string // 5. 渠道配置的默认语言
 }
 
-const sources: LanguageSources = {
-  hostCommand: "",
-  explicitParam: "",
-  hostDocLang: "",
-  channelDefault: "",
-}
-
-const listeners = new Set<() => void>()
-let currentUI: string = "en"
-let currentRequested: string = "en"
-
-function notify() {
-  for (const l of [...listeners]) l()
-}
-
-/** loadLocale 异步加载非 en 语种的 JSON 词条表并在加载完毕后通知订阅者重渲染。 */
-export function ensureLanguage(lang: string): Promise<void> {
-  if (loaded.has(lang)) return Promise.resolve()
-  const existing = inflight.get(lang)
-  if (existing) return existing
-  const loader = localeLoaders[`./locales/${lang}.json`]
-  if (!loader) return Promise.resolve()
-  const p = loader()
-    .then((mod) => {
-      loaded.set(lang, mod.default)
-      notify()
-    })
-    .finally(() => {
-      inflight.delete(lang)
-    })
-  inflight.set(lang, p)
-  return p
-}
-
-/** recompute 按单一优先级链重算 requestedLanguage 与 uiLanguage，并触发所需语种包加载。 */
-function recompute(): Promise<void> {
-  const candidates = [
-    sources.hostCommand,
-    sources.explicitParam,
-    sources.hostDocLang,
-    ...browserLanguages(),
-    sources.channelDefault,
-    "en",
-  ].filter(Boolean)
-
-  const nextRequested = normalizeLang(candidates[0]) || "en"
-  const nextUI =
-    matchWidgetLanguage(candidates, WIDGET_LANGUAGES) ??
-    matchWidgetLanguage([sources.channelDefault], WIDGET_LANGUAGES) ??
-    "en"
-
-  const changed = nextRequested !== currentRequested || nextUI !== currentUI
-  currentRequested = nextRequested
-  currentUI = nextUI
-  if (changed) notify()
-  return ensureLanguage(nextUI)
-}
-
-/** initWidgetLanguage 在应用初始化时注入 URL/配置显式语言，并立即启动对应语种包加载。 */
-export function initWidgetLanguage(opts: { urlLang?: string; configLang?: string }): Promise<void> {
-  sources.explicitParam = normalizeLang(opts.urlLang) || normalizeLang(opts.configLang)
-  return recompute()
-}
-
-/** applyHostInitLanguage 在 loader.js init 握手到达后应用宿主显式语言和宿主文档语言。 */
-export function applyHostInitLanguage(opts: { lang?: string; hostLang?: string }): Promise<void> {
-  if (opts.lang) sources.explicitParam = normalizeLang(opts.lang) || sources.explicitParam
-  if (opts.hostLang) sources.hostDocLang = normalizeLang(opts.hostLang)
-  return recompute()
-}
-
-/** applyChannelDefaultLanguage 在公开配置到达后设置渠道默认语言。 */
-export function applyChannelDefaultLanguage(defaultLang?: string): Promise<void> {
-  sources.channelDefault = normalizeLang(defaultLang)
-  return recompute()
-}
-
-/** applyHostCommandLanguage 响应宿主页面运行期调用的 setLanguage 命令。 */
-export function applyHostCommandLanguage(lang: string): Promise<void> {
-  const norm = normalizeLang(lang)
-  if (!norm) return Promise.resolve()
-  sources.hostCommand = norm
-  return recompute()
-}
-
-/** lookup 在当前语种与扩展目录中查找消息模板。 */
-function lookup(lang: string, id: string): Message | undefined {
-  const primary = loaded.get(lang)?.[id]
-  if (primary !== undefined) return primary
-  for (let i = lower.length - 1; i >= 0; i--) {
-    const m = lower[i][lang]?.[id]
-    if (m !== undefined) return m
-  }
-  return undefined
-}
-
 /** WidgetI18n 在标准 I18n 契约上补充访客真实语言意图与文档排版方向。 */
 export interface WidgetI18n extends I18n<MessageId> {
   /** 访客的完整 BCP 47 语言意图（用于 Accept-Language、自定义文案解析与会话先验）。 */
@@ -218,36 +118,192 @@ export interface WidgetI18n extends I18n<MessageId> {
   direction(): "ltr" | "rtl"
 }
 
-/** i18n 是聊天窗口的全局多语言实例。 */
-export const i18n: WidgetI18n = {
-  language: () => currentUI,
-  requestedLanguage: () => currentRequested,
-  direction: () => directionOf(currentUI),
-  setLanguage(language) {
-    const norm = normalizeLang(language)
-    sources.hostCommand = norm
-    void recompute()
-  },
-  languages: () => [...WIDGET_LANGUAGES],
-  t(id, data?: MessageData) {
-    const msg = lookup(currentUI, id) ?? lookup("en", id)
-    if (msg === undefined) return id
-    const used = lookup(currentUI, id) !== undefined ? currentUI : "en"
-    return formatMessage(msg, used, data)
-  },
-  has: (id) =>
-    id in en ||
-    [...loaded.values()].some((table) => table[id] !== undefined) ||
-    lower.some((cat) => Object.values(cat).some((table) => table[id] !== undefined)),
-  extend(catalog) {
-    if (!lower.includes(catalog)) lower.push(catalog)
-  },
-  headers: () => ({ "Accept-Language": currentRequested }),
-  subscribe(listener) {
-    listeners.add(listener)
-    return () => listeners.delete(listener)
-  },
+/** WidgetI18nOptions 是创建聊天窗口多语言引擎时的可注入依赖，便于单元测试隔离环境与加载时序。 */
+export interface WidgetI18nOptions {
+  /** 非 en 语种的懒加载器映射，默认使用 defaultLocaleLoaders。 */
+  loaders?: Record<string, LocaleLoader>
+  /** 读取浏览器语言偏好列表的函数，默认读取 navigator.languages。 */
+  browserLanguages?: () => readonly string[]
 }
+
+/** WidgetI18nController 汇总聊天窗口多语言实例与各类语言协商入口。 */
+export interface WidgetI18nController {
+  i18n: WidgetI18n
+  ensureLanguage(lang: string): Promise<void>
+  initWidgetLanguage(opts: { urlLang?: string; configLang?: string }): Promise<void>
+  applyHostInitLanguage(opts: { lang?: string; hostLang?: string }): Promise<void>
+  applyChannelDefaultLanguage(defaultLang?: string): Promise<void>
+  applyHostCommandLanguage(lang: string): Promise<void>
+}
+
+/** createWidgetI18n 创建独立的聊天窗口多语言引擎，保证当前 UI 语言与已加载词条包原子同步切换。 */
+export function createWidgetI18n(options: WidgetI18nOptions = {}): WidgetI18nController {
+  const loaders = options.loaders ?? defaultLocaleLoaders
+  const readBrowserLanguages = options.browserLanguages ?? browserLanguages
+  const loaded = new Map<string, MessageTable>([["en", en]])
+  const inflight = new Map<string, Promise<void>>()
+  const lower: Catalog[] = []
+  const sources: LanguageSources = {
+    hostCommand: "",
+    explicitParam: "",
+    hostDocLang: "",
+    channelDefault: "",
+  }
+  const listeners = new Set<() => void>()
+  let currentUI = "en"
+  let targetUI = "en"
+  let currentRequested = "en"
+
+  const notify = () => {
+    for (const l of [...listeners]) l()
+  }
+
+  // lookup 在指定语种与扩展目录中查找消息模板。
+  const lookup = (lang: string, id: string): Message | undefined => {
+    const primary = loaded.get(lang)?.[id]
+    if (primary !== undefined) return primary
+    for (let i = lower.length - 1; i >= 0; i--) {
+      const m = lower[i][lang]?.[id]
+      if (m !== undefined) return m
+    }
+    return undefined
+  }
+
+  // ensureLanguage 异步加载非 en 语种的 JSON 词条表；加载完成且仍为目标语种时切换 currentUI 并通知订阅者。
+  const ensureLanguage = (lang: string): Promise<void> => {
+    if (loaded.has(lang)) return Promise.resolve()
+    const existing = inflight.get(lang)
+    if (existing) return existing
+    const loader = loaders[lang]
+    if (!loader) return Promise.resolve()
+    const p = loader()
+      .then((mod) => {
+        loaded.set(lang, mod.default)
+        if (targetUI === lang && currentUI !== lang) {
+          currentUI = lang
+          notify()
+        }
+      })
+      .finally(() => {
+        inflight.delete(lang)
+      })
+    inflight.set(lang, p)
+    return p
+  }
+
+  // recompute 按单一优先级链重算 requestedLanguage 与目标 UI 语种；已加载语种立即切换，未加载语种在加载完成后切换。
+  const recompute = (): Promise<void> => {
+    const candidates = [
+      sources.hostCommand,
+      sources.explicitParam,
+      sources.hostDocLang,
+      ...readBrowserLanguages(),
+      sources.channelDefault,
+      "en",
+    ].filter(Boolean)
+
+    const nextRequested = normalizeLang(candidates[0]) || "en"
+    const nextUI =
+      matchWidgetLanguage(candidates, WIDGET_LANGUAGES) ??
+      matchWidgetLanguage([sources.channelDefault], WIDGET_LANGUAGES) ??
+      "en"
+
+    targetUI = nextUI
+    const reqChanged = nextRequested !== currentRequested
+    currentRequested = nextRequested
+
+    if (loaded.has(nextUI)) {
+      const uiChanged = nextUI !== currentUI
+      currentUI = nextUI
+      if (reqChanged || uiChanged) notify()
+      return Promise.resolve()
+    }
+
+    if (reqChanged) notify()
+    return ensureLanguage(nextUI)
+  }
+
+  const initWidgetLanguage = (opts: { urlLang?: string; configLang?: string }): Promise<void> => {
+    sources.explicitParam = normalizeLang(opts.urlLang) || normalizeLang(opts.configLang)
+    return recompute()
+  }
+
+  const applyHostInitLanguage = (opts: { lang?: string; hostLang?: string }): Promise<void> => {
+    if (opts.lang) sources.explicitParam = normalizeLang(opts.lang) || sources.explicitParam
+    if (opts.hostLang) sources.hostDocLang = normalizeLang(opts.hostLang)
+    return recompute()
+  }
+
+  const applyChannelDefaultLanguage = (defaultLang?: string): Promise<void> => {
+    sources.channelDefault = normalizeLang(defaultLang)
+    return recompute()
+  }
+
+  const applyHostCommandLanguage = (lang: string): Promise<void> => {
+    const norm = normalizeLang(lang)
+    if (!norm) return Promise.resolve()
+    sources.hostCommand = norm
+    return recompute()
+  }
+
+  const instance: WidgetI18n = {
+    language: () => currentUI,
+    requestedLanguage: () => currentRequested,
+    direction: () => directionOf(currentUI),
+    setLanguage(language) {
+      sources.hostCommand = normalizeLang(language)
+      void recompute()
+    },
+    languages: () => [...WIDGET_LANGUAGES],
+    t(id, data?: MessageData) {
+      const msg = lookup(currentUI, id) ?? lookup("en", id)
+      if (msg === undefined) return id
+      const used = lookup(currentUI, id) !== undefined ? currentUI : "en"
+      return formatMessage(msg, used, data)
+    },
+    has: (id) =>
+      id in en ||
+      [...loaded.values()].some((table) => table[id] !== undefined) ||
+      lower.some((cat) => Object.values(cat).some((table) => table[id] !== undefined)),
+    extend(catalog) {
+      if (!lower.includes(catalog)) lower.push(catalog)
+    },
+    headers: () => ({ "Accept-Language": currentRequested }),
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+
+  return {
+    i18n: instance,
+    ensureLanguage,
+    initWidgetLanguage,
+    applyHostInitLanguage,
+    applyChannelDefaultLanguage,
+    applyHostCommandLanguage,
+  }
+}
+
+const defaultController = createWidgetI18n()
+
+/** i18n 是聊天窗口的全局多语言实例。 */
+export const i18n: WidgetI18n = defaultController.i18n
+
+/** ensureLanguage 异步加载非 en 语种的 JSON 词条表。 */
+export const ensureLanguage = defaultController.ensureLanguage
+
+/** initWidgetLanguage 在应用初始化时注入 URL/配置显式语言，并立即启动对应语种包加载。 */
+export const initWidgetLanguage = defaultController.initWidgetLanguage
+
+/** applyHostInitLanguage 在 loader.js init 握手到达后应用宿主显式语言和宿主文档语言。 */
+export const applyHostInitLanguage = defaultController.applyHostInitLanguage
+
+/** applyChannelDefaultLanguage 在公开配置到达后设置渠道默认语言。 */
+export const applyChannelDefaultLanguage = defaultController.applyChannelDefaultLanguage
+
+/** applyHostCommandLanguage 响应宿主页面运行期调用的 setLanguage 命令。 */
+export const applyHostCommandLanguage = defaultController.applyHostCommandLanguage
 
 // 浏览器环境启动时立即按 URL 参数与浏览器偏好完成初始语言解析与语种包加载。
 if (typeof window !== "undefined") {
