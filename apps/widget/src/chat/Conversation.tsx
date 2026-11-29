@@ -5,8 +5,8 @@ import type {
   ConversationContactTimelineDTO,
   FileAttachmentLimits,
 } from "@agents-desk/client/widget"
-import { ActionIcon, Box, Button, Center, Divider, Group, Loader, Stack, Text, ThemeIcon, UnstyledButton } from "@mantine/core"
-import { IconArrowDown, IconChevronRight, IconMessageCircle, IconTicket, IconX } from "@tabler/icons-react"
+import { ActionIcon, Box, Button, Center, Divider, Group, Loader, Stack, Text, ThemeIcon, Tooltip, UnstyledButton } from "@mantine/core"
+import { IconArrowDown, IconChevronRight, IconMessageCircle, IconPencil, IconTicket, IconTrash, IconX } from "@tabler/icons-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useLanguage, useT } from "@go-tenon/ui/core"
 import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
@@ -138,6 +138,8 @@ export function ConversationView({
   const [showScrollDown, setShowScrollDown] = useState(false)
   const [unseenCount, setUnseenCount] = useState(0)
   const [viewer, setViewer] = useState<{ items: MediaGalleryItem[]; index: number } | null>(null)
+  const [editingItem, setEditingItem] = useState<ConversationContactItemDTO | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
   const list = data?.items ?? []
 
@@ -145,7 +147,34 @@ export function ConversationView({
   const handlePreview = useCallback((items: MediaGalleryItem[], index: number) => {
     setViewer({ items, index })
   }, [])
-  const byItemId = new Map(list.map((it) => [it.id, it]))
+  const handleSaveEdit = useCallback(
+    async (item: ConversationContactItemDTO, text: string) => {
+      const updated = await authed(() => widgetApi.message.edit(item.id, { text }))
+      setEditingItem(null)
+      queryClient.setQueryData<ConversationContactTimelineDTO>(["widget", contact?.id, "timeline"], (cur) => {
+        if (!cur) return cur
+        return { ...cur, items: cur.items.map((it) => (it.id === updated.id ? updated : it)) }
+      })
+    },
+    [contact?.id, queryClient],
+  )
+  const handleDelete = useCallback(
+    async (item: ConversationContactItemDTO) => {
+      if (deletingId) return
+      setDeletingId(item.id)
+      try {
+        await authed(() => widgetApi.messages.delete({ item_ids: [item.id] }))
+        if (editingItem?.id === item.id) setEditingItem(null)
+        queryClient.setQueryData<ConversationContactTimelineDTO>(["widget", contact?.id, "timeline"], (cur) => {
+          if (!cur) return cur
+          return { ...cur, items: cur.items.filter((it) => it.id !== item.id) }
+        })
+      } finally {
+        setDeletingId(null)
+      }
+    },
+    [contact?.id, deletingId, editingItem?.id, queryClient],
+  )
   const conversations = data?.conversations ?? {}
   const latest = data?.latest_conversation
   const unread = data?.unread ?? 0
@@ -347,14 +376,7 @@ export function ConversationView({
               const groupedWithNext = Boolean(next) && canGroup(it, next)
               const gapTop = i === 0 || roundChanged || showDay ? 0 : groupedWithPrev ? 4 : 10
               const ticketTarget = ticketPromptTarget(it.prompt)
-              const corrected = Boolean(it.corrected_by)
-              const correctedOrig = it.corrects_item_id ? byItemId.get(it.corrects_item_id) : undefined
-              const correction = it.corrects_item_id
-                ? {
-                    label: t("chat.correction_label"),
-                    text: correctedOrig ? promptText(correctedOrig.prompt, correctedOrig.text, language, t) : undefined,
-                  }
-                : undefined
+              const edited = Boolean(it.revision)
               return (
                 <Fragment key={it.id}>
                   {roundChanged && <Divider label={roundLabel} labelPosition="center" my="sm" />}
@@ -373,8 +395,6 @@ export function ConversationView({
                       author={!groupedWithPrev ? (it.author.type === "member" ? it.author.name : it.author.type === "system" ? name : undefined) : undefined}
                       text={promptText(it.prompt, it.text, language, t)}
                       attachments={it.attachments}
-                      corrected={corrected}
-                      correction={correction}
                       action={
                         ticketTarget ? (
                           <Button
@@ -391,15 +411,58 @@ export function ConversationView({
                         ) : undefined
                       }
                       meta={
-                        !groupedWithNext || corrected
-                          ? [
-                              corrected ? t("chat.message_corrected") : "",
+                        !groupedWithNext || edited || it.can_edit || it.can_delete ? (
+                          <Group gap={6} wrap="nowrap" align="center">
+                            {[
+                              edited ? t("chat.message_edited") : "",
                               it.channel && it.channel.id !== currentChannelId ? t("chat.via_channel", { channel: it.channel.name }) : "",
                               !groupedWithNext ? clock(it.created_at, language) : "",
                             ]
                               .filter(Boolean)
-                              .join(" · ")
-                          : undefined
+                              .join(" · ") && (
+                              <span>
+                                {[
+                                  edited ? t("chat.message_edited") : "",
+                                  it.channel && it.channel.id !== currentChannelId ? t("chat.via_channel", { channel: it.channel.name }) : "",
+                                  !groupedWithNext ? clock(it.created_at, language) : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                            )}
+                            {(it.can_edit || it.can_delete) && (
+                              <Group gap={2} wrap="nowrap" className="w-msg-actions">
+                                {it.can_edit && (
+                                  <Tooltip label={t("chat.edit_message")} disabled={touch} openDelay={300}>
+                                    <ActionIcon
+                                      size={18}
+                                      variant="subtle"
+                                      color="gray"
+                                      aria-label={t("chat.edit_message")}
+                                      onClick={() => setEditingItem(it)}
+                                    >
+                                      <IconPencil size={12} />
+                                    </ActionIcon>
+                                  </Tooltip>
+                                )}
+                                {it.can_delete && (
+                                  <Tooltip label={t("chat.delete_message")} disabled={touch} openDelay={300}>
+                                    <ActionIcon
+                                      size={18}
+                                      variant="subtle"
+                                      color="gray"
+                                      loading={deletingId === it.id}
+                                      aria-label={t("chat.delete_message")}
+                                      onClick={() => void handleDelete(it)}
+                                    >
+                                      <IconTrash size={12} />
+                                    </ActionIcon>
+                                  </Tooltip>
+                                )}
+                              </Group>
+                            )}
+                          </Group>
+                        ) : undefined
                       }
                       color={color}
                       first={!groupedWithPrev}
@@ -484,6 +547,9 @@ export function ConversationView({
         allowAttachments={allowAttachments}
         attachmentLimits={attachmentLimits}
         placeholder={t("composer.placeholder")}
+        editing={editingItem}
+        onCancelEdit={() => setEditingItem(null)}
+        onSaveEdit={handleSaveEdit}
         onSend={(text, inputs, attachments) =>
           void send({
             clientId: newClientId(),
@@ -514,8 +580,6 @@ export function Bubble({
   author,
   text,
   attachments,
-  corrected,
-  correction,
   action,
   meta,
   color,
@@ -529,8 +593,6 @@ export function Bubble({
   author?: string
   text: string
   attachments?: ConversationAttachmentDTO[]
-  corrected?: boolean
-  correction?: { label: string; text?: string }
   action?: ReactNode
   meta?: ReactNode
   color: string
@@ -541,10 +603,11 @@ export function Bubble({
   onPreview: (items: MediaGalleryItem[], index: number) => void
 }): ReactNode {
   const fg = useBrandForeground()
-  const mediaOnly = !text && !action && !correction && Boolean(attachments?.length) && attachments!.every((a) => a.kind === "image")
+  const mediaOnly = !text && !action && Boolean(attachments?.length) && attachments!.every((a) => a.kind === "image")
   return (
     <Box
       mt={mt}
+      className="w-msg"
       style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "82%", display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start" }}
     >
       {author && (
@@ -558,23 +621,10 @@ export function Bubble({
         data-first={first || undefined}
         data-last={last || undefined}
         data-state={state}
-        data-corrected={corrected || undefined}
         data-media-only={mediaOnly || undefined}
         bg={mine ? (state === "failed" ? "red.1" : `var(--mantine-color-${color}-filled)`) : undefined}
         c={mine ? (state === "failed" ? "red.8" : fg) : undefined}
       >
-        {correction && (
-          <Box className="w-correction-ref">
-            <Text size="xs" fw={600} c="deep-orange">
-              {correction.label}
-            </Text>
-            {correction.text && (
-              <Text size="xs" c="dimmed" lineClamp={2}>
-                {correction.text}
-              </Text>
-            )}
-          </Box>
-        )}
         {text && <Linkify text={text} />}
         <WidgetMessageAttachments attachments={attachments} hasText={Boolean(text)} mine={mine} onPreview={onPreview} />
         {action && <Box>{action}</Box>}

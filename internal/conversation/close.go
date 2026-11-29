@@ -115,13 +115,13 @@ func computeRoundResolution(ctx context.Context, tx bun.IDB, c *Conversation) (s
 			SELECT 1 FROM timeline_items ti
 			WHERE ti.tenant_id = ? AND ti.conversation_id = ? AND ti.created_at >= ?
 				AND ti.kind = ? AND ti.visibility = ? AND ti.actor_type = ?
-				AND NOT EXISTS (SELECT 1 FROM message_recalls mr WHERE mr.item_id = ti.id)
+				AND NOT EXISTS (SELECT 1 FROM message_deletions md WHERE md.item_id = ti.id)
 		) AS has_bot,
 		EXISTS (
 			SELECT 1 FROM timeline_items ti
 			WHERE ti.tenant_id = ? AND ti.conversation_id = ? AND ti.created_at >= ?
 				AND ti.kind = ? AND ti.visibility = ? AND ti.actor_type = ?
-				AND NOT EXISTS (SELECT 1 FROM message_recalls mr WHERE mr.item_id = ti.id)
+				AND NOT EXISTS (SELECT 1 FROM message_deletions md WHERE md.item_id = ti.id)
 		) AS has_member`,
 		c.TenantID, c.ID, c.OpenedAt,
 		c.TenantID, c.ID, c.OpenedAt, Message, Everyone, BotActor,

@@ -127,21 +127,27 @@ export interface ConversationContactItemDTO {
   /** 附带的图片和文件 */
   attachments?: ConversationAttachmentDTO[]
   author: ConversationContactAuthor
+  /** 联系人是否可以删除这条消息 */
+  can_delete?: boolean
+  /** 联系人是否可以编辑这条消息 */
+  can_edit?: boolean
   /** 该消息来自或发往的渠道 */
   channel?: ChannelSummary
   /** 该消息所属的服务型会话 ID */
   conversation_id?: string
-  /** 被更正的时间 */
-  corrected_at?: string
-  /** 更正这条消息的新消息 ID；非空表示这条消息已被更正 */
-  corrected_by?: string
-  /** 这条消息更正的原消息 ID */
-  corrects_item_id?: string
   created_at: string
+  /** 最近一次编辑的时间 */
+  edited_at?: string
   id: string
   kind: ConversationItemKind
   /** 系统发出的结构化提示或交互卡片 */
   prompt?: ConversationPrompt
+  /** 被引用的原消息是否已被删除 */
+  reply_to_deleted?: boolean
+  /** 引用回复的时间线项 ID */
+  reply_to_item_id?: string
+  /** 编辑次数；0 表示没有编辑过 */
+  revision?: number
   seq: number
   text: string
 }
@@ -369,6 +375,16 @@ export interface WidgetContactLanguageBody {
   language: string
 }
 
+export interface WidgetDeleteMessagesInputBody {
+  /** 要删除的消息 ID 列表 */
+  item_ids: string[]
+}
+
+export interface WidgetEditMessageInputBody {
+  /** 新的正文或媒体说明 */
+  text: string
+}
+
 export interface WidgetMessageBody {
   /** 通过 /files 上传的媒体附件列表 */
   attachments?: ConversationAttachmentInput[]
@@ -523,12 +539,29 @@ export function createClient(options: ClientOptions) {
     /** operationId 以 message- 开头的接口。 */
     message: {
       /**
+       * 编辑自己发出的消息
+       *
+       * PATCH /messages/{item_id}
+       */
+      edit: (itemID: string, body: WidgetEditMessageInputBody): Promise<ConversationContactItemDTO> =>
+        rt.request<ConversationContactItemDTO>({ method: "PATCH", path: `/messages/${encodeURIComponent(itemID)}`, body }),
+      /**
        * 发送消息
        *
        * POST /messages
        */
       send: (body: WidgetMessageBody): Promise<WidgetSent> =>
         rt.request<WidgetSent>({ method: "POST", path: `/messages`, body }),
+    },
+    /** operationId 以 messages- 开头的接口。 */
+    messages: {
+      /**
+       * 删除自己发出的消息
+       *
+       * POST /messages/delete
+       */
+      delete: (body: WidgetDeleteMessagesInputBody): Promise<void> =>
+        rt.request<void>({ method: "POST", path: `/messages/delete`, body }),
     },
     /** operationId 以 ticket- 开头的接口。 */
     ticket: {

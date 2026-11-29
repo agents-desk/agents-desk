@@ -158,7 +158,7 @@ func TestConnectorUTF16CaptionAndLongTextSplitting(t *testing.T) {
 
 	conn := NewConnector(env.Crypt, env.Files, client)
 	emoji600 := strings.Repeat("😀", 600)
-	if _, ok, err := conn.Send(ctx, channel.Outgoing{
+	if res, err := conn.Send(ctx, channel.Outgoing{
 		Channel:    chModel,
 		ExternalTo: "9001",
 		Text:       emoji600,
@@ -166,19 +166,19 @@ func TestConnectorUTF16CaptionAndLongTextSplitting(t *testing.T) {
 		Attachments: []channel.Attachment{{
 			FileID: conf.ID.String(), Kind: "image", Filename: "tiny.png", ContentType: "image/png",
 		}},
-	}); err != nil || !ok {
-		t.Fatalf("发送 UTF-16 超长 caption 媒体失败：ok=%v err=%v", ok, err)
+	}); err != nil || !res.Delivered {
+		t.Fatalf("发送 UTF-16 超长 caption 媒体失败：res=%+v err=%v", res, err)
 	}
 
 	// 再发一条包含 2300 个 emoji（4600 UTF-16 单元 > 4096）+ @ 提及的长消息，验证拆成 2 段
 	emoji2300 := strings.Repeat("😀", 2300)
-	if _, ok, err := conn.Send(ctx, channel.Outgoing{
+	if res, err := conn.Send(ctx, channel.Outgoing{
 		Channel:    chModel,
 		ExternalTo: "9001",
 		Text:       emoji2300,
 		Mentions:   []channel.ExternalMention{{ExternalID: "123", Name: "Alice"}},
-	}); err != nil || !ok {
-		t.Fatalf("发送超长文本消息失败：ok=%v err=%v", ok, err)
+	}); err != nil || !res.Delivered {
+		t.Fatalf("发送超长文本消息失败：res=%+v err=%v", res, err)
 	}
 
 	fake.mu.Lock()

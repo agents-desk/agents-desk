@@ -117,7 +117,7 @@ async function showBrowserNotification(
     if (kind === "chat") {
       const chat = await tenantApi.chat.get(conversationId)
       targetName = chatDisplayName(chat, t as Parameters<typeof chatDisplayName>[1])
-      const snippet = previewSummary(chat.preview, chat.preview_attachment, t, chat.preview_recalled)
+      const snippet = previewSummary(chat.preview, chat.preview_attachment, t)
       if (snippet) {
         body = snippet
       }
@@ -127,7 +127,7 @@ async function showBrowserNotification(
     } else {
       const conv = await tenantApi.conversation.get(conversationId)
       targetName = contactName(conv, t)
-      const snippet = previewSummary(conv.preview, conv.preview_attachment, t, conv.preview_recalled)
+      const snippet = previewSummary(conv.preview, conv.preview_attachment, t)
       if (snippet) {
         body = snippet
       }

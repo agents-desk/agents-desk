@@ -21,12 +21,14 @@ type Connector struct {
 // NewConnector 返回聊天插件的连接器，hub 把推送送到各实例上的实时连接。
 func NewConnector(hub *broadcast.Hub) Connector { return Connector{hub: hub} }
 
-// Capabilities 返回聊天插件的能力：基于内置实时通道推送，支持 1:1 对话、已读回执、满意度评价和线索收集表单。
+// Capabilities 返回聊天插件的能力：基于内置实时通道推送，支持 1:1 对话、消息编辑与删除、已读回执、满意度评价和线索收集表单。
 func (Connector) Capabilities() channel.Capabilities {
 	return channel.Capabilities{
 		Transport:        channel.TransportRealtimeHub,
 		MessageTypes:     []string{"text", "image", "video", "audio", "file"},
 		SupportsDirect:   true,
+		SupportsEdit:     true,
+		SupportsDelete:   true,
 		SupportsRating:   true,
 		SupportsLeadForm: true,
 		ReadReceipts:     true,
@@ -43,7 +45,7 @@ func Push(hub *broadcast.Hub) func(ctx context.Context, channelID, contactID str
 
 // Send 把会话有新消息推送到联系人的实时频道，用时间线中的消息 ID 作为外部编号，并报告已送达。
 // 推送失败时返回错误，任务稍后重试。事件类型按会话的种类区分：内部的会话推 conversation，商务沟通推 chat，工单推 ticket。
-func (c Connector) Send(ctx context.Context, m channel.Outgoing) (string, bool, error) {
+func (c Connector) Send(ctx context.Context, m channel.Outgoing) (channel.SendResult, error) {
 	typ := push.Conversation
 	switch conversation.Kind(m.ConversationKind) {
 	case conversation.Chat:
@@ -53,7 +55,7 @@ func (c Connector) Send(ctx context.Context, m channel.Outgoing) (string, bool, 
 	}
 	ev := push.Event{Type: typ, ID: m.ConversationID, Seq: m.Seq}
 	if err := c.hub.PublishJSON(ctx, Channel(m.Channel.ID, m.ContactID), ev); err != nil {
-		return "", false, errors.Wrap(err, "push to widget")
+		return channel.SendResult{}, errors.Wrap(err, "push to widget")
 	}
-	return m.ItemID, true, nil
+	return channel.SendResult{ExternalID: m.ItemID, Delivered: true}, nil
 }

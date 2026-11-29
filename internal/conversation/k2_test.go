@@ -26,8 +26,8 @@ func (stubWidgetConnector) Capabilities() channel.Capabilities {
 	return channel.Capabilities{MessageTypes: []string{"text"}}
 }
 
-func (stubWidgetConnector) Send(_ context.Context, m channel.Outgoing) (string, bool, error) {
-	return "widget-" + m.ItemID, true, nil
+func (stubWidgetConnector) Send(_ context.Context, m channel.Outgoing) (channel.SendResult, error) {
+	return channel.SendResult{ExternalID: "widget-" + m.ItemID, Delivered: true}, nil
 }
 
 // TestReopenWindow 检查所有渠道统一按工作区的重开窗口决定重新打开还是新建会话。

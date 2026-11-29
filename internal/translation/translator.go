@@ -146,7 +146,7 @@ func (tr *Translator) history(ctx context.Context, tenant, conversationID string
 		) rev ON true`).
 		Where("t.tenant_id = ? AND t.conversation_id = ? AND t.kind = ? AND t.visibility = ? AND t.actor_type <> ?",
 			tenant, conversationID, conversation.Message, conversation.Everyone, conversation.SystemActor).
-		Where("NOT EXISTS (SELECT 1 FROM message_recalls rc WHERE rc.item_id = t.id)").
+		Where("NOT EXISTS (SELECT 1 FROM message_deletions md WHERE md.item_id = t.id)").
 		Where("COALESCE(rev.text, t.content->>'text', '') <> ''").
 		OrderExpr("t.seq DESC").Limit(historyMessages)
 	if before > 0 {

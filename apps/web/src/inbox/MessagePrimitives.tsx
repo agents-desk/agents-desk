@@ -1,7 +1,7 @@
-import type { ConversationActor, ConversationItemDTO } from "@agents-desk/client/tenant"
-import { ActionIcon, Anchor, Avatar, Box, Button, CopyButton, Group, Loader, Modal, Paper, Text, Textarea, ThemeIcon, Tooltip, UnstyledButton } from "@mantine/core"
+import type { ChannelDeleteScope, ConversationActor, ConversationItemDTO } from "@agents-desk/client/tenant"
+import { ActionIcon, Anchor, Avatar, Box, Button, Checkbox, CopyButton, Group, Loader, Modal, Paper, Stack, Text, Textarea, ThemeIcon, Tooltip, UnstyledButton } from "@mantine/core"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { IconArrowBackUp, IconCheck, IconCopy, IconInfoCircle, IconLanguage, IconLock, IconPencil, IconRobot } from "@tabler/icons-react"
+import { IconCheck, IconCopy, IconInfoCircle, IconLanguage, IconLock, IconPencil, IconRobot, IconTrash } from "@tabler/icons-react"
 import { notifyError, useLanguage, useT } from "@go-tenon/ui"
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react"
 import { kit, tenantApi } from "../api"
@@ -396,9 +396,10 @@ export interface MessageBubbleProps {
   avatar: ReactNode // 32px 外侧圆形头像，组首显示，连续后续条自动占位对齐
   headerExtra?: ReactNode // 组首头部附加标签（渠道胶囊、公开进度标记等）
   edited?: boolean // 编辑过的消息在时间旁标注“已编辑”
-  corrected?: boolean // 已被更正的原消息：降权展示并标注“已更正”
-  onViewCorrection?: () => void // 点击“查看更正”跳转到最新更正消息
-  correction?: { text?: string; onJump?: () => void } // 作为更正发出的消息顶部引用原消息
+  editedTime?: string // 最近一次编辑的完整时间，用于悬停提示
+  selecting?: boolean // 是否处于多选删除模式
+  selected?: boolean // 多选模式下当前消息是否已选中
+  onToggleSelect?: () => void // 多选模式下切换该消息选中状态
   time: string
   fullTime: string
   text?: string
@@ -435,9 +436,10 @@ export function MessageBubble({
   avatar,
   headerExtra,
   edited,
-  corrected,
-  onViewCorrection,
-  correction,
+  editedTime,
+  selecting,
+  selected,
+  onToggleSelect,
   time,
   fullTime,
   text,
@@ -457,22 +459,20 @@ export function MessageBubble({
   const t = useT()
   const ui = useLanguage()
   const copyText = copyValue ?? text
-  const hasBodyText = Boolean(text) || Boolean(expandedTranslation) || Boolean(quote) || Boolean(correction)
-  const correctedFooter = corrected ? (
-    <>
-      <Text span size="xs" c="deep-orange">
-        {t("inbox.message_corrected")}
+  const hasBodyText = Boolean(text) || Boolean(expandedTranslation) || Boolean(quote)
+  const editedBadge = edited ? (
+    editedTime ? (
+      <Tooltip label={editedTime} openDelay={300}>
+        <Text fz={11} c="dimmed" lh={1.2} style={{ flex: "none" }}>
+          {t("inbox.message_edited")}
+        </Text>
+      </Tooltip>
+    ) : (
+      <Text fz={11} c="dimmed" lh={1.2} style={{ flex: "none" }}>
+        {t("inbox.message_edited")}
       </Text>
-      {onViewCorrection && (
-        <>
-          <Text span size="xs" c="dimmed">
-            ·
-          </Text>
-          <CaptionToggle label={t("inbox.view_correction")} onClick={onViewCorrection} />
-        </>
-      )}
-    </>
-  ) : undefined
+    )
+  ) : null
 
   return (
     <Box
@@ -481,12 +481,14 @@ export function MessageBubble({
       data-seq={seq}
       data-item-id={itemId}
       className="inbox-msg"
+      onClick={selecting && onToggleSelect ? () => onToggleSelect() : undefined}
       style={{
         alignSelf: mine ? "flex-end" : "flex-start",
         maxWidth: "min(76%, 660px)",
         display: "flex",
         flexDirection: "column",
         alignItems: mine ? "flex-end" : "flex-start",
+        cursor: selecting && onToggleSelect ? "pointer" : undefined,
       }}
     >
       {first && (
@@ -509,11 +511,7 @@ export function MessageBubble({
               {time}
             </Text>
           </Tooltip>
-          {edited && (
-            <Text fz={11} c="dimmed" lh={1.2} style={{ flex: "none" }}>
-              {t("inbox.message_edited")}
-            </Text>
-          )}
+          {editedBadge}
         </Group>
       )}
 
@@ -523,6 +521,16 @@ export function MessageBubble({
         align="flex-start"
         style={{ flexDirection: mine ? "row-reverse" : "row", maxWidth: "100%" }}
       >
+        {selecting && onToggleSelect && (
+          <Checkbox
+            mt={8}
+            size="xs"
+            checked={Boolean(selected)}
+            onChange={() => onToggleSelect()}
+            onClick={(e) => e.stopPropagation()}
+            aria-label={t("inbox.message_select")}
+          />
+        )}
         {first ? (
           <Box mt={3} style={{ flex: "none" }}>
             {avatar}
@@ -542,33 +550,8 @@ export function MessageBubble({
             data-last={last || undefined}
             data-original={original || undefined}
             data-public={publicUpdate || undefined}
-            data-corrected={corrected || undefined}
             style={{ minWidth: 0 }}
           >
-            {correction &&
-              (correction.onJump ? (
-                <UnstyledButton className="inbox-correction-ref" data-clickable onClick={correction.onJump}>
-                  <Text size="xs" fw={600} c="deep-orange">
-                    {t("inbox.correction_of")}
-                  </Text>
-                  {correction.text && (
-                    <Text size="xs" c="dimmed" lineClamp={2}>
-                      {correction.text}
-                    </Text>
-                  )}
-                </UnstyledButton>
-              ) : (
-                <Box className="inbox-correction-ref">
-                  <Text size="xs" fw={600} c="deep-orange">
-                    {t("inbox.correction_of")}
-                  </Text>
-                  {correction.text && (
-                    <Text size="xs" c="dimmed" lineClamp={2}>
-                      {correction.text}
-                    </Text>
-                  )}
-                </Box>
-              ))}
             {quote && (
               <Box
                 mb={6}
@@ -599,7 +582,7 @@ export function MessageBubble({
             )}
           </Paper>
 
-          {(!first || copyText || extraActions) && (
+          {!selecting && (!first || copyText || extraActions) && (
             <Group gap={4} wrap="nowrap" className="inbox-msg-actions" data-mine={mine || undefined}>
               {!first && (
                 <Tooltip label={fullTime} openDelay={300}>
@@ -608,11 +591,7 @@ export function MessageBubble({
                   </Text>
                 </Tooltip>
               )}
-              {!first && edited && (
-                <Text fz={11} c="dimmed">
-                  {t("inbox.message_edited")}
-                </Text>
-              )}
+              {!first && editedBadge}
               {extraActions}
               {copyText && <CopyAction value={copyText} />}
             </Group>
@@ -620,7 +599,7 @@ export function MessageBubble({
         </Box>
       </Group>
 
-      {(caption || correctedFooter || footerExtra) && (
+      {(caption || footerExtra) && (
         <Group
           gap={5}
           mt={4}
@@ -630,12 +609,6 @@ export function MessageBubble({
           wrap="wrap"
           style={{ maxWidth: "100%" }}
         >
-          {correctedFooter}
-          {correctedFooter && (caption || footerExtra) && (
-            <Text fz={11} c="dimmed">
-              ·
-            </Text>
-          )}
           {caption}
           {caption && footerExtra && (
             <Text fz={11} c="dimmed">
@@ -646,6 +619,70 @@ export function MessageBubble({
         </Group>
       )}
     </Box>
+  )
+}
+
+/**
+ * DeleteMessagesModal 是单条或批量删除消息的统一确认弹窗：
+ * 当渠道支持区分双向/仅自己删除（modes 同时包含 everyone 与 self）时，展示与 Telegram 客户端一致的“同时为对方/所有人删除”复选框。
+ */
+export function DeleteMessagesModal({
+  opened,
+  count,
+  modes,
+  loading,
+  onClose,
+  onConfirm,
+}: {
+  opened: boolean
+  count: number
+  modes: ChannelDeleteScope[]
+  loading?: boolean
+  onClose: () => void
+  onConfirm: (scope: ChannelDeleteScope) => void
+}): ReactNode {
+  const t = useT()
+  const canChooseScope = modes.includes("everyone") && modes.includes("self")
+  const [forEveryone, setForEveryone] = useState(true)
+
+  useEffect(() => {
+    if (opened) {
+      setForEveryone(true)
+    }
+  }, [opened])
+
+  const title = count > 1 ? t("inbox.message_delete_batch_title", { n: count }) : t("inbox.message_delete_title")
+  const confirmText = count > 1 ? t("inbox.message_delete_batch_confirm", { n: count }) : t("inbox.message_delete_confirm")
+
+  return (
+    <Modal opened={opened} onClose={onClose} title={title} centered>
+      <Stack gap="sm">
+        <Text size="sm">{confirmText}</Text>
+        {canChooseScope ? (
+          <Checkbox
+            checked={forEveryone}
+            onChange={(e) => setForEveryone(e.currentTarget.checked)}
+            label={t("inbox.message_delete_for_everyone")}
+          />
+        ) : (
+          <Text size="xs" c="dimmed">
+            {t("inbox.message_delete_everyone_hint")}
+          </Text>
+        )}
+      </Stack>
+      <Group justify="flex-end" mt="md">
+        <Button variant="default" onClick={onClose}>
+          {t("inbox.cancel")}
+        </Button>
+        <Button
+          color="red"
+          loading={loading}
+          onClick={() => onConfirm(canChooseScope ? (forEveryone ? "everyone" : "self") : (modes[0] ?? "everyone"))}
+        >
+          {t("inbox.message_delete")}
+        </Button>
+      </Group>
+    </Modal>
   )
 }
 
@@ -691,7 +728,7 @@ export function TimelineNote({
   const [showVerified, setShowVerified] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState("")
-  const [recalling, setRecalling] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const edit = useMutation({
     mutationFn: (text: string) => tenantApi.conversation.itemEdit(conversationId, it.id, { text }),
@@ -702,23 +739,25 @@ export function TimelineNote({
     },
     onError: (err) => notifyError(err),
   })
-  const recall = useMutation({
-    mutationFn: () => tenantApi.conversation.itemRecall(conversationId, it.id),
+  const del = useMutation({
+    mutationFn: () => tenantApi.conversation.itemsDelete(conversationId, { item_ids: [it.id], scope: "everyone" }),
     onSuccess: () => {
-      setRecalling(false)
+      setDeleting(false)
       void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.key() })
       void queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() })
     },
     onError: (err) => notifyError(err),
   })
 
-  const recalled = Boolean(it.recalled)
   const raw = it.content.text ?? ""
-  const translated = !recalled && !isOwn ? translationOf(it, lang) : undefined
-  const verified = !recalled && isOwn ? verifiedTranslationOf(it) : undefined
-  const shown = recalled ? "" : translated && !showOriginal ? translated : raw
+  const translated = !isOwn ? translationOf(it, lang) : undefined
+  const verified = isOwn ? verifiedTranslationOf(it) : undefined
+  const shown = translated && !showOriginal ? translated : raw
   const fromLang = it.derived.language as string | undefined
-  const needFill = !recalled && !isOwn && translating && it.untranslated
+  const needFill = !isOwn && translating && it.untranslated
+  const canEdit = Boolean(it.can_edit ?? isOwn)
+  const canDelete = Boolean(it.can_delete ?? isOwn)
+  const hasAttachments = Boolean(it.attachments?.length)
 
   const caption = (
     <TranslationCaption
@@ -756,71 +795,63 @@ export function TimelineNote({
               {time}
             </Text>
           </Tooltip>
-          {Boolean(it.revision) && !recalled && (
+          {Boolean(it.revision) && (
             <Text fz={11} c="dimmed" style={{ flex: "none" }}>
               · {t("inbox.message_edited")}
             </Text>
           )}
-          {!recalled && (shown || isOwn) && (
+          {(shown || canEdit || canDelete) && (
             <Group gap={2} ml="auto" wrap="nowrap" className="inbox-note-actions" style={{ flex: "none" }}>
-              {isOwn && (
-                <>
-                  <Tooltip label={t("inbox.message_edit")} openDelay={250}>
-                    <ActionIcon
-                      variant="subtle"
-                      color="gray"
-                      size={22}
-                      aria-label={t("inbox.message_edit")}
-                      onClick={() => {
-                        setEditText(raw)
-                        setEditing(true)
-                      }}
-                    >
-                      <IconPencil size={14} />
-                    </ActionIcon>
-                  </Tooltip>
-                  <Tooltip label={t("inbox.message_recall")} openDelay={250}>
-                    <ActionIcon
-                      variant="subtle"
-                      color="gray"
-                      size={22}
-                      aria-label={t("inbox.message_recall")}
-                      onClick={() => setRecalling(true)}
-                    >
-                      <IconArrowBackUp size={14} />
-                    </ActionIcon>
-                  </Tooltip>
-                </>
+              {canEdit && (
+                <Tooltip label={t("inbox.message_edit")} openDelay={250}>
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    size={22}
+                    aria-label={t("inbox.message_edit")}
+                    onClick={() => {
+                      setEditText(raw)
+                      setEditing(true)
+                    }}
+                  >
+                    <IconPencil size={14} />
+                  </ActionIcon>
+                </Tooltip>
+              )}
+              {canDelete && (
+                <Tooltip label={t("inbox.message_delete")} openDelay={250}>
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    size={22}
+                    aria-label={t("inbox.message_delete")}
+                    onClick={() => setDeleting(true)}
+                  >
+                    <IconTrash size={14} />
+                  </ActionIcon>
+                </Tooltip>
               )}
               {shown && <CopyAction value={shown} />}
             </Group>
           )}
         </Group>
 
-        {recalled ? (
-          <Text size="sm" c="dimmed" fs="italic">
-            {t("inbox.note_recalled")}
-          </Text>
-        ) : (
-          <>
-            {shown && <MessageText text={shown} highlight={highlight} mentions mentionClassName="inbox-note-accent" />}
-            <MessageAttachments conversationId={conversationId} attachments={it.attachments} hasText={Boolean(shown)} onPreview={onPreview} />
+        {shown && <MessageText text={shown} highlight={highlight} mentions mentionClassName="inbox-note-accent" />}
+        <MessageAttachments conversationId={conversationId} attachments={it.attachments} hasText={Boolean(shown)} onPreview={onPreview} />
 
-            {verified && showVerified && (
-              <Box mt={6} pt={6} className="inbox-sent-translation">
-                <Text size="xs" c="dimmed">
-                  {t("inbox.sent_translation", { lang: languageName(verified.language, ui) })}
-                </Text>
-                <MessageText text={verified.text} highlight={highlight} mentions mentionClassName="inbox-note-accent" />
-              </Box>
-            )}
+        {verified && showVerified && (
+          <Box mt={6} pt={6} className="inbox-sent-translation">
+            <Text size="xs" c="dimmed">
+              {t("inbox.sent_translation", { lang: languageName(verified.language, ui) })}
+            </Text>
+            <MessageText text={verified.text} highlight={highlight} mentions mentionClassName="inbox-note-accent" />
+          </Box>
+        )}
 
-            {(translated || needFill || verified) && (
-              <Group gap={4} mt={4} wrap="wrap">
-                {caption}
-              </Group>
-            )}
-          </>
+        {(translated || needFill || verified) && (
+          <Group gap={4} mt={4} wrap="wrap">
+            {caption}
+          </Group>
         )}
       </Paper>
       <Modal opened={editing} onClose={() => setEditing(false)} title={t("inbox.note_edit_title")} centered>
@@ -836,19 +867,19 @@ export function TimelineNote({
           <Button variant="default" onClick={() => setEditing(false)}>
             {t("inbox.cancel")}
           </Button>
-          <Button onClick={() => edit.mutate(editText.trim())} loading={edit.isPending} disabled={!editText.trim()}>
+          <Button onClick={() => edit.mutate(editText.trim())} loading={edit.isPending} disabled={!editText.trim() && !hasAttachments}>
             {t("inbox.message_edit_save")}
           </Button>
         </Group>
       </Modal>
-      <Modal opened={recalling} onClose={() => setRecalling(false)} title={t("inbox.note_recall_title")} centered>
-        <Text size="sm">{t("inbox.note_recall_confirm")}</Text>
+      <Modal opened={deleting} onClose={() => setDeleting(false)} title={t("inbox.note_delete_title")} centered>
+        <Text size="sm">{t("inbox.note_delete_confirm")}</Text>
         <Group justify="flex-end" mt="md">
-          <Button variant="default" onClick={() => setRecalling(false)}>
+          <Button variant="default" onClick={() => setDeleting(false)}>
             {t("inbox.cancel")}
           </Button>
-          <Button color="red" onClick={() => recall.mutate()} loading={recall.isPending}>
-            {t("inbox.message_recall")}
+          <Button color="red" onClick={() => del.mutate()} loading={del.isPending}>
+            {t("inbox.message_delete")}
           </Button>
         </Group>
       </Modal>

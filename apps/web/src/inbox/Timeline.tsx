@@ -1,7 +1,7 @@
-import type { ConversationDTO, ConversationItemDTO } from "@agents-desk/client/tenant"
-import { ActionIcon, Box, Divider, Group, Stack, Text, Tooltip } from "@mantine/core"
+import type { ChannelDeleteScope, ConversationDTO, ConversationItemDTO } from "@agents-desk/client/tenant"
+import { ActionIcon, Box, Button, Divider, Group, Paper, Stack, Text, Tooltip } from "@mantine/core"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { IconCornerUpLeft, IconPencil } from "@tabler/icons-react"
+import { IconCheckbox, IconCornerUpLeft, IconPencil, IconTrash, IconX } from "@tabler/icons-react"
 import { ImageLightbox, notifyError, useLanguage, useT, useTimeZone } from "@go-tenon/ui"
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react"
 import { kit, tenantApi } from "../api"
@@ -16,6 +16,7 @@ import { contactName } from "./List"
 import {
   ActorAvatar,
   canGroupItems,
+  DeleteMessagesModal,
   DeliveryStatus,
   isExternalActor,
   MessageBubble,
@@ -44,7 +45,7 @@ export function Timeline({
   focusSeq,
   focusField,
   onReplyTo,
-  onCorrect,
+  onEdit,
 }: {
   c: ConversationDTO
   readSeq: number
@@ -53,11 +54,12 @@ export function Timeline({
   focusSeq?: number
   focusField?: MatchField
   onReplyTo?: (item: ConversationItemDTO) => void
-  onCorrect?: (item: ConversationItemDTO) => void
+  onEdit?: (item: ConversationItemDTO) => void
 }): ReactNode {
   const t = useT()
   const language = useLanguage()
   const zone = useTimeZone()
+  const queryClient = useQueryClient()
   const me = useMe()
   const { byId } = useMembers()
   const teams = useTeams()
@@ -68,7 +70,36 @@ export function Timeline({
   const focusedRef = useRef<number | undefined>(undefined)
   const [pulseSeq, setPulseSeq] = useState<number | undefined>(undefined)
   const [lightbox, setLightbox] = useState<LightboxImage | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; modes: ChannelDeleteScope[] } | null>(null)
   const list = items.data ?? []
+
+  useEffect(() => {
+    setSelectedIds([])
+    setDeleteTarget(null)
+  }, [c.id])
+
+  const deleteMutation = useMutation({
+    mutationFn: ({ ids, scope }: { ids: string[]; scope: ChannelDeleteScope }) =>
+      tenantApi.conversation.itemsDelete(c.id, { item_ids: ids, scope }),
+    onSuccess: () => {
+      setDeleteTarget(null)
+      setSelectedIds([])
+      void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.key() })
+    },
+    onError: (err) => notifyError(err),
+  })
+
+  const selecting = selectedIds.length > 0
+  const toggleSelect = (itemId: string) => {
+    setSelectedIds((prev) => (prev.includes(itemId) ? prev.filter((id) => id !== itemId) : [...prev, itemId]))
+  }
+  const openBatchDelete = () => {
+    const selectedItems = list.filter((it) => selectedIds.includes(it.id) && it.can_delete)
+    if (selectedItems.length === 0) return
+    const modes = intersectDeleteModes(selectedItems.map((it) => it.delete_modes ?? ["everyone"]))
+    setDeleteTarget({ ids: selectedItems.map((it) => it.id), modes })
+  }
   // 打开时落到底部；带 focusSeq（从搜索结果跳转）时让位给下面的定位滚动
   const stick = useStickToBottom({
     ready: !items.isPending,
@@ -108,14 +139,6 @@ export function Timeline({
 
   const firstNew = firstUnread(list, readSeq, me.data?.id)
   const byItemId = new Map(list.map((item) => [item.id, item]))
-  const jumpToItem = (targetId: string) => {
-    const target = byItemId.get(targetId)
-    const el = scroller.current?.querySelector<HTMLElement>(`[data-item-id="${targetId}"]`)
-    if (!target || !el) return
-    el.scrollIntoView({ block: "center", behavior: "smooth" })
-    setPulseSeq(target.seq)
-    setTimeout(() => setPulseSeq((cur) => (cur === target.seq ? undefined : cur)), 2500)
-  }
   const sameChannelMsg = (a: ConversationItemDTO, b: ConversationItemDTO) =>
     a.kind === "message" && b.kind === "message" && a.channel?.id === b.channel?.id
   const memberOf = (memberId: string) => byId.get(memberId) ?? (memberId === me.data?.id ? me.data : undefined)
@@ -128,6 +151,28 @@ export function Timeline({
 
   return (
     <Box className="inbox-timeline-wrap">
+      {selecting && (
+        <Paper
+          px="var(--tn-pane-px)"
+          py={6}
+          radius={0}
+          style={{ borderBottom: "1px solid var(--tn-border)", background: "var(--tn-surface)" }}
+        >
+          <Group justify="space-between" gap="xs">
+            <Text size="xs" fw={600}>
+              {t("inbox.message_selected_count", { n: selectedIds.length })}
+            </Text>
+            <Group gap="xs">
+              <Button size="compact-xs" color="red" leftSection={<IconTrash size={13} />} onClick={openBatchDelete}>
+                {t("inbox.message_delete")}
+              </Button>
+              <ActionIcon size="sm" variant="subtle" color="gray" onClick={() => setSelectedIds([])} aria-label={t("inbox.cancel")}>
+                <IconX size={14} />
+              </ActionIcon>
+            </Group>
+          </Group>
+        </Paper>
+      )}
       <Box ref={scroller} className="inbox-timeline" onScroll={stick.onScroll}>
         <Stack gap={0} px="var(--tn-pane-px)" py="md">
           {list.map((it, i) => {
@@ -145,16 +190,9 @@ export function Timeline({
                   author: authorOf(quotedItem),
                   text: quotedItem.content.text || quotedItem.content.original || "…",
                 }
-              : undefined
-            const correctedOrig = it.corrects_item_id ? byItemId.get(it.corrects_item_id) : undefined
-            const correction = it.corrects_item_id
-              ? {
-                  text: correctedOrig ? (correctedOrig.content.original || correctedOrig.content.text || "…") : undefined,
-                  onJump: correctedOrig ? () => jumpToItem(correctedOrig.id) : undefined,
-                }
-              : undefined
-            const onViewCorrection =
-              it.corrected_by && byItemId.has(it.corrected_by) ? () => jumpToItem(it.corrected_by!) : undefined
+              : it.reply_to_deleted
+                ? { author: "", text: t("inbox.message_deleted_quote") }
+                : undefined
             return (
               <Fragment key={it.id}>
                 {showDay && <Divider my={i === 0 ? 4 : 12} label={dayLabel(it.created_at, language, t, zone)} labelPosition="center" />}
@@ -198,6 +236,7 @@ export function Timeline({
                     }
                     time={clock(it.created_at, language, zone)}
                     fullTime={fullDateTime(it.created_at, language, zone)}
+                    editedTime={it.edited_at ? fullDateTime(it.edited_at, language, zone) : undefined}
                     first={!groupedWithPrev}
                     last={!groupedWithNext}
                     mt={gapTop}
@@ -208,10 +247,16 @@ export function Timeline({
                     focused={pulseSeq === it.seq}
                     preferOriginal={focusSeq === it.seq && focusField === "original"}
                     quote={quote}
-                    correction={correction}
-                    onViewCorrection={onViewCorrection}
+                    selecting={selecting}
+                    selected={selectedIds.includes(it.id)}
+                    onToggleSelect={it.can_delete ? () => toggleSelect(it.id) : undefined}
                     onReplyTo={onReplyTo}
-                    onCorrect={onCorrect}
+                    onEdit={onEdit}
+                    onDelete={
+                      it.can_delete
+                        ? () => setDeleteTarget({ ids: [it.id], modes: it.delete_modes ?? ["everyone"] })
+                        : undefined
+                    }
                     onPreview={setLightbox}
                   />
                 )}
@@ -223,8 +268,25 @@ export function Timeline({
       </Box>
       <ScrollToBottomButton stick={stick} />
       <ImageLightbox src={lightbox?.src ?? null} filename={lightbox?.filename} onClose={() => setLightbox(null)} />
+      <DeleteMessagesModal
+        opened={Boolean(deleteTarget)}
+        count={deleteTarget?.ids.length ?? 0}
+        modes={deleteTarget?.modes ?? ["everyone"]}
+        loading={deleteMutation.isPending}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={(scope) => {
+          if (deleteTarget) deleteMutation.mutate({ ids: deleteTarget.ids, scope })
+        }}
+      />
     </Box>
   )
+}
+
+/** intersectDeleteModes 计算多选消息共用的删除作用范围交集，缺省回退为 everyone。 */
+function intersectDeleteModes(lists: ChannelDeleteScope[][]): ChannelDeleteScope[] {
+  if (lists.length === 0) return ["everyone"]
+  const common = lists[0].filter((mode) => lists.every((l) => l.includes(mode)))
+  return common.length > 0 ? common : ["everyone"]
 }
 
 /** MessageProps 是一条服务型会话消息的显示设置。 */
@@ -237,6 +299,7 @@ interface MessageProps {
   avatar: ReactNode
   time: string
   fullTime: string // 完整日期时间，悬停提示用
+  editedTime?: string
   first: boolean // 连续同人消息组的第一条：显示作者和时间头部
   last: boolean // 连续同人消息组的最后一条：己方消息在底部显示送达状态
   mt: number // 顶部间距（组内紧凑、跨组舒展）
@@ -247,10 +310,12 @@ interface MessageProps {
   focused?: boolean // 从搜索结果跳转命中的当前消息，施加短暂脉冲高亮
   preferOriginal?: boolean // 命中客户消息原文时默认切到原文展示
   quote?: { author: string; text: string }
-  correction?: { text?: string; onJump?: () => void }
-  onViewCorrection?: () => void
+  selecting?: boolean
+  selected?: boolean
+  onToggleSelect?: () => void
   onReplyTo?: (item: ConversationItemDTO) => void
-  onCorrect?: (item: ConversationItemDTO) => void
+  onEdit?: (item: ConversationItemDTO) => void
+  onDelete?: () => void
   onPreview: (image: LightboxImage) => void // 点击图片缩略图打开原图灯箱
 }
 
@@ -266,6 +331,7 @@ function Message({
   avatar,
   time,
   fullTime,
+  editedTime,
   first,
   last,
   mt,
@@ -276,10 +342,12 @@ function Message({
   focused,
   preferOriginal,
   quote,
-  correction,
-  onViewCorrection,
+  selecting,
+  selected,
+  onToggleSelect,
   onReplyTo,
-  onCorrect,
+  onEdit,
+  onDelete,
   onPreview,
 }: MessageProps): ReactNode {
   const t = useT()
@@ -333,8 +401,8 @@ function Message({
   // 跨渠道会话（或该条消息的渠道与会话来源渠道不同）在消息头部展示渠道胶囊，便于识别每条消息的来去管道
   const showChannelChip = Boolean(it.channel && ((c.channels?.length ?? 0) > 1 || (c.channel && it.channel.id !== c.channel.id)))
 
-  // 发给对方的成员或机器人消息支持发送更正，不修改原消息
-  const canCorrect = Boolean(onCorrect && (it.actor.type === "member" || it.actor.type === "bot"))
+  const canEdit = Boolean(onEdit && it.can_edit)
+  const canDelete = Boolean(onDelete && it.can_delete)
 
   return (
     <MessageBubble
@@ -350,9 +418,11 @@ function Message({
       author={author}
       avatar={avatar}
       headerExtra={showChannelChip && it.channel ? <ChannelChip channel={it.channel} /> : undefined}
-      corrected={Boolean(it.corrected_by)}
-      onViewCorrection={onViewCorrection}
-      correction={correction}
+      edited={Boolean(it.revision)}
+      editedTime={editedTime}
+      selecting={selecting}
+      selected={selected}
+      onToggleSelect={onToggleSelect}
       time={time}
       fullTime={fullTime}
       text={shown || undefined}
@@ -362,20 +432,48 @@ function Message({
       expandedTranslation={sentAs && sent ? { language: sentAs, text: it.content.text ?? "" } : undefined}
       quote={quote}
       extraActions={
-        onReplyTo || canCorrect ? (
+        onReplyTo || canEdit || canDelete ? (
           <Group gap={2} wrap="nowrap">
-            {canCorrect && onCorrect && (
-              <Tooltip label={t("inbox.message_correct")} openDelay={250}>
+            {canEdit && onEdit && (
+              <Tooltip label={t("inbox.message_edit")} openDelay={250}>
                 <ActionIcon
                   variant="subtle"
                   color="gray"
                   size={22}
-                  onClick={() => onCorrect(it)}
-                  aria-label={t("inbox.message_correct")}
+                  onClick={() => onEdit(it)}
+                  aria-label={t("inbox.message_edit")}
                 >
                   <IconPencil size={14} />
                 </ActionIcon>
               </Tooltip>
+            )}
+            {canDelete && onDelete && (
+              <>
+                <Tooltip label={t("inbox.message_delete")} openDelay={250}>
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    size={22}
+                    onClick={onDelete}
+                    aria-label={t("inbox.message_delete")}
+                  >
+                    <IconTrash size={14} />
+                  </ActionIcon>
+                </Tooltip>
+                {onToggleSelect && (
+                  <Tooltip label={t("inbox.message_select")} openDelay={250}>
+                    <ActionIcon
+                      variant="subtle"
+                      color="gray"
+                      size={22}
+                      onClick={onToggleSelect}
+                      aria-label={t("inbox.message_select")}
+                    >
+                      <IconCheckbox size={14} />
+                    </ActionIcon>
+                  </Tooltip>
+                )}
+              </>
             )}
             {onReplyTo && (
               <Tooltip label={t("inbox.reply_to_message")} openDelay={250}>

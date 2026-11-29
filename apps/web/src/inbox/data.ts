@@ -234,49 +234,62 @@ export function timelineQuery(queryClient: QueryClient, id: string, focusSeq?: n
       const tailAfter = Math.max(0, last - 50)
       const from = consumeRefreshFrom(id)
       const needFocus = focusSeq !== undefined && focusSeq > 0 && !before.some((it) => it.seq === focusSeq)
+      // 记录本次权威覆盖的 seq 区间，落入权威区间但服务端不再返回的旧项（已被删除）一并从缓存移除
+      const ranges: Array<[number, number]> = []
+      const addAfterRange = (afterSeq: number, list: ConversationItemDTO[], limit: number) => {
+        const hi = list.length >= limit ? (list.at(-1)?.seq ?? afterSeq) : Number.POSITIVE_INFINITY
+        ranges.push([afterSeq + 1, hi])
+      }
       let updates: ConversationItemDTO[]
       if (needFocus) {
         const [around, recent] = await Promise.all([
           tenantApi.conversation.items(id, { around: focusSeq, limit: 200 }),
           tenantApi.conversation.items(id, { after: tailAfter, limit: 500 }),
         ])
+        addAfterRange(tailAfter, recent, 500)
         updates = [...around, ...recent]
       } else if (from !== undefined && before.length > 0 && from <= tailAfter) {
         if (from < 0) {
-          // 负序号回填历史消息更新了派生内容（如手动翻译完成）：覆盖该负序号附近窗口并同步尾部最新消息
+          // 负序号回填历史消息更新或删除：覆盖该负序号附近窗口并同步尾部最新消息
           const [older, recent] = await Promise.all([
             tenantApi.conversation.items(id, { before: String(from + 1), limit: 50 }),
             tenantApi.conversation.items(id, { after: tailAfter, limit: 500 }),
           ])
+          if (older.length > 0) {
+            ranges.push([older[0].seq, from])
+          } else {
+            ranges.push([from, from])
+          }
+          addAfterRange(tailAfter, recent, 500)
           updates = [...older, ...recent]
         } else {
           const start = Math.max(0, from - 1)
           if (last - start <= 500) {
             updates = await tenantApi.conversation.items(id, { after: start, limit: 500 })
+            addAfterRange(start, updates, 500)
           } else {
-            // 会话超过 500 条时分段拉：一段覆盖历史补译窗口，一段覆盖尾部新消息和送达状态
+            // 会话超过 500 条时分段拉：一段覆盖历史变更窗口，一段覆盖尾部新消息与删除同步
             const [older, recent] = await Promise.all([
               tenantApi.conversation.items(id, { after: start, limit: 100 }),
               tenantApi.conversation.items(id, { after: tailAfter, limit: 500 }),
             ])
+            addAfterRange(start, older, 100)
+            addAfterRange(tailAfter, recent, 500)
             updates = [...older, ...recent]
           }
         }
       } else {
         updates = await tenantApi.conversation.items(id, { after: tailAfter, limit: 500 })
+        addAfterRange(tailAfter, updates, 500)
       }
+      const inCoveredRange = (seq: number) => ranges.some(([lo, hi]) => seq >= lo && seq <= hi)
       const merged = new Map<string, ConversationItemDTO>()
-      for (const it of before) merged.set(it.id, it)
-      for (const it of updates) merged.set(it.id, it)
-      // 增量拉取拿到新发出的更正消息时，同步更新已缓存原消息的更正状态（即使原消息早于最近 50 条）
-      for (const it of updates) {
-        if (it.corrects_item_id) {
-          const orig = merged.get(it.corrects_item_id)
-          if (orig && orig.corrected_by !== it.id) {
-            merged.set(orig.id, { ...orig, corrected_by: it.id, corrected_at: it.created_at })
-          }
+      for (const it of before) {
+        if (!inCoveredRange(it.seq)) {
+          merged.set(it.id, it)
         }
       }
+      for (const it of updates) merged.set(it.id, it)
       const result = [...merged.values()].sort((a, b) => a.seq - b.seq)
       queryClient.setQueryData(key, result)
       return result

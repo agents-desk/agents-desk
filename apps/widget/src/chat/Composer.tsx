@@ -1,8 +1,8 @@
-import type { ConversationAttachmentDTO, ConversationAttachmentInput, FileAttachmentLimits } from "@agents-desk/client/widget"
-import { ActionIcon, Box, FileButton, Group, Text, Textarea, Tooltip } from "@mantine/core"
-import { IconPaperclip, IconSend, IconX } from "@tabler/icons-react"
+import type { ConversationAttachmentDTO, ConversationAttachmentInput, ConversationContactItemDTO, FileAttachmentLimits } from "@agents-desk/client/widget"
+import { ActionIcon, Box, FileButton, Group, Stack, Text, Textarea, Tooltip } from "@mantine/core"
+import { IconCheck, IconPaperclip, IconPencil, IconSend, IconX } from "@tabler/icons-react"
 import { useT, useUploadQueue } from "@go-tenon/ui/core"
-import { type ReactNode, useCallback, useRef, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { authed, widgetApi } from "../api"
 import {
   ATTACHMENT_ACCEPT,
@@ -22,19 +22,47 @@ interface ComposerProps {
   placeholder: string
   allowAttachments?: boolean // 预览模式关闭附件上传，仅保留文字发送体验
   attachmentLimits?: FileAttachmentLimits // 服务端下发的访客生效附件限制
+  editing?: ConversationContactItemDTO | null // 正在编辑的访客消息
+  onCancelEdit?: () => void
+  onSaveEdit?: (item: ConversationContactItemDTO, text: string) => Promise<void> | void
   onSend: (text: string, inputs: ConversationAttachmentInput[], previews: ConversationAttachmentDTO[]) => void
   onTyping?: () => void // 客户在输入：会话页据此告诉成员“正在输入”
 }
 
 /** Composer 是底部的输入框、附件上传与发送按钮。字号 16px，iOS 点进去时页面不会放大；底部留出横条的安全区域。 */
-export function Composer({ color, touch, placeholder, allowAttachments = true, attachmentLimits, onSend, onTyping }: ComposerProps): ReactNode {
+export function Composer({
+  color,
+  touch,
+  placeholder,
+  allowAttachments = true,
+  attachmentLimits,
+  editing,
+  onCancelEdit,
+  onSaveEdit,
+  onSend,
+  onTyping,
+}: ComposerProps): ReactNode {
   const t = useT()
   const [text, setText] = useState("")
+  const [savingEdit, setSavingEdit] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const dragDepth = useRef(0)
   const resetFile = useRef<() => void>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const prevEditId = useRef<string | null>(null)
+
+  useEffect(() => {
+    const nextId = editing?.id ?? null
+    if (nextId && nextId !== prevEditId.current) {
+      setText(editing?.text ?? "")
+      requestAnimationFrame(() => textareaRef.current?.focus())
+    } else if (!nextId && prevEditId.current) {
+      setText("")
+    }
+    prevEditId.current = nextId
+  }, [editing])
+
   const maxSize = useCallback((file: File) => attachmentMaxSizeFor(attachmentLimits, file), [attachmentLimits])
   const queue = useUploadQueue<WidgetUploadedMedia>({
     upload: (file) => uploadWidgetMediaFile(file, (f) => authed(() => widgetApi.file.upload({ file: f }))),
@@ -43,12 +71,23 @@ export function Composer({ color, touch, placeholder, allowAttachments = true, a
     maxSize,
     onError: (msg) => setUploadError(msg),
   })
-  const hasContent = Boolean(text.trim()) || queue.ready.length > 0
-  const canSend = hasContent && !queue.uploading && !queue.hasError
+  const editingHasAttachments = Boolean(editing?.attachments?.length)
+  const hasContent = editing ? Boolean(text.trim()) || editingHasAttachments : Boolean(text.trim()) || queue.ready.length > 0
+  const canSend = editing ? hasContent && !savingEdit : hasContent && !queue.uploading && !queue.hasError
 
-  const send = () => {
+  const send = async () => {
     if (!canSend) return
     const value = text.trim()
+    if (editing && onSaveEdit) {
+      setSavingEdit(true)
+      try {
+        await onSaveEdit(editing, value)
+        setText("")
+      } finally {
+        setSavingEdit(false)
+      }
+      return
+    }
     const inputs = queue.ready.map(toWidgetAttachmentInput)
     const previews = queue.ready.map(toOptimisticAttachment)
     onSend(value, inputs, previews)
@@ -85,7 +124,30 @@ export function Composer({ color, touch, placeholder, allowAttachments = true, a
         queue.handleDrop(e)
       }}
     >
-      {allowAttachments && dragging && (
+      {editing && (
+        <Group
+          gap="xs"
+          px="sm"
+          py={6}
+          wrap="nowrap"
+          bg="var(--mantine-color-bright-blue-light)"
+          style={{ borderBottom: "1px solid var(--mantine-color-gray-3)" }}
+        >
+          <IconPencil size={14} style={{ flex: "none", color: "var(--mantine-color-bright-blue-6)" }} />
+          <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
+            <Text size="xs" fw={600} c="bright-blue">
+              {t("chat.editing_message")}
+            </Text>
+            <Text size="xs" c="dimmed" truncate>
+              {editing.text || "…"}
+            </Text>
+          </Stack>
+          <ActionIcon size="xs" variant="subtle" color="gray" onClick={onCancelEdit} aria-label={t("composer.attach_remove")}>
+            <IconX size={14} />
+          </ActionIcon>
+        </Group>
+      )}
+      {allowAttachments && !editing && dragging && (
         <Text size="xs" c="dimmed" fw={500} ta="center" pt={6}>
           {t("composer.attach_drop")}
         </Text>
@@ -150,9 +212,14 @@ export function Composer({ color, touch, placeholder, allowAttachments = true, a
               if (allowAttachments && queue.handlePaste(e)) setUploadError(null)
             }}
             onKeyDown={(e) => {
+              if (e.key === "Escape" && editing) {
+                e.preventDefault()
+                onCancelEdit?.()
+                return
+              }
               if (!touch && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
-                send()
+                void send()
               }
             }}
             placeholder={placeholder}
@@ -166,8 +233,17 @@ export function Composer({ color, touch, placeholder, allowAttachments = true, a
             aria-label={placeholder}
           />
         </Box>
-        <ActionIcon size={42} radius="xl" color={color} variant="filled" disabled={!canSend} onClick={send} aria-label={t("composer.send")}>
-          <IconSend size={18} />
+        <ActionIcon
+          size={42}
+          radius="xl"
+          color={color}
+          variant="filled"
+          disabled={!canSend}
+          loading={savingEdit}
+          onClick={() => void send()}
+          aria-label={t("composer.send")}
+        >
+          {editing ? <IconCheck size={18} /> : <IconSend size={18} />}
         </ActionIcon>
       </Group>
     </Box>

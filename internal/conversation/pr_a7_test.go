@@ -116,7 +116,7 @@ func TestMergeConversationsBulkAndRelatedTables(t *testing.T) {
 	reg := channel.Registry{channel.Widget: &omniStubConnector{}, channel.Telegram: &omniStubConnector{}}
 	receive := conversation.NewReceive(env.DB, reg, f.down)
 
-	// 取当前工作区拥有者成员 ID（拥有合法工作区角色），满足 @ 成员校验及 message_revisions / message_recalls 外键约束
+	// 取当前工作区拥有者成员 ID（拥有合法工作区角色），满足 @ 成员校验及 message_revisions / message_deletions 关联记录写入
 	var ownerID string
 	if err := env.DB.NewRaw(`SELECT owner_id FROM tenants WHERE id = ?`, tenantID).Scan(ctx, &ownerID); err != nil {
 		t.Fatal(err)
@@ -146,12 +146,12 @@ func TestMergeConversationsBulkAndRelatedTables(t *testing.T) {
 	runID := uuid.Must(uuid.NewV7()).String()
 	roundClosedID := uuid.Must(uuid.NewV7()).String()
 
-	if _, err := env.DB.NewRaw(`INSERT INTO message_revisions (item_id, revision, tenant_id, conversation_id, text, editor_id, created_at)
-		VALUES (?, 1, ?, ?, '编辑版本', ?, ?)`, cSourceRecv.Item.ID, tenantID, cSourceRecv.ConversationID, ownerID, now).Exec(ctx); err != nil {
+	if _, err := env.DB.NewRaw(`INSERT INTO message_revisions (item_id, revision, tenant_id, conversation_id, text, original_text, language, editor_type, editor_id, source, created_at)
+		VALUES (?, 1, ?, ?, '编辑版本', '', '', 'member', ?, 'local', ?)`, cSourceRecv.Item.ID, tenantID, cSourceRecv.ConversationID, ownerID, now).Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.DB.NewRaw(`INSERT INTO message_recalls (item_id, tenant_id, conversation_id, recalled_by, created_at)
-		VALUES (?, ?, ?, ?, ?)`, sourceNote.ID, tenantID, cSourceRecv.ConversationID, ownerID, now).Exec(ctx); err != nil {
+	if _, err := env.DB.NewRaw(`INSERT INTO message_deletions (item_id, tenant_id, conversation_id, actor_type, actor_id, scope, source, created_at)
+		VALUES (?, ?, ?, 'member', ?, 'everyone', 'local', ?)`, sourceNote.ID, tenantID, cSourceRecv.ConversationID, ownerID, now).Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
 	// 为源会话补一条历史已关闭轮次（先调整当前未关闭轮次号或插在 round=99），验证已关闭轮次保留且不冲突
@@ -190,14 +190,18 @@ func TestMergeConversationsBulkAndRelatedTables(t *testing.T) {
 		t.Fatalf("合并联系人及会话失败：%v", err)
 	}
 
-	// 检查时间线 seq 与 mention conversation_id/seq
+	// 检查可见时间线项与 mention conversation_id/seq（已删除的 sourceNote 从时间线隐藏，剩余 4 条）
 	items, err := conversation.NewTimeline(env.DB).Handle(ctx, agent, targetConv.ID, 0, 50)
-	if err != nil || len(items) != 5 {
-		t.Fatalf("合并后应有 5 条时间线项（4 消息/备注 + 1 merge 事件），实际 len=%d err=%v", len(items), err)
+	if err != nil || len(items) != 4 {
+		t.Fatalf("合并后可见时间线项应有 4 条（排除 1 条已删除备注），实际 len=%d err=%v", len(items), err)
 	}
-	for i, it := range items {
-		if it.Seq != int64(i+1) {
-			t.Fatalf("seq 应从 1 连续，位置 %d 实际 seq=%d", i, it.Seq)
+	var allSeqs []int64
+	if err := env.DB.NewRaw(`SELECT seq FROM timeline_items WHERE conversation_id = ? ORDER BY seq ASC`, targetConv.ID).Scan(ctx, &allSeqs); err != nil || len(allSeqs) != 5 {
+		t.Fatalf("底层时间线项应有 5 条连续 seq，实际 %v err=%v", allSeqs, err)
+	}
+	for i, seq := range allSeqs {
+		if seq != int64(i+1) {
+			t.Fatalf("seq 应从 1 连续，位置 %d 实际 seq=%d", i, seq)
 		}
 	}
 	var mentionConv string
@@ -212,7 +216,7 @@ func TestMergeConversationsBulkAndRelatedTables(t *testing.T) {
 		arg   string
 	}{
 		{"message_revisions", "SELECT count(*) FROM message_revisions WHERE conversation_id = ?", targetConv.ID},
-		{"message_recalls", "SELECT count(*) FROM message_recalls WHERE conversation_id = ?", targetConv.ID},
+		{"message_deletions", "SELECT count(*) FROM message_deletions WHERE conversation_id = ?", targetConv.ID},
 		{"generations", "SELECT count(*) FROM generations WHERE conversation_id = ?", targetConv.ID},
 		{"automation_runs", "SELECT count(*) FROM automation_runs WHERE conversation_id = ?", targetConv.ID},
 	} {

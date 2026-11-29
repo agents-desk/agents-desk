@@ -266,8 +266,8 @@ func (*mockMediaFetcher) Capabilities() channel.Capabilities {
 	return channel.Capabilities{MessageTypes: []string{"text", "image", "audio", "video", "file"}}
 }
 
-func (*mockMediaFetcher) Send(_ context.Context, _ channel.Outgoing) (string, bool, error) {
-	return "", false, nil
+func (*mockMediaFetcher) Send(_ context.Context, _ channel.Outgoing) (channel.SendResult, error) {
+	return channel.SendResult{}, nil
 }
 
 func (m *mockMediaFetcher) FetchMedia(_ context.Context, _ *channel.Channel, ref string, _ int64) (*channel.FetchedMedia, error) {

@@ -876,8 +876,6 @@ export const messages = {
     "inbox.contact_referrer": "Source page",
     "inbox.copied": "Copied",
     "inbox.copy_message": "Copy message",
-    "inbox.correcting_message": "Correcting message: {{.text}}",
-    "inbox.correction_of": "Correction",
     "inbox.ctrl_enter_again": "Translation updated. Check it, then press {{.key}} again to send",
     "inbox.ctrl_enter_hint": "{{.key}} to send, Enter for a new line",
     "inbox.customer_group": "Customer group",
@@ -897,6 +895,7 @@ export const messages = {
     "inbox.download_file": "Download file",
     "inbox.draft_prefix": "Draft: ",
     "inbox.edit_translation": "Edit translation",
+    "inbox.editing_message": "Editing message",
     "inbox.empty": "No conversations in this list",
     "inbox.empty_filtered": "No conversations match the current filter",
     "inbox.enable_ai_copilot": "Enable copilot",
@@ -954,16 +953,20 @@ export const messages = {
     "inbox.media_unavailable": "Media unavailable",
     "inbox.media_voice": "Voice message",
     "inbox.mention_speaker": "Mention speaker",
-    "inbox.message_correct": "Send correction",
-    "inbox.message_corrected": "Corrected",
+    "inbox.message_delete": "Delete",
+    "inbox.message_delete_batch_confirm": "Are you sure you want to delete {{.n}} selected messages?",
+    "inbox.message_delete_batch_title": "Delete {{.n}} messages",
+    "inbox.message_delete_confirm": "Are you sure you want to delete this message?",
+    "inbox.message_delete_everyone_hint": "This will delete the message for everyone in the chat.",
+    "inbox.message_delete_for_everyone": "Also delete for everyone",
+    "inbox.message_delete_title": "Delete message",
+    "inbox.message_deleted_quote": "Deleted message",
     "inbox.message_edit": "Edit",
     "inbox.message_edit_save": "Save",
     "inbox.message_edit_title": "Edit message",
     "inbox.message_edited": "Edited",
-    "inbox.message_recall": "Recall",
-    "inbox.message_recall_confirm": "After recalling, no member can see the content of this message.",
-    "inbox.message_recall_title": "Recall message",
-    "inbox.message_recalled": "Message recalled",
+    "inbox.message_select": "Select",
+    "inbox.message_selected_count": "{{.n}} selected",
     "inbox.mode_note": "Internal note",
     "inbox.mode_reply": "Reply",
     "inbox.mute": "Mute notifications (still alert on @mentions)",
@@ -978,12 +981,11 @@ export const messages = {
     "inbox.no_translation": "Don't translate",
     "inbox.not_found": "This conversation doesn't exist, or you can't see it",
     "inbox.note_by": "Internal note · {{.who}}",
+    "inbox.note_delete_confirm": "Are you sure you want to delete this internal note?",
+    "inbox.note_delete_title": "Delete internal note",
     "inbox.note_edit_title": "Edit internal note",
     "inbox.note_hint": "Only members can see this. Type @ to mention a teammate",
     "inbox.note_placeholder": "Write an internal note, @ a teammate…",
-    "inbox.note_recall_confirm": "After recalling, members can no longer see the content of this internal note.",
-    "inbox.note_recall_title": "Recall internal note",
-    "inbox.note_recalled": "Internal note recalled",
     "inbox.partner_group": "Business group",
     "inbox.pick": "Pick a conversation on the left",
     "inbox.pick_shortcut": "Press {{.key}} to jump to any view, contact, or setting",
@@ -1078,7 +1080,6 @@ export const messages = {
     "inbox.unmarked_spam": "Removed from spam",
     "inbox.unmute": "Unmute notifications",
     "inbox.unmuted_done": "Conversation unmuted",
-    "inbox.view_correction": "View correction",
     "inbox.view_image": "View image",
     "inbox.view_original": "View original",
     "inbox.view_translation": "View translation",
@@ -2937,8 +2938,6 @@ export const messages = {
     "inbox.contact_referrer": "来源页面",
     "inbox.copied": "已复制",
     "inbox.copy_message": "复制消息",
-    "inbox.correcting_message": "正在更正消息：{{.text}}",
-    "inbox.correction_of": "更正原消息",
     "inbox.ctrl_enter_again": "译文已更新，确认后再按一次 {{.key}} 发送",
     "inbox.ctrl_enter_hint": "{{.key}} 发送，回车换行",
     "inbox.customer_group": "客户群",
@@ -2958,6 +2957,7 @@ export const messages = {
     "inbox.download_file": "下载文件",
     "inbox.draft_prefix": "草稿：",
     "inbox.edit_translation": "编辑译文",
+    "inbox.editing_message": "正在编辑消息",
     "inbox.empty": "这个列表中没有会话",
     "inbox.empty_filtered": "没有符合当前筛选条件的会话",
     "inbox.enable_ai_copilot": "启用副驾驶",
@@ -3015,16 +3015,20 @@ export const messages = {
     "inbox.media_unavailable": "媒体不可用",
     "inbox.media_voice": "语音消息",
     "inbox.mention_speaker": "@ 群发言人",
-    "inbox.message_correct": "发送更正",
-    "inbox.message_corrected": "已更正",
+    "inbox.message_delete": "删除",
+    "inbox.message_delete_batch_confirm": "确定要删除选中的 {{.n}} 条消息吗？",
+    "inbox.message_delete_batch_title": "删除 {{.n}} 条消息",
+    "inbox.message_delete_confirm": "确定要删除这条消息吗？",
+    "inbox.message_delete_everyone_hint": "删除后会话中所有人均不再可见此消息。",
+    "inbox.message_delete_for_everyone": "同时为对方/所有人删除",
+    "inbox.message_delete_title": "删除消息",
+    "inbox.message_deleted_quote": "原消息已删除",
     "inbox.message_edit": "编辑",
     "inbox.message_edit_save": "保存",
     "inbox.message_edit_title": "编辑消息",
     "inbox.message_edited": "已编辑",
-    "inbox.message_recall": "撤回",
-    "inbox.message_recall_confirm": "撤回后，所有成员都看不到这条消息的内容。",
-    "inbox.message_recall_title": "撤回消息",
-    "inbox.message_recalled": "消息已撤回",
+    "inbox.message_select": "多选",
+    "inbox.message_selected_count": "已选 {{.n}} 条",
     "inbox.mode_note": "内部备注",
     "inbox.mode_reply": "回复",
     "inbox.mute": "静音免打扰（仅 @我 提醒）",
@@ -3039,12 +3043,11 @@ export const messages = {
     "inbox.no_translation": "不翻译",
     "inbox.not_found": "会话不存在，或者你看不到它",
     "inbox.note_by": "内部备注 · {{.who}}",
+    "inbox.note_delete_confirm": "确定要删除这条内部备注吗？",
+    "inbox.note_delete_title": "删除内部备注",
     "inbox.note_edit_title": "编辑内部备注",
     "inbox.note_hint": "只有成员可见，输入 @ 提到同事",
     "inbox.note_placeholder": "写内部备注，@ 同事…",
-    "inbox.note_recall_confirm": "撤回后所有成员将无法查看该内部备注正文，确定要撤回吗？",
-    "inbox.note_recall_title": "撤回内部备注",
-    "inbox.note_recalled": "内部备注已撤回",
     "inbox.partner_group": "商务群",
     "inbox.pick": "从左边选一个会话",
     "inbox.pick_shortcut": "按 {{.key}} 快速切换视图、联系人或设置",
@@ -3139,7 +3142,6 @@ export const messages = {
     "inbox.unmarked_spam": "已移出垃圾箱",
     "inbox.unmute": "取消静音免打扰",
     "inbox.unmuted_done": "已取消静音免打扰",
-    "inbox.view_correction": "查看更正",
     "inbox.view_image": "查看大图",
     "inbox.view_original": "查看原文",
     "inbox.view_translation": "查看译文",
@@ -5001,8 +5003,6 @@ export type MessageId =
   | "inbox.contact_referrer"
   | "inbox.copied"
   | "inbox.copy_message"
-  | "inbox.correcting_message"
-  | "inbox.correction_of"
   | "inbox.ctrl_enter_again"
   | "inbox.ctrl_enter_hint"
   | "inbox.customer_group"
@@ -5022,6 +5022,7 @@ export type MessageId =
   | "inbox.download_file"
   | "inbox.draft_prefix"
   | "inbox.edit_translation"
+  | "inbox.editing_message"
   | "inbox.empty"
   | "inbox.empty_filtered"
   | "inbox.enable_ai_copilot"
@@ -5079,16 +5080,20 @@ export type MessageId =
   | "inbox.media_unavailable"
   | "inbox.media_voice"
   | "inbox.mention_speaker"
-  | "inbox.message_correct"
-  | "inbox.message_corrected"
+  | "inbox.message_delete"
+  | "inbox.message_delete_batch_confirm"
+  | "inbox.message_delete_batch_title"
+  | "inbox.message_delete_confirm"
+  | "inbox.message_delete_everyone_hint"
+  | "inbox.message_delete_for_everyone"
+  | "inbox.message_delete_title"
+  | "inbox.message_deleted_quote"
   | "inbox.message_edit"
   | "inbox.message_edit_save"
   | "inbox.message_edit_title"
   | "inbox.message_edited"
-  | "inbox.message_recall"
-  | "inbox.message_recall_confirm"
-  | "inbox.message_recall_title"
-  | "inbox.message_recalled"
+  | "inbox.message_select"
+  | "inbox.message_selected_count"
   | "inbox.mode_note"
   | "inbox.mode_reply"
   | "inbox.mute"
@@ -5103,12 +5108,11 @@ export type MessageId =
   | "inbox.no_translation"
   | "inbox.not_found"
   | "inbox.note_by"
+  | "inbox.note_delete_confirm"
+  | "inbox.note_delete_title"
   | "inbox.note_edit_title"
   | "inbox.note_hint"
   | "inbox.note_placeholder"
-  | "inbox.note_recall_confirm"
-  | "inbox.note_recall_title"
-  | "inbox.note_recalled"
   | "inbox.partner_group"
   | "inbox.pick"
   | "inbox.pick_shortcut"
@@ -5203,7 +5207,6 @@ export type MessageId =
   | "inbox.unmarked_spam"
   | "inbox.unmute"
   | "inbox.unmuted_done"
-  | "inbox.view_correction"
   | "inbox.view_image"
   | "inbox.view_original"
   | "inbox.view_translation"

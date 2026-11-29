@@ -15,34 +15,32 @@ import { useIdentity } from "../realtime"
 /** TIMELINE_PAGE_SIZE 是首次加载和向上翻页时每页读取的消息数。 */
 const TIMELINE_PAGE_SIZE = 50
 
-/** TIMELINE_INCREMENTAL_LIMIT 是收到实时推送后单次增量拉取新消息的上限，与服务端 timeline 接口的 maximum=100 对齐。 */
-const TIMELINE_INCREMENTAL_LIMIT = 100
+/** TIMELINE_REFRESH_LIMIT 是收到实时推送后刷新最新时间线窗口的条数上限，与服务端 timeline 接口的 maximum=100 对齐。 */
+const TIMELINE_REFRESH_LIMIT = 100
 
-/** MAX_INCREMENTAL_PAGES 是单次刷新时连续翻页追赶新消息的最多轮次，避免异常循环。 */
-const MAX_INCREMENTAL_PAGES = 10
+/** mergeOlderItems 将更早的历史消息拼到当前列表头部并按 ID 去重。 */
+function mergeOlderItems<T extends { id: string }>(older: T[], current: T[]): T[] {
+  if (older.length === 0) return current
+  if (current.length === 0) return older
+  const seen = new Set(older.map((it) => it.id))
+  return [...older, ...current.filter((it) => !seen.has(it.id))]
+}
 
-/** mergeItems 按消息 ID 去重合并前后两段有序消息，保持先后顺序，并把新增更正消息的更正状态同步到已缓存的原消息上。 */
-function mergeItems<T extends { id: string; created_at?: string; corrects_item_id?: string; corrected_by?: string; corrected_at?: string }>(
-  head: T[],
-  tail: T[],
-): T[] {
-  if (head.length === 0) return tail
-  if (tail.length === 0) return head
-  const seen = new Set(head.map((it) => it.id))
-  const appended = tail.filter((it) => !seen.has(it.id))
-  if (appended.length === 0) return head
-  const corrections = new Map<string, T>()
-  for (const it of appended) {
-    if (it.corrects_item_id) corrections.set(it.corrects_item_id, it)
+/**
+ * reconcileLatestWindow 用服务端最新一页权威结果覆盖缓存尾部区间：
+ *   - 保留早于本页最早消息的历史缓存；
+ *   - 尾部区间内已编辑的消息原地更新，已删除的消息立即移除，新到达的消息追加在末尾。
+ */
+function reconcileLatestWindow<T extends { id: string; created_at: string }>(prev: T[], latest: T[], hasMore: boolean): T[] {
+  if (!hasMore || latest.length === 0) {
+    return latest
   }
-  const updatedHead =
-    corrections.size === 0
-      ? head
-      : head.map((it) => {
-          const corr = corrections.get(it.id)
-          return corr ? { ...it, corrected_by: corr.id, corrected_at: corr.created_at } : it
-        })
-  return [...updatedHead, ...appended]
+  const cutoff = latest[0]
+  const latestIds = new Set(latest.map((it) => it.id))
+  const preservedHead = prev.filter(
+    (it) => !latestIds.has(it.id) && (it.created_at < cutoff.created_at || (it.created_at === cutoff.created_at && it.id < cutoff.id)),
+  )
+  return [...preservedHead, ...latest]
 }
 
 /** useConfig 读取聊天插件按当前访客语言解析后的公开设置：对外标题、问候语、主题色、可选语言与商务配置。 */
@@ -58,7 +56,7 @@ export function useConfig() {
 
 /**
  * useTimeline 读取客户跨会话的连续时间线。
- * 首次加载最近一页；后续推送或重连刷新时只按最后一条消息 ID 增量拉取新消息，并同步更新轮次摘要、评价状态与未读数。
+ * 首次加载最近一页；推送或重连刷新时拉取最新权威窗口并覆盖尾部区间，确保新消息、编辑更新与删除移除都能实时同步。
  * 返回的 loadOlder 用于向上翻页加载更早的历史消息并保留当前已读列表。
  */
 export function useTimeline() {
@@ -72,30 +70,17 @@ export function useTimeline() {
     queryKey: key,
     queryFn: async () => {
       const prev = queryClient.getQueryData<ConversationContactTimelineDTO>(key)
-      let after = prev?.items.at(-1)?.id
-      if (!prev || !after) {
-        return authed(() => widgetApi.timeline.get({ limit: TIMELINE_PAGE_SIZE }))
-      }
-      let items = prev.items
-      let conversations = { ...prev.conversations }
-      let latest = prev.latest_conversation
-      let unread = prev.unread
-      for (let page = 0; page < MAX_INCREMENTAL_PAGES; page++) {
-        const next = await authed(() => widgetApi.timeline.get({ after, limit: TIMELINE_INCREMENTAL_LIMIT }))
-        items = mergeItems(items, next.items)
-        conversations = { ...conversations, ...next.conversations }
-        latest = next.latest_conversation
-        unread = next.unread
-        const last = next.items.at(-1)
-        if (!next.has_more || !last || last.id === after) break
-        after = last.id
+      const limit = prev ? Math.min(TIMELINE_REFRESH_LIMIT, Math.max(TIMELINE_PAGE_SIZE, prev.items.length)) : TIMELINE_PAGE_SIZE
+      const fresh = await authed(() => widgetApi.timeline.get({ limit }))
+      if (!prev) {
+        return fresh
       }
       return {
-        items,
-        conversations,
-        latest_conversation: latest,
-        unread,
-        has_more: prev.has_more,
+        items: reconcileLatestWindow(prev.items, fresh.items, fresh.has_more),
+        conversations: { ...prev.conversations, ...fresh.conversations },
+        latest_conversation: fresh.latest_conversation,
+        unread: fresh.unread,
+        has_more: prev.has_more && fresh.has_more,
       }
     },
     enabled: !!contact,
@@ -114,7 +99,7 @@ export function useTimeline() {
       queryClient.setQueryData<ConversationContactTimelineDTO>(key, (cur) => {
         if (!cur) return older
         return {
-          items: mergeItems(older.items, cur.items),
+          items: mergeOlderItems(older.items, cur.items),
           conversations: { ...older.conversations, ...cur.conversations },
           latest_conversation: cur.latest_conversation,
           unread: cur.unread,

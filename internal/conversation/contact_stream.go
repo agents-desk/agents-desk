@@ -124,6 +124,7 @@ func (a *ContactStream) Handle(ctx context.Context, sub identity.Subject, channe
 		Where("item.tenant_id = ? AND item.visibility = ? AND c.tenant_id = ? AND c.kind = ? AND c.contact_id = ?",
 			sub.Tenant, Everyone, sub.Tenant, targetKind, sub.ID).
 		Where("NOT EXISTS (SELECT 1 FROM message_deliveries d WHERE d.item_id = item.id AND d.status = ?)", Failed).
+		Where("NOT EXISTS (SELECT 1 FROM message_deletions md WHERE md.item_id = item.id)").
 		Where("NOT (item.actor_type <> ? AND item.derived ? 'pending_translation')", ContactActor)
 	if restrictChannel {
 		q = q.Where("c.channel_id = ?", channelID)
@@ -184,6 +185,7 @@ func (a *ContactStream) Handle(ctx context.Context, sub identity.Subject, channe
 		Where("ti.tenant_id = ? AND c.tenant_id = ? AND c.kind = ? AND c.contact_id = ?",
 			sub.Tenant, sub.Tenant, targetKind, sub.ID).
 		Where("ti.actor_type <> ? AND d.status NOT IN (?)", ContactActor, bun.In([]DeliveryStatus{Read, Failed})).
+		Where("NOT EXISTS (SELECT 1 FROM message_deletions md WHERE md.item_id = ti.id)").
 		Where("NOT (ti.derived ? 'pending_translation')")
 	if restrictChannel {
 		unreadQ = unreadQ.Where("c.channel_id = ?", channelID)

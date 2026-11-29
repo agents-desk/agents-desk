@@ -868,7 +868,7 @@ function Row({
                       {t("inbox.said", { who })}
                     </Text>
                   )}
-                  {previewSummary(c.preview, c.preview_attachment, t, c.preview_recalled) || "\u00A0"}
+                  {previewSummary(c.preview, c.preview_attachment, t) || "\u00A0"}
                 </>
               )}
             </Text>

@@ -381,6 +381,11 @@ export const schemas = {
         "type": "object"
       },
     },
+    itemsDelete: {
+      body: {
+        "$ref": "#/components/schemas/ConversationDeleteMessagesBody"
+      },
+    },
     language: {
       body: {
         "$ref": "#/components/schemas/ConversationLanguageInputBody"
@@ -1943,6 +1948,13 @@ export const components = {
     },
     "type": "object"
   },
+  ChannelDeleteScope: {
+    "enum": [
+      "everyone",
+      "self"
+    ],
+    "type": "string"
+  },
   ChannelExternalMention: {
     "additionalProperties": false,
     "properties": {
@@ -2645,15 +2657,44 @@ export const components = {
     ],
     "type": "string"
   },
+  ConversationDeleteMessagesBody: {
+    "additionalProperties": false,
+    "properties": {
+      "item_ids": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 100,
+        "minItems": 1,
+        "type": "array",
+        "uniqueItems": true
+      },
+      "scope": {
+        "$ref": "#/components/schemas/ChannelDeleteScope"
+      }
+    },
+    "required": [
+      "item_ids"
+    ],
+    "type": "object"
+  },
   ConversationEditMessageBody: {
     "additionalProperties": false,
     "properties": {
+      "auto_translate": {
+        "$ref": "#/components/schemas/ConversationAutoTranslateRequest"
+      },
       "text": {
         "maxLength": 10000,
-        "minLength": 1,
         "type": "string"
+      },
+      "translation": {
+        "$ref": "#/components/schemas/ConversationTranslation"
       }
     },
+    "required": [
+      "text"
+    ],
     "type": "object"
   },
   ConversationHandlingMode: {
@@ -2906,10 +2947,6 @@ export const components = {
         "format": "uuid",
         "type": "string"
       },
-      "corrects_item_id": {
-        "format": "uuid",
-        "type": "string"
-      },
       "external_mentions": {
         "items": {
           "$ref": "#/components/schemas/ChannelExternalMention"
@@ -2964,10 +3001,6 @@ export const components = {
       },
       "auto_translate": {
         "$ref": "#/components/schemas/ConversationAutoTranslateRequest"
-      },
-      "corrects_item_id": {
-        "format": "uuid",
-        "type": "string"
       },
       "external_mentions": {
         "items": {

@@ -228,13 +228,18 @@ body {
 .w-bubble[data-state="sending"] {
   opacity: 0.6;
 }
-.w-bubble[data-corrected] {
-  opacity: 0.68;
+.w-msg .w-msg-actions {
+  opacity: 0;
+  transition: opacity 140ms ease;
 }
-.w-correction-ref {
-  border-inline-start: 2px solid var(--mantine-color-deep-orange-6);
-  padding-inline-start: 8px;
-  margin-bottom: 6px;
+.w-msg:hover .w-msg-actions,
+.w-msg:focus-within .w-msg-actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .w-msg .w-msg-actions {
+    opacity: 0.85;
+  }
 }
 @keyframes w-panel-in {
   from {

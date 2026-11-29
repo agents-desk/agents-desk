@@ -30,9 +30,21 @@ export const schemas = {
     },
   },
   message: {
+    edit: {
+      body: {
+        "$ref": "#/components/schemas/WidgetEditMessageInputBody"
+      },
+    },
     send: {
       body: {
         "$ref": "#/components/schemas/WidgetMessageBody"
+      },
+    },
+  },
+  messages: {
+    delete: {
+      body: {
+        "$ref": "#/components/schemas/WidgetDeleteMessagesInputBody"
       },
     },
   },
@@ -176,6 +188,37 @@ export const components = {
     },
     "required": [
       "language"
+    ],
+    "type": "object"
+  },
+  WidgetDeleteMessagesInputBody: {
+    "additionalProperties": false,
+    "properties": {
+      "item_ids": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 100,
+        "minItems": 1,
+        "type": "array",
+        "uniqueItems": true
+      }
+    },
+    "required": [
+      "item_ids"
+    ],
+    "type": "object"
+  },
+  WidgetEditMessageInputBody: {
+    "additionalProperties": false,
+    "properties": {
+      "text": {
+        "maxLength": 10000,
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
     ],
     "type": "object"
   },

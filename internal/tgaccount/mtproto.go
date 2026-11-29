@@ -89,6 +89,21 @@ type IncomingMessage struct {
 	Mentioned      bool // 群聊中是否 @ 提及或回复了当前账号
 	Media          []IncomingMedia
 	CreatedAt      time.Time
+	EditedAt       *time.Time // 可选：该消息在 Telegram 中最近一次编辑时间
+}
+
+// MessageEditEvent 是 MTProto 实时收到的消息编辑事件（单聊、普通群或超级群）。
+type MessageEditEvent struct {
+	ScopeKey  string
+	MessageID int
+	Text      string
+	EditedAt  time.Time
+}
+
+// MessageDeleteEvent 是 MTProto 实时收到的消息删除事件（单聊/普通群按 ScopeKey="account" 定位，超级群按 "channel:<id>" 定位）。
+type MessageDeleteEvent struct {
+	ScopeKey   string
+	MessageIDs []int
 }
 
 // LoginDriver 封装一次交互式登录（扫码或手机号）的后台 MTProto 生命周期，支持在测试中替换模拟实现。
@@ -99,13 +114,15 @@ type LoginDriver interface {
 	Close()
 }
 
-// LiveClient 封装单个已连接 Telegram 个人号的 MTProto 操作，供同步对话列表、静音状态、按需分页拉历史、媒体下载与发送消息使用。
+// LiveClient 封装单个已连接 Telegram 个人号的 MTProto 操作，供同步对话列表、静音状态、按需分页拉历史、媒体下载、发送、编辑与删除消息使用。
 type LiveClient interface {
 	ListDialogs(ctx context.Context, limit int) ([]DialogEntry, error)
 	FetchHistory(ctx context.Context, peer Peer, offsetID int, limit int) ([]IncomingMessage, error)
 	DownloadMedia(ctx context.Context, ref string, maxBytes int64) (*channel.FetchedMedia, error)
-	SendText(ctx context.Context, peer Peer, text string, randomID int64) (int, error)
-	SendMedia(ctx context.Context, peer Peer, att channel.Attachment, data io.Reader, caption string, randomID int64) (int, error)
+	SendText(ctx context.Context, peer Peer, text string, replyToMsgID int, randomID int64) (int, error)
+	SendMedia(ctx context.Context, peer Peer, att channel.Attachment, data io.Reader, caption string, replyToMsgID int, randomID int64) (int, error)
+	EditMessage(ctx context.Context, peer Peer, msgID int, text string) (time.Time, error)
+	DeleteMessages(ctx context.Context, peer Peer, msgIDs []int, revoke bool) error
 	GetNotifyDefaults(ctx context.Context) (NotifyDefaults, error)
 	GetPeerMuteState(ctx context.Context, peer Peer) (MuteState, error)
 	SetPeerMuted(ctx context.Context, peer Peer, muted bool) error
@@ -113,9 +130,11 @@ type LiveClient interface {
 
 // AccountCallbacks 是长连接运行期间由 MTProto 后端回调的实时事件钩子。
 type AccountCallbacks struct {
-	OnMessage func(context.Context, IncomingMessage) error
-	OnNotify  func(context.Context, NotifyUpdate) error
-	OnReady   func(LiveClient)
+	OnMessage         func(context.Context, IncomingMessage) error
+	OnMessageEdited   func(context.Context, MessageEditEvent) error
+	OnMessagesDeleted func(context.Context, MessageDeleteEvent) error
+	OnNotify          func(context.Context, NotifyUpdate) error
+	OnReady           func(LiveClient)
 }
 
 // Backend 抽象底层 MTProto 运行时，默认使用纯 Go 的 GotdBackend（github.com/gotd/td）。
@@ -193,6 +212,44 @@ func (GotdBackend) RunAccount(ctx context.Context, cfg MTProtoConfig, storage se
 			return nil
 		}
 		return cb.OnMessage(ctx, msg)
+	})
+	dispatcher.OnEditMessage(func(ctx context.Context, _ tg.Entities, u *tg.UpdateEditMessage) error {
+		if cb.OnMessageEdited == nil {
+			return nil
+		}
+		ev, ok := parseTGEditEvent(u.Message)
+		if !ok {
+			return nil
+		}
+		return cb.OnMessageEdited(ctx, ev)
+	})
+	dispatcher.OnEditChannelMessage(func(ctx context.Context, _ tg.Entities, u *tg.UpdateEditChannelMessage) error {
+		if cb.OnMessageEdited == nil {
+			return nil
+		}
+		ev, ok := parseTGEditEvent(u.Message)
+		if !ok {
+			return nil
+		}
+		return cb.OnMessageEdited(ctx, ev)
+	})
+	dispatcher.OnDeleteMessages(func(ctx context.Context, _ tg.Entities, u *tg.UpdateDeleteMessages) error {
+		if cb.OnMessagesDeleted == nil || len(u.Messages) == 0 {
+			return nil
+		}
+		return cb.OnMessagesDeleted(ctx, MessageDeleteEvent{
+			ScopeKey:   "account",
+			MessageIDs: u.Messages,
+		})
+	})
+	dispatcher.OnDeleteChannelMessages(func(ctx context.Context, _ tg.Entities, u *tg.UpdateDeleteChannelMessages) error {
+		if cb.OnMessagesDeleted == nil || len(u.Messages) == 0 {
+			return nil
+		}
+		return cb.OnMessagesDeleted(ctx, MessageDeleteEvent{
+			ScopeKey:   channelScopeKey(u.ChannelID),
+			MessageIDs: u.Messages,
+		})
 	})
 	dispatcher.OnNotifySettings(func(ctx context.Context, _ tg.Entities, u *tg.UpdateNotifySettings) error {
 		if cb.OnNotify == nil {
@@ -869,7 +926,7 @@ func (c *gotdLiveClient) DownloadMedia(ctx context.Context, ref string, maxBytes
 	}, nil
 }
 
-func (c *gotdLiveClient) SendText(ctx context.Context, peer Peer, text string, randomID int64) (int, error) {
+func (c *gotdLiveClient) SendText(ctx context.Context, peer Peer, text string, replyToMsgID int, randomID int64) (int, error) {
 	inputPeer, err := peer.toInputPeer()
 	if err != nil {
 		return 0, err
@@ -877,18 +934,22 @@ func (c *gotdLiveClient) SendText(ctx context.Context, peer Peer, text string, r
 	if randomID == 0 {
 		randomID = randomInt64()
 	}
-	upd, err := c.api.MessagesSendMessage(ctx, &tg.MessagesSendMessageRequest{
+	req := &tg.MessagesSendMessageRequest{
 		Peer:     inputPeer,
 		Message:  text,
 		RandomID: randomID,
-	})
+	}
+	if replyToMsgID > 0 {
+		req.SetReplyTo(&tg.InputReplyToMessage{ReplyToMsgID: replyToMsgID})
+	}
+	upd, err := c.api.MessagesSendMessage(ctx, req)
 	if err != nil {
 		return 0, wrapTGError(err, "telegram send message")
 	}
 	return extractMessageID(upd), nil
 }
 
-func (c *gotdLiveClient) SendMedia(ctx context.Context, peer Peer, att channel.Attachment, data io.Reader, caption string, randomID int64) (int, error) {
+func (c *gotdLiveClient) SendMedia(ctx context.Context, peer Peer, att channel.Attachment, data io.Reader, caption string, replyToMsgID int, randomID int64) (int, error) {
 	inputPeer, err := peer.toInputPeer()
 	if err != nil {
 		return 0, err
@@ -918,16 +979,80 @@ func (c *gotdLiveClient) SendMedia(ctx context.Context, peer Peer, att channel.A
 	if randomID == 0 {
 		randomID = randomInt64()
 	}
-	upd, err := c.api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{
+	req := &tg.MessagesSendMediaRequest{
 		Peer:     inputPeer,
 		Media:    media,
 		Message:  caption,
 		RandomID: randomID,
-	})
+	}
+	if replyToMsgID > 0 {
+		req.SetReplyTo(&tg.InputReplyToMessage{ReplyToMsgID: replyToMsgID})
+	}
+	upd, err := c.api.MessagesSendMedia(ctx, req)
 	if err != nil {
 		return 0, wrapTGError(err, "telegram send media")
 	}
 	return extractMessageID(upd), nil
+}
+
+// EditMessage 调用 MTProto messages.editMessage 原地修改指定消息的正文或媒体说明，返回远端编辑时间。
+func (c *gotdLiveClient) EditMessage(ctx context.Context, peer Peer, msgID int, text string) (time.Time, error) {
+	inputPeer, err := peer.toInputPeer()
+	if err != nil {
+		return time.Time{}, err
+	}
+	req := &tg.MessagesEditMessageRequest{
+		Peer: inputPeer,
+		ID:   msgID,
+	}
+	req.SetMessage(text)
+	upd, err := c.api.MessagesEditMessage(ctx, req)
+	if err != nil {
+		if tgerr.Is(err, "MESSAGE_NOT_MODIFIED") {
+			return time.Now().UTC(), nil
+		}
+		if tgerr.Is(err, "MESSAGE_EDIT_TIME_EXPIRED") {
+			return time.Time{}, channel.ErrEditExpired.Wrap(err)
+		}
+		if tgerr.Is(err, "MESSAGE_AUTHOR_REQUIRED") || tgerr.Is(err, "CHAT_ADMIN_REQUIRED") || tgerr.Is(err, "MESSAGE_ID_INVALID") {
+			return time.Time{}, channel.ErrEditForbidden.Wrap(err)
+		}
+		return time.Time{}, wrapTGError(err, "telegram edit message")
+	}
+	return extractEditDate(upd), nil
+}
+
+// DeleteMessages 调用 MTProto 删除指定消息列表：超级群/频道调用 channels.deleteMessages（全局删除），单聊/普通群调用 messages.deleteMessages（按 revoke 控制是否双向删除）。
+func (c *gotdLiveClient) DeleteMessages(ctx context.Context, peer Peer, msgIDs []int, revoke bool) error {
+	if len(msgIDs) == 0 {
+		return nil
+	}
+	var err error
+	if peer.PeerType == "channel" {
+		inputCh, chErr := peer.toInputChannel()
+		if chErr != nil {
+			return chErr
+		}
+		_, err = c.api.ChannelsDeleteMessages(ctx, &tg.ChannelsDeleteMessagesRequest{
+			Channel: inputCh,
+			ID:      msgIDs,
+		})
+	} else {
+		_, err = c.api.MessagesDeleteMessages(ctx, &tg.MessagesDeleteMessagesRequest{
+			Revoke: revoke,
+			ID:     msgIDs,
+		})
+	}
+	if err != nil {
+		if tgerr.Is(err, "MESSAGE_ID_INVALID") {
+			return nil
+		}
+		if tgerr.Is(err, "MESSAGE_DELETE_FORBIDDEN") || tgerr.Is(err, "CHAT_ADMIN_REQUIRED") || tgerr.Is(err, "CHANNEL_PRIVATE") {
+			return channel.ErrDeleteForbidden.Wrap(err)
+		}
+		return wrapTGError(err, "telegram delete messages")
+	}
+	return nil
 }
 
 // GetNotifyDefaults 拉取账号在 Telegram 官方客户端中的全局私聊与群聊默认通知静音设置。
@@ -1070,6 +1195,58 @@ func extractFromUpdate(upd tg.UpdateClass) int {
 	return 0
 }
 
+// extractEditDate 从 MTProto messages.editMessage 返回的 Updates 中提取编辑时间，缺省时回退为当前 UTC 时间。
+func extractEditDate(u tg.UpdatesClass) time.Time {
+	pick := func(upds []tg.UpdateClass) time.Time {
+		for _, upd := range upds {
+			switch v := upd.(type) {
+			case *tg.UpdateEditMessage:
+				if m, ok := v.Message.(*tg.Message); ok && m.EditDate > 0 {
+					return time.Unix(int64(m.EditDate), 0).UTC()
+				}
+			case *tg.UpdateEditChannelMessage:
+				if m, ok := v.Message.(*tg.Message); ok && m.EditDate > 0 {
+					return time.Unix(int64(m.EditDate), 0).UTC()
+				}
+			}
+		}
+		return time.Time{}
+	}
+	var ts time.Time
+	switch v := u.(type) {
+	case *tg.Updates:
+		ts = pick(v.Updates)
+	case *tg.UpdatesCombined:
+		ts = pick(v.Updates)
+	}
+	if ts.IsZero() {
+		return time.Now().UTC()
+	}
+	return ts
+}
+
+// parseTGEditEvent 将 MTProto UpdateEditMessage / UpdateEditChannelMessage 中的消息解析为编辑同步事件。
+func parseTGEditEvent(mc tg.MessageClass) (MessageEditEvent, bool) {
+	m, ok := mc.(*tg.Message)
+	if !ok || m.ID <= 0 || m.PeerID == nil {
+		return MessageEditEvent{}, false
+	}
+	scopeKey := "account"
+	if ch, ok := m.PeerID.(*tg.PeerChannel); ok {
+		scopeKey = channelScopeKey(ch.ChannelID)
+	}
+	editedAt := time.Now().UTC()
+	if m.EditDate > 0 {
+		editedAt = time.Unix(int64(m.EditDate), 0).UTC()
+	}
+	return MessageEditEvent{
+		ScopeKey:  scopeKey,
+		MessageID: m.ID,
+		Text:      strings.TrimSpace(m.Message),
+		EditedAt:  editedAt,
+	}, true
+}
+
 // parseTGMessage 将 MTProto 消息对象解析为统一的 IncomingMessage，同时提取对端访问元数据与媒体信息。
 // filterNonChat 为 true 时自动忽略单向广播频道、Bot、Saved Messages、已注销账号与 Telegram 官方系统号（777000）。
 func parseTGMessage(mc tg.MessageClass, e tg.Entities, selfID int64, filterNonChat bool) (IncomingMessage, bool) {
@@ -1136,6 +1313,11 @@ func parseTGMessage(mc tg.MessageClass, e tg.Entities, selfID int64, filterNonCh
 		senderID = formatPeerKey("user", peerID)
 		senderName = resolveEntityName("user", peerID, e)
 	}
+	var editedAt *time.Time
+	if m.EditDate > 0 {
+		t := time.Unix(int64(m.EditDate), 0).UTC()
+		editedAt = &t
+	}
 	return IncomingMessage{
 		ExternalChatID: extChatID,
 		Peer:           peer,
@@ -1147,6 +1329,7 @@ func parseTGMessage(mc tg.MessageClass, e tg.Entities, selfID int64, filterNonCh
 		Mentioned:      m.Mentioned,
 		Media:          media,
 		CreatedAt:      time.Unix(int64(m.Date), 0).UTC(),
+		EditedAt:       editedAt,
 	}, true
 }
 

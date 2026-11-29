@@ -12,6 +12,7 @@ import (
 	"github.com/go-tenon/tenon/v2/identity"
 
 	"agents-desk/internal/auth"
+	"agents-desk/internal/channel"
 )
 
 // TimelineInput 是读取时间线的请求：从序号 after 之后读、before 之前读更早历史，或者以 around 为中心读取前后一段，最多 limit 项。
@@ -30,8 +31,9 @@ type TimelineOutput struct {
 
 // Timeline 读取会话的时间线。
 type Timeline struct {
-	db    *bun.DB
-	media Media
+	db       *bun.DB
+	media    Media
+	registry channel.Registry
 }
 
 // NewTimeline 返回读取时间线的动作；media 用于填充消息附带的附件地址（测试中不涉及附件时可省略）。
@@ -40,7 +42,15 @@ func NewTimeline(db *bun.DB, media ...Media) *Timeline {
 	if len(media) > 0 {
 		m = media[0]
 	}
-	return &Timeline{db: db, media: m}
+	return &Timeline{db: db, media: m, registry: channel.DefaultRegistry()}
+}
+
+// WithRegistry 注入渠道连接器注册表，用于计算每条时间线项的编辑与删除能力。
+func (a *Timeline) WithRegistry(registry channel.Registry) *Timeline {
+	if registry != nil {
+		a.registry = registry
+	}
+	return a
 }
 
 // Handle 返回 sub 所在工作区中会话 id 的时间线项，最多 limit 项，按序号从小到大：
@@ -61,21 +71,24 @@ func (a *Timeline) list(ctx context.Context, sub identity.Subject, id string, af
 	if err := authorize(sub, auth.ConversationsRead); err != nil {
 		return nil, err
 	}
-	if _, err := findVisible(ctx, a.db, sub, id, false); err != nil {
+	c, err := findVisible(ctx, a.db, sub, id, false)
+	if err != nil {
 		return nil, err
 	}
 	var items []Item
-	q := a.db.NewSelect().Model(&items).Where("conversation_id = ?", id)
+	q := a.db.NewSelect().Model(&items).
+		Where("item.conversation_id = ?", id).
+		Where("NOT EXISTS (SELECT 1 FROM message_deletions md WHERE md.item_id = item.id)")
 	reverse := false
 	switch {
 	case before != nil:
-		q = q.Where("seq < ?", *before).OrderExpr("seq DESC").Limit(int64(limit))
+		q = q.Where("item.seq < ?", *before).OrderExpr("item.seq DESC").Limit(int64(limit))
 		reverse = true
 	case latest:
-		q = q.OrderExpr("seq DESC").Limit(int64(limit))
+		q = q.OrderExpr("item.seq DESC").Limit(int64(limit))
 		reverse = true
 	default:
-		q = q.Where("seq > ?", after).OrderExpr("seq ASC").Limit(int64(limit))
+		q = q.Where("item.seq > ?", after).OrderExpr("item.seq ASC").Limit(int64(limit))
 	}
 	if err := q.Scan(ctx); err != nil {
 		return nil, errors.Wrap(err, "list timeline items")
@@ -83,7 +96,11 @@ func (a *Timeline) list(ctx context.Context, sub identity.Subject, id string, af
 	if reverse {
 		slices.Reverse(items)
 	}
-	dtos, err := toItemDTOs(ctx, a.db, a.media, items)
+	mc, _, _, err := loadConversationMutationContext(ctx, a.db, a.registry, sub, c, items)
+	if err != nil {
+		return nil, err
+	}
+	dtos, err := toItemDTOsWithContext(ctx, a.db, a.media, items, mc)
 	if err != nil {
 		return nil, err
 	}

@@ -323,6 +323,8 @@ export interface ChannelDeleteResult {
   mode: "deleted" | "archived"
 }
 
+export type ChannelDeleteScope = "everyone" | "self"
+
 export interface ChannelExternalMention {
   /** 第三方平台中的用户编号（如企微 userid、Telegram user_id） */
   external_id: string
@@ -927,8 +929,6 @@ export interface ConversationChatDTO {
   preview_actor?: ConversationActor
   preview_attachment?: ConversationPreviewAttachment
   preview_item_id?: string
-  /** 最后一条消息是否已撤回 */
-  preview_recalled?: boolean
   preview_untranslated?: boolean
   read_seq: number
   /** internal（内部聊天）或 external（商务沟通） */
@@ -1069,8 +1069,6 @@ export interface ConversationDTO {
   preview_attachment?: ConversationPreviewAttachment
   /** 最后一条消息的 ID，只在它还缺我的语言的译文时给出 */
   preview_item_id?: string
-  /** 最后一条消息是否已撤回 */
-  preview_recalled?: boolean
   /** 最后一条消息是对方发来、还缺我的语言的译文的：preview 是原文，页面看到这一行时请求补译 */
   preview_untranslated?: boolean
   priority: ConversationPriority
@@ -1096,11 +1094,22 @@ export interface ConversationDTO {
 
 export type ConversationDefaultTarget = "none" | "team" | "member"
 
+export interface ConversationDeleteMessagesBody {
+  /** 要删除的时间线项 ID 列表 */
+  item_ids: string[]
+  /** 删除作用范围：everyone 为双向或全员删除，self 为仅本端删除；留空默认 everyone */
+  scope?: ChannelDeleteScope
+}
+
 export type ConversationDelivery = "sending" | "delivered" | "read" | "failed"
 
 export interface ConversationEditMessageBody {
-  /** 新的正文 */
-  text?: string
+  /** 可选：由服务端先翻译后再发往外部渠道 */
+  auto_translate?: ConversationAutoTranslateRequest
+  /** 新的正文或媒体说明（纯文本消息不能为空，带附件消息可为空） */
+  text: string
+  /** 可选：成员确认后的对外译文 */
+  translation?: ConversationTranslation
 }
 
 export type ConversationFetchStatus = "ready" | "remote" | "pending" | "fetching" | "unavailable"
@@ -1170,16 +1179,16 @@ export interface ConversationItemDTO {
   actor: ConversationActor
   /** 附带的图片和文件 */
   attachments?: ConversationAttachmentDTO[]
+  /** 当前查看者是否可以删除这条消息 */
+  can_delete?: boolean
+  /** 当前查看者是否可以原地编辑这条消息 */
+  can_edit?: boolean
   /** 该消息来自或发往的渠道 */
   channel?: ChannelSummary
   content: ConversationContent
-  /** 被更正的时间 */
-  corrected_at?: string
-  /** 更正这条消息的新消息 ID；非空表示这条消息已被更正 */
-  corrected_by?: string
-  /** 这条消息更正的原消息 ID */
-  corrects_item_id?: string
   created_at: string
+  /** 允许的删除作用范围列表 */
+  delete_modes?: ChannelDeleteScope[]
   /** 发给对方的消息的送达状态 */
   delivery?: ConversationDelivery
   /** 发给对方的消息送达失败时的原因 */
@@ -1190,10 +1199,8 @@ export interface ConversationItemDTO {
   edited_at?: string
   id: string
   kind: ConversationItemKind
-  /** 消息已撤回；正文和附件不再返回 */
-  recalled?: boolean
-  /** 撤回时间 */
-  recalled_at?: string
+  /** 被引用的原消息是否已被删除 */
+  reply_to_deleted?: boolean
   /** 引用回复的时间线项 ID */
   reply_to_item_id?: string
   /** 编辑次数；0 表示没有编辑过 */
@@ -1341,8 +1348,6 @@ export interface ConversationReplyBody {
   auto_translate?: ConversationAutoTranslateRequest
   /** 发往的渠道 ID；为空时发往会话当前的默认回复渠道 */
   channel_id?: string
-  /** 可选：作为更正发出的原消息 ID */
-  corrects_item_id?: string
   /** 可选：外部群回复时要 @ 的发言人列表 */
   external_mentions?: ChannelExternalMention[]
   /** 可选：引用回复同会话内的指定消息 ID */
@@ -1424,8 +1429,6 @@ export interface ConversationSendChatMessageBody {
   attachments?: ConversationAttachmentInput[]
   /** 仅外部商务聊天对外回复可用：不携带 translation 时，先立刻落库并由投递任务异步翻译后发往外部渠道 */
   auto_translate?: ConversationAutoTranslateRequest
-  /** 可选：作为更正发出的原消息 ID */
-  corrects_item_id?: string
   /** 外部群对外回复时要 @ 的发言人列表 */
   external_mentions?: ChannelExternalMention[]
   /** @ 到的工作区成员 ID（仅内部聊天或内部备注使用） */
@@ -4455,19 +4458,19 @@ export function createClient(options: ClientOptions) {
       itemEdit: (id: string, itemID: string, body: ConversationEditMessageBody): Promise<ConversationItemDTO> =>
         rt.request<ConversationItemDTO>({ method: "PATCH", path: `/conversations/${encodeURIComponent(id)}/items/${encodeURIComponent(itemID)}`, body }),
       /**
-       * 撤回消息
-       *
-       * POST /conversations/{id}/items/{item_id}/recall
-       */
-      itemRecall: (id: string, itemID: string): Promise<void> =>
-        rt.request<void>({ method: "POST", path: `/conversations/${encodeURIComponent(id)}/items/${encodeURIComponent(itemID)}/recall` }),
-      /**
        * 读取时间线
        *
        * GET /conversations/{id}/items
        */
       items: (id: string, input: ConversationItemsInput = {}): Promise<ConversationItemDTO[]> =>
         rt.request<ConversationItemDTO[]>({ method: "GET", path: `/conversations/${encodeURIComponent(id)}/items`, query: { "after": input["after"], "around": input["around"], "before": input["before"], "limit": input["limit"] } }),
+      /**
+       * 删除消息
+       *
+       * POST /conversations/{id}/items/delete
+       */
+      itemsDelete: (id: string, body: ConversationDeleteMessagesBody): Promise<void> =>
+        rt.request<void>({ method: "POST", path: `/conversations/${encodeURIComponent(id)}/items/delete`, body }),
       /**
        * 设置对方的语言
        *

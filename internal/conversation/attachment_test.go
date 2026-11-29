@@ -82,9 +82,9 @@ func (*recordingConnector) Capabilities() channel.Capabilities {
 	return channel.Capabilities{MessageTypes: []string{"text", "image", "file"}}
 }
 
-func (c *recordingConnector) Send(_ context.Context, m channel.Outgoing) (string, bool, error) {
+func (c *recordingConnector) Send(_ context.Context, m channel.Outgoing) (channel.SendResult, error) {
 	c.sent = append(c.sent, m)
-	return "rec-" + m.ItemID, true, nil
+	return channel.SendResult{ExternalID: "rec-" + m.ItemID, Delivered: true}, nil
 }
 
 // TestAttachmentsFlow 检查图片（PNG/WebP）与常用文件（DOCX/PDF/CSV）在回复、内部备注、客户来信、

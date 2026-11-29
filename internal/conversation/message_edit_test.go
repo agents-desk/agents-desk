@@ -18,16 +18,62 @@ import (
 	"agents-desk/internal/tenant"
 )
 
-// TestEditMessage 验证消息编辑：编辑作为新的修订追加，时间线项本身不变；只有作者能编辑；
-// 内部备注不受时间限制，内部聊天的消息限 15 分钟；发给客户的消息要等更正流程，不能直接改。
+// stubMutatorConnector 模拟支持原地编辑与删除的外部渠道连接器，记录远端请求并支持注入错误。
+type stubMutatorConnector struct {
+	caps      channel.Capabilities
+	sent      []channel.Outgoing
+	edits     []channel.EditMessageRequest
+	deletes   []channel.DeleteMessagesRequest
+	editErr   error
+	deleteErr error
+	nextID    int
+}
+
+func (c *stubMutatorConnector) Capabilities() channel.Capabilities { return c.caps }
+
+func (c *stubMutatorConnector) Send(_ context.Context, m channel.Outgoing) (channel.SendResult, error) {
+	c.sent = append(c.sent, m)
+	c.nextID++
+	msgID := "msg-" + m.ItemID
+	return channel.SendResult{
+		ExternalID: msgID,
+		Refs:       []channel.ExternalRef{{ScopeKey: "account", MessageID: msgID, Seq: 0}},
+		Delivered:  true,
+	}, nil
+}
+
+func (c *stubMutatorConnector) EditMessage(_ context.Context, req channel.EditMessageRequest) (time.Time, error) {
+	if c.editErr != nil {
+		return time.Time{}, c.editErr
+	}
+	c.edits = append(c.edits, req)
+	return time.Now().UTC(), nil
+}
+
+func (c *stubMutatorConnector) DeleteMessages(_ context.Context, req channel.DeleteMessagesRequest) error {
+	if c.deleteErr != nil {
+		return c.deleteErr
+	}
+	c.deletes = append(c.deletes, req)
+	return nil
+}
+
+// TestEditMessage 验证内部备注、内部聊天与支持原地编辑的外部渠道的消息编辑行为、远端失败回退与跨工作区隔离。
 func TestEditMessage(t *testing.T) {
 	t.Parallel()
 	env := apptest.New(t)
 	ctx := context.Background()
-	down := conversation.Downstream{}
+	down := conversation.Downstream{Roles: env.Roles}
 
-	tn, err := tenant.NewCreate(env.DB, env.Roles, env.MemberLogins, tenant.Addresses{}).Handle(ctx, apptest.Admin, tenant.CreateParams{
+	createTenant := tenant.NewCreate(env.DB, env.Roles, env.MemberLogins, tenant.Addresses{})
+	tn, err := createTenant.Handle(ctx, apptest.Admin, tenant.CreateParams{
 		Name: "alpha", Slug: "alpha", OwnerEmail: "owner@alpha.com", OwnerName: "主管理员", OwnerPassword: "password",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherTn, err := createTenant.Handle(ctx, apptest.Admin, tenant.CreateParams{
+		Name: "beta", Slug: "beta", OwnerEmail: "owner@beta.com", OwnerName: "他租户", OwnerPassword: "password",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -49,33 +95,53 @@ func TestEditMessage(t *testing.T) {
 	subOwner := identity.Subject{Type: member.Type, ID: tn.OwnerID, Tenant: tn.ID, Permissions: auth.WithBase(auth.Owner.Permissions)}
 	subAlice := identity.Subject{Type: member.Type, ID: alice.ID, Tenant: tn.ID, Permissions: auth.WithBase(auth.RolePermissions(auth.ScopeAll, nil))}
 	subBob := identity.Subject{Type: member.Type, ID: bob.ID, Tenant: tn.ID, Permissions: auth.WithBase(auth.RolePermissions(auth.ScopeAll, nil))}
+	subOther := identity.Subject{Type: member.Type, ID: otherTn.OwnerID, Tenant: otherTn.ID, Permissions: auth.WithBase(auth.Owner.Permissions)}
 
-	ch, err := channel.NewCreate(env.DB).Handle(ctx, sys, channel.CreateParams{Kind: channel.Test, Name: "测试"})
+	extConn := &stubMutatorConnector{
+		caps: channel.Capabilities{
+			Transport:      channel.TransportLongConnection,
+			MessageTypes:   []string{"text"},
+			SupportsDirect: true,
+			SupportsEdit:   true,
+			SupportsDelete: true,
+		},
+	}
+	noEditConn := &stubMutatorConnector{
+		caps: channel.Capabilities{
+			Transport:      channel.TransportLongConnection,
+			MessageTypes:   []string{"text"},
+			SupportsDirect: true,
+		},
+	}
+	reg := channel.DefaultRegistry()
+	reg[channel.Telegram] = extConn
+	reg[channel.WeCom] = noEditConn
+
+	chEditable, err := channel.NewCreate(env.DB).Handle(ctx, sys, channel.CreateParams{Kind: channel.Telegram, Name: "TG"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec, err := conversation.NewReceive(env.DB, channel.DefaultRegistry(), down).Handle(ctx, sys, conversation.ReceiveParams{
-		ChannelID: ch.ID, From: "rahul", FromName: "Rahul", Text: "Where is my order?",
+	chNoEdit, err := channel.NewCreate(env.DB).Handle(ctx, sys, channel.CreateParams{Kind: channel.WeCom, Name: "WeCom"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec, err := conversation.NewReceive(env.DB, reg, down).Handle(ctx, sys, conversation.ReceiveParams{
+		ChannelID: chEditable.ID, From: "rahul", FromName: "Rahul", Text: "Where is my order?",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	edit := conversation.NewEditMessage(env.DB, down)
+	edit := conversation.NewEditMessage(env.DB, reg, down)
 
-	// 1. 内部备注可以编辑，没有时间窗；编辑后返回最新正文和编辑次数
+	// 1. 内部备注可以随时编辑，原 timeline_items 保持不可变
 	note, err := conversation.NewAddNote(env.DB, down).Handle(ctx, subAlice, rec.ConversationID, conversation.NoteBody{Text: "初稿"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.DB.NewRaw("UPDATE timeline_items SET created_at = ? WHERE id = ?", time.Now().UTC().Add(-time.Hour), note.ID).Exec(ctx); err != nil {
-		t.Fatal(err)
-	}
-	edited, err := edit.Handle(ctx, subAlice, rec.ConversationID, note.ID, "改过的备注")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if edited.Content.Text != "改过的备注" || edited.Revision != 1 || edited.EditedAt == nil {
-		t.Fatalf("编辑后的备注：%+v", edited)
+	edited, err := edit.Handle(ctx, subAlice, rec.ConversationID, note.ID, conversation.EditMessageBody{Text: "改过的备注"})
+	if err != nil || edited.Content.Text != "改过的备注" || edited.Revision != 1 || edited.EditedAt == nil {
+		t.Fatalf("编辑后的备注不对：%+v err=%v", edited, err)
 	}
 	var stored conversation.Item
 	if err := env.DB.NewSelect().Model(&stored).Where("id = ?", note.ID).Scan(ctx); err != nil {
@@ -84,26 +150,74 @@ func TestEditMessage(t *testing.T) {
 	if stored.Content.Text != "初稿" {
 		t.Fatalf("时间线项本身不应被改写：%+v", stored.Content)
 	}
-
-	// 2. 不是作者不能编辑
-	if _, err := edit.Handle(ctx, subBob, rec.ConversationID, note.ID, "别人改的"); !errors.Is(err, conversation.ErrMessageNotAuthor) {
-		t.Fatalf("非作者应被拒绝：%v", err)
+	if _, err := edit.Handle(ctx, subBob, rec.ConversationID, note.ID, conversation.EditMessageBody{Text: "别人改"}); !errors.Is(err, conversation.ErrMessageNotAuthor) {
+		t.Fatalf("非作者编辑内部备注应被拒绝：%v", err)
 	}
-	// 3. 客户的消息不是成员发出的，不能编辑
-	if _, err := edit.Handle(ctx, subAlice, rec.ConversationID, rec.Item.ID, "改客户的话"); !errors.Is(err, conversation.ErrMessageNotAuthor) {
-		t.Fatalf("客户的消息应被拒绝：%v", err)
+	if _, err := edit.Handle(ctx, subOther, rec.ConversationID, note.ID, conversation.EditMessageBody{Text: "跨工作区"}); !errors.Is(err, conversation.ErrNotFound) {
+		t.Fatalf("跨工作区编辑应返回 ErrNotFound：%v", err)
 	}
 
-	// 4. 发给客户的消息不能编辑，要等更正流程
+	// 2. 支持编辑的外部渠道：未送达前不能编辑；送达后先同步调用远端编辑，再落本地修订
 	reply, err := conversation.NewReply(env.DB, down).Handle(ctx, subAlice, rec.ConversationID, conversation.ReplyBody{Text: "已经发货了"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := edit.Handle(ctx, subAlice, rec.ConversationID, reply.ID, "改口"); !errors.Is(err, conversation.ErrMessageNotEditable) {
-		t.Fatalf("发给客户的消息不能直接编辑：%v", err)
+	if _, err := edit.Handle(ctx, subAlice, rec.ConversationID, reply.ID, conversation.EditMessageBody{Text: "还没送达"}); !errors.Is(err, conversation.ErrMessageNotEditable) {
+		t.Fatalf("未送达的外部消息不能编辑：%v", err)
+	}
+	if err := conversation.NewDeliver(env.DB, reg, down).Job(ctx, conversation.Appended{
+		TenantID: tn.ID, ConversationID: rec.ConversationID, ItemID: reply.ID, Seq: reply.Seq,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// 远端报错时绝不落本地修订
+	extConn.editErr = channel.ErrEditExpired.New()
+	if _, err := edit.Handle(ctx, subAlice, rec.ConversationID, reply.ID, conversation.EditMessageBody{Text: "超时修改"}); !errors.Is(err, channel.ErrEditExpired) {
+		t.Fatalf("远端编辑超限错误应原样透传：%v", err)
+	}
+	extConn.editErr = nil
+
+	// 远端编辑带译文：远端收到译文，本地同时保存译文和成员原文
+	editedReply, err := edit.Handle(ctx, subAlice, rec.ConversationID, reply.ID, conversation.EditMessageBody{
+		Text:        "包裹已发出",
+		Translation: &conversation.Translation{Language: "en", Text: "Parcel shipped"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if editedReply.Content.Text != "Parcel shipped" || editedReply.Content.Original != "包裹已发出" || editedReply.Content.Language != "en" || editedReply.Revision != 1 {
+		t.Fatalf("带译文编辑结果不对：%+v", editedReply)
+	}
+	if len(extConn.edits) != 1 || extConn.edits[0].Text != "Parcel shipped" || extConn.edits[0].ExternalMsgID != "msg-"+reply.ID {
+		t.Fatalf("远端未收到预期编辑请求：%+v", extConn.edits)
 	}
 
-	// 5. 内部聊天：自己的消息可以编辑，其他参与者不能编辑
+	// 3. 客户发来的消息不能由成员编辑
+	if _, err := edit.Handle(ctx, subAlice, rec.ConversationID, rec.Item.ID, conversation.EditMessageBody{Text: "改客户的话"}); !errors.Is(err, conversation.ErrMessageNotEditable) {
+		t.Fatalf("客户的消息不能编辑：%v", err)
+	}
+
+	// 4. 不支持编辑的外部渠道（如企微）返回 ErrMessageNotEditable
+	recNoEdit, err := conversation.NewReceive(env.DB, reg, down).Handle(ctx, sys, conversation.ReceiveParams{
+		ChannelID: chNoEdit.ID, From: "u-wecom", FromName: "WeComUser", Text: "hi",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replyNoEdit, err := conversation.NewReply(env.DB, down).Handle(ctx, subAlice, recNoEdit.ConversationID, conversation.ReplyBody{Text: "收到"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conversation.NewDeliver(env.DB, reg, down).Job(ctx, conversation.Appended{
+		TenantID: tn.ID, ConversationID: recNoEdit.ConversationID, ItemID: replyNoEdit.ID, Seq: replyNoEdit.Seq,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := edit.Handle(ctx, subAlice, recNoEdit.ConversationID, replyNoEdit.ID, conversation.EditMessageBody{Text: "尝试编辑"}); !errors.Is(err, conversation.ErrMessageNotEditable) {
+		t.Fatalf("不支持编辑的渠道应返回 ErrMessageNotEditable：%v", err)
+	}
+
+	// 5. 内部聊天：作者可随时编辑，其他参与者不能编辑
 	chat, err := conversation.NewCreateDirectChat(env.DB, down).Handle(ctx, subOwner, conversation.CreateDirectChatParams{ParticipantID: alice.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -112,24 +226,17 @@ func TestEditMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	editedChat, err := edit.Handle(ctx, subAlice, chat.ID, msg.ID, "改过的消息")
+	editedChat, err := edit.Handle(ctx, subAlice, chat.ID, msg.ID, conversation.EditMessageBody{Text: "改过的消息"})
 	if err != nil || editedChat.Content.Text != "改过的消息" || editedChat.Revision != 1 {
-		t.Fatalf("内部聊天消息编辑：%+v %v", editedChat, err)
+		t.Fatalf("内部聊天消息编辑失败：%+v err=%v", editedChat, err)
 	}
-	if _, err := edit.Handle(ctx, subOwner, chat.ID, msg.ID, "别人改的"); !errors.Is(err, conversation.ErrMessageNotAuthor) {
-		t.Fatalf("其他参与者不能编辑：%v", err)
-	}
-
-	// 6. 内部聊天的消息超过 15 分钟不能再编辑
-	if _, err := env.DB.NewRaw("UPDATE timeline_items SET created_at = ? WHERE id = ?", time.Now().UTC().Add(-20*time.Minute), msg.ID).Exec(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := edit.Handle(ctx, subAlice, chat.ID, msg.ID, "太晚了"); !errors.Is(err, conversation.ErrMessageEditWindow) {
-		t.Fatalf("超过时间窗应被拒绝：%v", err)
+	if _, err := edit.Handle(ctx, subOwner, chat.ID, msg.ID, conversation.EditMessageBody{Text: "别人改"}); !errors.Is(err, conversation.ErrMessageNotAuthor) {
+		t.Fatalf("其他参与者不应编辑他人内部聊天消息：%v", err)
 	}
 }
 
-func TestEditPreviewSyncOnEditSinkAndChatExternalNotes(t *testing.T) {
+// TestEditPreviewSyncAndOnEditSink 验证编辑后清理旧译文缓存、触发 OnEdit 下游并同步聊天列表预览。
+func TestEditPreviewSyncAndOnEditSink(t *testing.T) {
 	t.Parallel()
 	env := apptest.New(t)
 	ctx := context.Background()
@@ -151,7 +258,6 @@ func TestEditPreviewSyncOnEditSinkAndChatExternalNotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	aliceID := alice.ID
 	subOwner := identity.Subject{Type: member.Type, ID: tn.OwnerID, Tenant: tn.ID, Permissions: auth.WithBase(auth.Owner.Permissions)}
 	subAlice := identity.Subject{Type: member.Type, ID: alice.ID, Tenant: tn.ID, Permissions: auth.WithBase(auth.RolePermissions(auth.ScopeAll, nil))}
 
@@ -160,9 +266,8 @@ func TestEditPreviewSyncOnEditSinkAndChatExternalNotes(t *testing.T) {
 		Sinks: []conversation.Sink{{Topic: onEditTopic, OnEdit: true}},
 		Roles: env.Roles,
 	}
-	edit := conversation.NewEditMessage(env.DB, down)
+	edit := conversation.NewEditMessage(env.DB, channel.DefaultRegistry(), down)
 
-	// 1. 内部单聊发送消息后写入译文缓存，随后编辑：列表 Preview 更新为最新正文、旧译文清除、OnEdit Sink 入队
 	chat, err := conversation.NewCreateDirectChat(env.DB, down).Handle(ctx, subOwner, conversation.CreateDirectChatParams{ParticipantID: alice.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +282,7 @@ func TestEditPreviewSyncOnEditSinkAndChatExternalNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	beforeJobs := len(queuetest.Pending(t, env.DB, onEditTopic))
-	if _, err := edit.Handle(ctx, subAlice, chat.ID, chatMsg.ID, "更新后的列表预览正文"); err != nil {
+	if _, err := edit.Handle(ctx, subAlice, chat.ID, chatMsg.ID, conversation.EditMessageBody{Text: "更新后的列表预览正文"}); err != nil {
 		t.Fatal(err)
 	}
 	afterJobs := queuetest.Pending(t, env.DB, onEditTopic)
@@ -194,42 +299,5 @@ func TestEditPreviewSyncOnEditSinkAndChatExternalNotes(t *testing.T) {
 	chats, err := conversation.NewListChats(env.DB).Handle(ctx, subOwner, &conversation.ListChatsInput{})
 	if err != nil || len(chats.Items) != 1 || chats.Items[0].Preview != "更新后的列表预览正文" {
 		t.Fatalf("聊天列表预览应同步最新编辑正文：%+v %v", chats.Items, err)
-	}
-
-	// 2. 外部商务聊天（ChatExternal）中的内部备注允许作者编辑，对外消息禁止直接编辑
-	bizCh := &channel.Channel{
-		ID: "019a0000-0000-7000-8000-000000000201", TenantID: tn.ID, Kind: channel.BusinessLink,
-		Name: "Alice 商务链接", Settings: map[string]any{}, OwnerMemberID: &aliceID, Enabled: true,
-	}
-	if _, err := env.DB.NewInsert().Model(bizCh).Exec(ctx); err != nil {
-		t.Fatal(err)
-	}
-	reg := channel.DefaultRegistry()
-	reg[channel.BusinessLink] = channel.TestConnector{}
-	recBiz, err := conversation.NewReceive(env.DB, reg, down).Handle(ctx, sys, conversation.ReceiveParams{
-		ChannelID: bizCh.ID, From: "visitor:p-edit", FromName: "Partner", Text: "Need B2B quote",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	extMsg, err := conversation.NewSendChatMessage(env.DB, down).Handle(ctx, subAlice, recBiz.ConversationID, conversation.SendChatMessageBody{
-		Text: "Sent to partner",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := edit.Handle(ctx, subAlice, recBiz.ConversationID, extMsg.ID, "不能改"); !errors.Is(err, conversation.ErrMessageNotEditable) {
-		t.Fatalf("外部商务聊天发给客户的消息不能直接编辑：%v", err)
-	}
-	bizNote, err := conversation.NewSendChatMessage(env.DB, down).Handle(ctx, subAlice, recBiz.ConversationID, conversation.SendChatMessageBody{
-		Text: "商务内部备注初稿",
-		Note: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	editedBizNote, err := edit.Handle(ctx, subAlice, recBiz.ConversationID, bizNote.ID, "商务内部备注定稿")
-	if err != nil || editedBizNote.Content.Text != "商务内部备注定稿" || editedBizNote.Revision != 1 {
-		t.Fatalf("外部商务聊天中的内部备注应允许作者编辑：%v %+v", err, editedBizNote)
 	}
 }

@@ -56,25 +56,28 @@ func LoadSearchDocs(ctx context.Context, tx bun.IDB, key string) ([]ItemSearchDo
 	if !it.Searchable() {
 		return nil, nil
 	}
-	recalled, err := tx.NewSelect().Table("message_recalls").Where("item_id = ?", it.ID).Exists(ctx)
+	deleted, err := tx.NewSelect().Table("message_deletions").Where("item_id = ?", it.ID).Exists(ctx)
 	if err != nil {
-		return nil, errors.Wrap(err, "check message recall for search")
+		return nil, errors.Wrap(err, "check message deletion for search")
 	}
-	if recalled {
+	if deleted {
 		return nil, nil
 	}
 
-	// 编辑过的消息按最新一版正文索引
+	// 编辑过的消息按最新一版正文和原文索引
 	var revision struct {
-		Text string `bun:"text"`
+		Text         string `bun:"text"`
+		OriginalText string `bun:"original_text"`
+		Language     string `bun:"language"`
 	}
-	if err := tx.NewSelect().Table("message_revisions").Column("text").
-		Where("item_id = ?", it.ID).OrderExpr("revision DESC").Limit(1).Scan(ctx, &revision); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, errors.Wrap(err, "load message revision for search")
-	}
-	if revision.Text != "" {
+	err = tx.NewSelect().Table("message_revisions").Column("text", "original_text", "language").
+		Where("item_id = ?", it.ID).OrderExpr("revision DESC").Limit(1).Scan(ctx, &revision)
+	if err == nil {
 		it.Content.Text = revision.Text
-		it.Content.Original = ""
+		it.Content.Original = revision.OriginalText
+		it.Content.Language = revision.Language
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.Wrap(err, "load message revision for search")
 	}
 
 	doc := ItemSearchDoc{

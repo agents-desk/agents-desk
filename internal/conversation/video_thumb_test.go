@@ -62,8 +62,8 @@ func (*rtConnector) Capabilities() channel.Capabilities {
 	}
 }
 
-func (*rtConnector) Send(_ context.Context, m channel.Outgoing) (string, bool, error) {
-	return "rt-" + m.ItemID, true, nil
+func (*rtConnector) Send(_ context.Context, m channel.Outgoing) (channel.SendResult, error) {
+	return channel.SendResult{ExternalID: "rt-" + m.ItemID, Delivered: true}, nil
 }
 
 // TestVideoThumbGeneration 验证视频附件缺少封面时在事务中入队、worker 提取封面并回填宽高/时长、

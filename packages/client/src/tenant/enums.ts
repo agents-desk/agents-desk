@@ -62,6 +62,14 @@ export const enums = {
       "zh-CN": { customer: "外部客户", partner: "商务", internal: "内部员工" },
     },
   },
+  ChannelDeleteScope: {
+    prefix: "channel.delete_scope",
+    values: ["everyone", "self"],
+    labels: {
+      "en": { everyone: "Delete for everyone", self: "Delete for me" },
+      "zh-CN": { everyone: "同时为对方/所有人删除", self: "仅对自己删除" },
+    },
+  },
   ChannelKind: {
     prefix: "channel.kind",
     values: ["test", "widget", "telegram", "wecom", "business_link", "telegram_account"],
