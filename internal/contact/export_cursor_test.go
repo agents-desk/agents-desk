@@ -17,6 +17,7 @@ import (
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/auth"
+	"agents-desk/internal/channel"
 	"agents-desk/internal/contact"
 	"agents-desk/internal/member"
 	"agents-desk/internal/tag"
@@ -53,7 +54,7 @@ func TestContactExportCursorPagination(t *testing.T) {
 			ID:           uuid.Must(uuid.NewV7()).String(),
 			TenantID:     tn.ID,
 			Number:       int64(i + 1),
-			Kind:         contact.Lead,
+			Audiences:    []channel.Audience{channel.AudienceCustomer},
 			Name:         fmt.Sprintf("客户-%04d", i+1),
 			Attributes:   map[string]any{},
 			NotesDerived: map[string]any{},

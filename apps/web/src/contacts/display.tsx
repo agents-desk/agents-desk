@@ -1,22 +1,48 @@
-import type { ContactKind } from "@agents-desk/client/tenant"
-import { Avatar } from "@mantine/core"
+import type { ChannelAudience } from "@agents-desk/client/tenant"
+import { Avatar, Badge } from "@mantine/core"
 import { IconUser } from "@tabler/icons-react"
 import type { useT } from "@go-tenon/ui"
 import type { ReactNode } from "react"
 
-/** contactKindColor 按联系人类型返回统一的主题徽标色板名。 */
-export const contactKindColor: Record<ContactKind, string> = {
-  user: "bright-blue",
-  internal: "green",
-  lead: "gray",
-}
-
-/** ContactLabel 是展示联系人名字和头像所需的最小字段集合，兼容 ContactSummary 和 ContactDTO。 */
+/** ContactLabel 是展示联系人名字、头像与关系域徽标所需的最小字段集合，兼容 ContactSummary 和 ContactDTO。 */
 export interface ContactLabel {
   id?: string
   number?: number
   name?: string
   email?: string
+  audiences?: ChannelAudience[]
+  verified?: boolean
+}
+
+/** ContactBadges 按联系人的正交关系域与强认证状态渲染对应主题徽标（支持一人多域同时展示）。 */
+export function ContactBadges({ contact, t }: { contact: { audiences?: ChannelAudience[]; verified?: boolean }; t: ReturnType<typeof useT> }): ReactNode {
+  const audiences = contact.audiences && contact.audiences.length > 0 ? contact.audiences : (["customer"] as ChannelAudience[])
+  return (
+    <>
+      {audiences.map((aud) => {
+        if (aud === "customer") {
+          const verified = Boolean(contact.verified)
+          return (
+            <Badge key={aud} size="xs" variant="light" color={verified ? "bright-blue" : "gray"} style={{ flex: "none" }}>
+              {t(verified ? "contacts.badge_user" : "contacts.badge_lead")}
+            </Badge>
+          )
+        }
+        if (aud === "partner") {
+          return (
+            <Badge key={aud} size="xs" variant="light" color="brand" style={{ flex: "none" }}>
+              {t("contacts.badge_partner")}
+            </Badge>
+          )
+        }
+        return (
+          <Badge key={aud} size="xs" variant="light" color="green" style={{ flex: "none" }}>
+            {t("contacts.badge_internal")}
+          </Badge>
+        )
+      })}
+    </>
+  )
 }
 
 /** AVATAR_COLORS 是主题预设的彩色色板：按联系人编号或 ID 稳定映射，每位匿名访客有自己的颜色。 */

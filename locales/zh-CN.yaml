@@ -199,9 +199,6 @@ blockip.blocked: 你的 IP 地址已被禁止访问
 blockip.invalid_cidr: IP 地址或 CIDR 网段格式无效
 blockip.not_found: IP 黑名单规则不存在
 blockip.duplicate: 该 IP 地址或网段已在黑名单中
-contact.kind.user: 用户
-contact.kind.lead: 线索
-contact.kind.internal: 内部联系人
 contact.sort.recent: 最近活跃
 contact.sort.created: 创建时间
 

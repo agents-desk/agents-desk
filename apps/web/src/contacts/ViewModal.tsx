@@ -1,7 +1,7 @@
-import type { ContactKind, ContactSort, ContactViewConfig, ContactViewDTO, ContactViewSummary, SavedviewScope } from "@agents-desk/client/tenant"
+import type { ChannelAudience, ContactSort, ContactViewConfig, ContactViewDTO, ContactViewSummary, SavedviewScope } from "@agents-desk/client/tenant"
 import { Button, Group, Modal, SegmentedControl, Select, Stack, TextInput } from "@mantine/core"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { notifyError, notifySuccess, useCan, useLanguage, useT } from "@go-tenon/ui"
+import { notifyError, notifySuccess, useCan, useT } from "@go-tenon/ui"
 import { type ReactNode, useEffect, useState } from "react"
 import { kit, tenantApi } from "../api"
 import { useTags } from "../inbox/data"
@@ -22,7 +22,6 @@ export function ContactViewModal({
   onSaved?: (v: ContactViewDTO) => void
 }): ReactNode {
   const t = useT()
-  const ui = useLanguage()
   const can = useCan()
   const canManageShared = can("views:manage")
   const queryClient = useQueryClient()
@@ -31,7 +30,8 @@ export function ContactViewModal({
 
   const [name, setName] = useState("")
   const [scope, setScope] = useState<SavedviewScope>("personal")
-  const [kind, setKind] = useState<ContactKind | "">("")
+  const [audience, setAudience] = useState<ChannelAudience | "">("")
+  const [verified, setVerified] = useState<"" | "true" | "false">("")
   const [q, setQ] = useState("")
   const [language, setLanguage] = useState("")
   const [channelId, setChannelId] = useState("")
@@ -43,7 +43,8 @@ export function ContactViewModal({
     const cfg = editing?.config ?? initialConfig
     setName(editing?.name ?? "")
     setScope(editing?.scope ?? "personal")
-    setKind(cfg?.kind ?? "")
+    setAudience(cfg?.audience ?? "")
+    setVerified(cfg?.verified === true ? "true" : cfg?.verified === false ? "false" : "")
     setQ(cfg?.q ?? "")
     setLanguage(cfg?.language ?? "")
     setChannelId(cfg?.channel_id ?? "")
@@ -52,7 +53,8 @@ export function ContactViewModal({
   }, [opened, editing, initialConfig])
 
   const buildConfig = (): ContactViewConfig => ({
-    kind: kind || undefined,
+    audience: audience || undefined,
+    verified: verified === "true" ? true : verified === "false" ? false : undefined,
     q: q.trim() || undefined,
     language: language || undefined,
     channel_id: channelId || undefined,
@@ -78,7 +80,11 @@ export function ContactViewModal({
     onError: (err) => notifyError(err),
   })
 
-  const kindOptions = kit.enums.ContactKind.values.map((v) => ({ value: v, label: kit.label("ContactKind", v) }))
+  const audienceOptions = kit.enums.ChannelAudience.values.map((v) => ({ value: v, label: kit.label("ChannelAudience", v) }))
+  const verifiedOptions = [
+    { value: "true", label: t("contacts.verified_yes") },
+    { value: "false", label: t("contacts.verified_no") },
+  ]
   const activeLanguages = summary.data?.languages ?? []
   const channelOptions = (summary.data?.channels ?? []).map((ch) => ({ value: ch.id, label: ch.name }))
   const tagOptions = tags.map((tg) => ({ value: tg.id, label: tg.name }))
@@ -109,11 +115,19 @@ export function ContactViewModal({
         )}
         <Select
           label={t("contacts.col_kind")}
-          placeholder={t("contacts.filter_kind")}
+          placeholder={t("contacts.filter_audience")}
           clearable
-          data={kindOptions}
-          value={kind || null}
-          onChange={(v) => setKind((v as ContactKind) || "")}
+          data={audienceOptions}
+          value={audience || null}
+          onChange={(v) => setAudience((v as ChannelAudience) || "")}
+        />
+        <Select
+          label={t("contacts.filter_verified")}
+          placeholder={t("contacts.filter_verified")}
+          clearable
+          data={verifiedOptions}
+          value={verified || null}
+          onChange={(v) => setVerified((v as "" | "true" | "false") || "")}
         />
         <TextInput
           label={t("contacts.view_keyword")}

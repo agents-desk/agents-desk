@@ -48,13 +48,13 @@ func NewListTicketsForContact(db *bun.DB) *ListTicketsForContact {
 }
 
 // Handle 返回联系人 sub 在工作区中关联到的客户可见（visibility=all）工单，按最近活动倒序排列，最多 50 条。
-// 已登录用户（contact.User）以 contact_id 为主体跨渠道可见全部关联工单，不限定当前插件渠道；
-// 访客线索（contact.Lead）仅返回与当前渠道 channelID 会话关联的工单。
+// 已强认证联系人（external_user_id 非空）以 contact_id 为主体跨渠道可见全部关联工单；
+// 未认证访客仅返回与当前渠道 channelID 会话关联的工单。
 func (a *ListTicketsForContact) Handle(ctx context.Context, sub identity.Subject, channelID string) ([]ContactTicketDTO, error) {
 	if sub.Type != contact.Type {
 		return nil, ErrForbidden.New()
 	}
-	kind, contactLang, exists, err := contactKindAndLangOf(ctx, a.db, sub)
+	verified, contactLang, exists, err := contactVerifiedAndLangOf(ctx, a.db, sub)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func (a *ListTicketsForContact) Handle(ctx context.Context, sub identity.Subject
 		Join("JOIN tickets tk ON tk.conversation_id = conversation.id").
 		Where("conversation.tenant_id = ? AND conversation.kind = ? AND tk.visibility = ?", sub.Tenant, Ticket, tickettype.VisibilityAll).
 		Where("EXISTS (SELECT 1 FROM ticket_targets tc WHERE tc.tenant_id = ? AND tc.ticket_id = conversation.id AND tc.contact_id = ?)", sub.Tenant, sub.ID)
-	if kind != contact.User {
+	if !verified {
 		q = q.Where("EXISTS (SELECT 1 FROM conversations sc WHERE sc.tenant_id = ? AND sc.kind = ? AND sc.contact_id = ? AND sc.channel_id = ?)",
 			sub.Tenant, Service, sub.ID, channelID)
 	}
@@ -94,7 +94,7 @@ func (a *GetTicketForContact) Handle(ctx context.Context, sub identity.Subject, 
 	if sub.Type != contact.Type {
 		return nil, ErrForbidden.New()
 	}
-	kind, contactLang, exists, err := contactKindAndLangOf(ctx, a.db, sub)
+	verified, contactLang, exists, err := contactVerifiedAndLangOf(ctx, a.db, sub)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +107,7 @@ func (a *GetTicketForContact) Handle(ctx context.Context, sub identity.Subject, 
 		Join("JOIN tickets tk ON tk.conversation_id = conversation.id").
 		Where("conversation.id = ? AND conversation.tenant_id = ? AND conversation.kind = ? AND tk.visibility = ?", id, sub.Tenant, Ticket, tickettype.VisibilityAll).
 		Where("EXISTS (SELECT 1 FROM ticket_targets tc WHERE tc.tenant_id = ? AND tc.ticket_id = conversation.id AND tc.contact_id = ?)", sub.Tenant, sub.ID)
-	if kind != contact.User {
+	if !verified {
 		q = q.Where("EXISTS (SELECT 1 FROM conversations sc WHERE sc.tenant_id = ? AND sc.kind = ? AND sc.contact_id = ? AND sc.channel_id = ?)",
 			sub.Tenant, Service, sub.ID, channelID)
 	}
@@ -148,26 +148,26 @@ func (a *GetTicketForContact) Handle(ctx context.Context, sub identity.Subject, 
 	}, nil
 }
 
-// contactKindOf 查询联系人 sub 的类型（user 或 lead）；联系人不存在时返回 exists=false。
-func contactKindOf(ctx context.Context, db bun.IDB, sub identity.Subject) (contact.Kind, bool, error) {
-	kind, _, ok, err := contactKindAndLangOf(ctx, db, sub)
-	return kind, ok, err
+// contactVerifiedOf 查询联系人 sub 是否已强认证（external_user_id 非空）；联系人不存在时返回 exists=false。
+func contactVerifiedOf(ctx context.Context, db bun.IDB, sub identity.Subject) (bool, bool, error) {
+	verified, _, ok, err := contactVerifiedAndLangOf(ctx, db, sub)
+	return verified, ok, err
 }
 
-// contactKindAndLangOf 查询联系人 sub 的类型（user 或 lead）与语言；联系人不存在时返回 exists=false。
-func contactKindAndLangOf(ctx context.Context, db bun.IDB, sub identity.Subject) (contact.Kind, string, bool, error) {
+// contactVerifiedAndLangOf 查询联系人 sub 的强认证状态与语言；联系人不存在时返回 exists=false。
+func contactVerifiedAndLangOf(ctx context.Context, db bun.IDB, sub identity.Subject) (bool, string, bool, error) {
 	var row struct {
-		Kind     contact.Kind `bun:"kind"`
-		Language string       `bun:"language"`
+		ExternalUserID string `bun:"external_user_id"`
+		Language       string `bun:"language"`
 	}
-	err := db.NewSelect().Table("contacts").Column("kind", "language").Where("id = ? AND tenant_id = ?", sub.ID, sub.Tenant).Scan(ctx, &row)
+	err := db.NewSelect().Table("contacts").Column("external_user_id", "language").Where("id = ? AND tenant_id = ?", sub.ID, sub.Tenant).Scan(ctx, &row)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", false, nil
+		return false, "", false, nil
 	}
 	if err != nil {
-		return "", "", false, errors.Wrap(err, "load contact kind and language")
+		return false, "", false, errors.Wrap(err, "load contact verification and language")
 	}
-	return row.Kind, row.Language, true, nil
+	return row.ExternalUserID != "", row.Language, true, nil
 }
 
 // toContactTicketDTOs 批量组装客户侧工单摘要：读取工单元数据、类型名与最新公开进度，并优先按 contactLang 展示对应译文。

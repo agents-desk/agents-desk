@@ -20,14 +20,15 @@ import (
 type ContactDTO struct {
 	ID                string                `json:"id"`
 	Number            int64                 `json:"number" doc:"联系人在工作区内的递增编号，从 1 开始"`
-	Kind              Kind                  `json:"kind"`
+	Audiences         []channel.Audience    `json:"audiences" nullable:"false" doc:"联系人的业务关系域集合（customer 客户、partner 商务、internal 内部员工）"`
+	Verified          bool                  `json:"verified" doc:"是否已通过强身份认证（绑定了业务用户编号）"`
 	MemberID          *string               `json:"member_id,omitempty" doc:"内部联系人关联的工作区成员 ID"`
 	OrganizationID    *string               `json:"organization_id,omitempty" doc:"关联的客户公司/组织 ID"`
 	Organization      *organization.Summary `json:"organization,omitempty" doc:"关联的客户公司/组织概要"`
 	Name              string                `json:"name"`
 	Company           string                `json:"company" doc:"联系人所属公司或组织名称"`
 	Email             string                `json:"email"`
-	ExternalUserID    string                `json:"external_user_id,omitempty" doc:"产品后端传来的用户编号；线索为空"`
+	ExternalUserID    string                `json:"external_user_id,omitempty" doc:"产品后端传来的用户编号；未强认证时为空"`
 	Language          string                `json:"language" doc:"客户的语言（BCP 47），按最近几条消息识别或成员手动设置"`
 	LanguageManual    bool                  `json:"language_manual" doc:"语言是成员手动设置的：收到的消息不再改它"`
 	Location          string                `json:"location" doc:"所在地"`
@@ -50,6 +51,7 @@ type ContactDTO struct {
 type IdentityDTO struct {
 	Channel    channel.Summary `json:"channel" doc:"所属渠道"`
 	ExternalID string          `json:"external_id" doc:"在该渠道中的外部编号"`
+	Verified   bool            `json:"verified" doc:"该渠道身份是否经过强身份认证"`
 	CreatedAt  time.Time       `json:"created_at"`
 }
 
@@ -64,7 +66,7 @@ type ContactDetailOutput struct {
 	Body ContactDetailDTO
 }
 
-// toDTOs 把一批联系人转换为接口中的形式，并一次查出每个联系人对 sub 可见的会话数。
+// toDTOs 把一批联系人转换为接口中的形式，并一次查出每个联系人对 sub 可见的会话数（含服务型会话与外部商务聊天）。
 func toDTOs(ctx context.Context, db bun.IDB, sub identity.Subject, rows []Contact) ([]ContactDTO, error) {
 	out := make([]ContactDTO, len(rows))
 	if len(rows) == 0 {
@@ -91,7 +93,7 @@ func toDTOs(ctx context.Context, db bun.IDB, sub identity.Subject, rows []Contac
 	err = visibleConversations(
 		db.NewSelect().TableExpr("conversations AS conv").
 			Column("conv.contact_id").ColumnExpr("count(*) AS count").
-			Where("conv.tenant_id = ? AND conv.kind = 'service' AND conv.spam_at IS NULL AND conv.contact_id IN (?)", sub.Tenant, bun.In(ids)),
+			Where("conv.tenant_id = ? AND conv.kind IN ('service', 'chat') AND conv.spam_at IS NULL AND conv.contact_id IN (?)", sub.Tenant, bun.In(ids)),
 		sub,
 	).Group("conv.contact_id").Scan(ctx, &counts)
 	if err != nil {
@@ -119,8 +121,8 @@ func toDTOs(ctx context.Context, db bun.IDB, sub identity.Subject, rows []Contac
 			}
 		}
 		out[i] = ContactDTO{
-			ID: c.ID, Number: c.Number, Kind: c.Kind, MemberID: c.MemberID,
-			OrganizationID: c.OrganizationID, Organization: orgSummary,
+			ID: c.ID, Number: c.Number, Audiences: normalizeAudiences(c.Audiences...), Verified: c.IsVerified(),
+			MemberID: c.MemberID, OrganizationID: c.OrganizationID, Organization: orgSummary,
 			Name: c.Name, Company: c.Company, Email: c.Email, ExternalUserID: c.ExternalUserID,
 			Language: c.Language, LanguageManual: c.LanguageManual,
 			Location: c.Location, TimeZone: c.TimeZone, Referrer: c.Referrer, Notes: c.Notes,
@@ -204,7 +206,7 @@ func loadDetail(ctx context.Context, db bun.IDB, sub identity.Subject, c *Contac
 		if !ok {
 			ch = channel.Summary{ID: id.ChannelID}
 		}
-		identities = append(identities, IdentityDTO{Channel: ch, ExternalID: id.ExternalID, CreatedAt: id.CreatedAt})
+		identities = append(identities, IdentityDTO{Channel: ch, ExternalID: id.ExternalID, Verified: id.Verified, CreatedAt: id.CreatedAt})
 	}
 	return &ContactDetailDTO{ContactDTO: dtos[0], Identities: identities}, nil
 }

@@ -127,8 +127,8 @@ export function CollectEmailCard({ conversationId, color }: { conversationId?: s
     )
   }
 
-  // 已登录用户无需通过访客表单留邮箱
-  if (contact && contact.kind !== "lead") {
+  // 已强认证用户无需通过访客表单留邮箱
+  if (contact?.verified) {
     return null
   }
 

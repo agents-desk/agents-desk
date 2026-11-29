@@ -5,7 +5,7 @@ import { IconLink, IconSearch } from "@tabler/icons-react"
 import { notifyError, notifySuccess, useT } from "@go-tenon/ui"
 import { type ReactNode, useEffect, useState } from "react"
 import { kit, tenantApi } from "../api"
-import { contactDisplayName, contactKindColor } from "../contacts/display"
+import { ContactBadges, contactDisplayName } from "../contacts/display"
 
 /** LinkContactModalProps 是在工单页关联受影响客户弹窗的设置。 */
 interface LinkContactModalProps {
@@ -82,9 +82,7 @@ export function LinkContactModal({ opened, ticketId, linkedContactIds, onClose }
                     <Text size="sm" fw={500} truncate style={{ flex: 1, minWidth: 0 }}>
                       {contactDisplayName(ct, t)}
                     </Text>
-                    <Badge size="xs" variant="light" color={contactKindColor[ct.kind]} style={{ flex: "none" }}>
-                      {kit.label("ContactKind", ct.kind)}
-                    </Badge>
+                    <ContactBadges contact={ct} t={t} />
                     <IconLink size={14} color="var(--tn-muted)" style={{ flex: "none" }} />
                   </Group>
                   {ct.email && (

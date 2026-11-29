@@ -148,11 +148,7 @@ func (a *Receive) Handle(ctx context.Context, sub identity.Subject, p ReceivePar
 
 // receiveDirectService 在事务 tx 中写入公共服务渠道的 1:1 单聊消息。
 func (a *Receive) receiveDirectService(ctx context.Context, tx database.Tx, sub identity.Subject, ch *channel.Channel, p ReceiveParams) (*Received, error) {
-	defaultKind := contact.Lead
-	if ch.EffectiveAudience() == channel.AudienceInternal {
-		defaultKind = contact.Internal
-	}
-	person, _, err := contact.ResolveIdentityWithKind(ctx, tx, sub.Tenant, ch.ID, p.From, defaultKind, contact.Profile{Name: p.FromName})
+	person, _, err := contact.ResolveIdentityForAudience(ctx, tx, sub.Tenant, ch.ID, p.From, ch.EffectiveAudience(), contact.Profile{Name: p.FromName})
 	if err != nil {
 		return nil, err
 	}
@@ -374,13 +370,13 @@ func (a *Receive) previous(ctx context.Context, sub identity.Subject, p ReceiveP
 }
 
 // conversationForContact 在事务 tx 中为联系人 person 找到当前服务对象域下要归入的服务型会话并加行锁。
-// 已认证用户（contact.User）与内部联系人（contact.Internal）在同服务域内跨渠道合并；访客线索（contact.Lead）按本渠道归入。
+// 已强认证联系人（external_user_id 非空）与内部员工（含 internal 关系域）在同服务域内跨渠道合并；其余未认证联系人按本渠道归入。
 func (a *Receive) conversationForContact(ctx context.Context, tx bun.IDB, ch *channel.Channel, person *contact.Contact, at time.Time) (*Conversation, receiveServiceMeta, error) {
 	aud := ch.EffectiveAudience()
 	c := new(Conversation)
 	q := tx.NewSelect().Model(c).
 		Where("tenant_id = ? AND kind = ? AND audience = ? AND contact_id = ? AND spam_at IS NULL", ch.TenantID, Service, aud, person.ID)
-	if person.Kind == contact.Lead {
+	if !person.IsVerified() && !person.IsInternal() {
 		q = q.Where("channel_id = ?", ch.ID)
 	}
 	err := q.OrderExpr("last_message_at DESC, id DESC").Limit(1).For("UPDATE").Scan(ctx)
@@ -587,7 +583,7 @@ func (a *Receive) receiveExternalChat(ctx context.Context, tx database.Tx, sub i
 			}
 		}
 	} else if !p.FromOwner || strings.TrimSpace(p.From) != "" {
-		person, contactCreated, err = contact.ResolveIdentity(ctx, tx, sub.Tenant, ch.ID, p.From, contact.Profile{Name: p.FromName})
+		person, contactCreated, err = contact.ResolveIdentityForAudience(ctx, tx, sub.Tenant, ch.ID, p.From, ch.EffectiveAudience(), contact.Profile{Name: p.FromName})
 		if err != nil {
 			return nil, err
 		}

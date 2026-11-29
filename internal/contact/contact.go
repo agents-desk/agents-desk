@@ -1,24 +1,23 @@
-// Package contact 是联系人：和工作区沟通的外部的人，以及他们在各个渠道中的身份。
+// Package contact 是联系人：和工作区沟通的自然人档案，以及他们在各个渠道中的身份。
 package contact
 
 import (
 	"context"
 	"database/sql"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/danielgtaylor/huma/v2"
 	"github.com/uptrace/bun"
 
-	"github.com/go-tenon/tenon/v2/contract"
 	"github.com/go-tenon/tenon/v2/database"
-	"github.com/go-tenon/tenon/v2/enum"
 	"github.com/go-tenon/tenon/v2/errorx"
 	"github.com/go-tenon/tenon/v2/identity"
 
 	"agents-desk/internal/attribute"
+	"agents-desk/internal/channel"
 	"agents-desk/internal/lang"
 	"agents-desk/internal/organization"
 	"agents-desk/internal/tag"
@@ -38,7 +37,7 @@ var (
 	ErrInvalidTimeZone = errorx.Define(errorx.InvalidArgument, "contact.invalid_time_zone")
 	// ErrForbidden 是调用者不能修改这位联系人。
 	ErrForbidden = errorx.Define(errorx.PermissionDenied, "contact.forbidden")
-	// ErrNotLead 是已登录用户的邮箱由产品后端签名提供，不能通过访客表单修改。
+	// ErrNotLead 是已认证用户的邮箱由产品后端签名提供，不能通过访客表单修改。
 	ErrNotLead = errorx.Define(errorx.PermissionDenied, "contact.not_lead")
 	// ErrMergeSelf 是不能把联系人合并到他自己。
 	ErrMergeSelf = errorx.Define(errorx.InvalidArgument, "contact.merge_self")
@@ -50,54 +49,93 @@ var (
 	ErrBlocked = errorx.Define(errorx.PermissionDenied, "contact.blocked")
 )
 
-// Kind 是联系人的类型。
-type Kind string
+// audienceOrder 定义关系域的规范输出顺序，保证数据库存储、比较与接口返回一致。
+var audienceOrder = []channel.Audience{
+	channel.AudienceCustomer,
+	channel.AudiencePartner,
+	channel.AudienceInternal,
+}
 
-const (
-	User     Kind = "user"     // 产品传来了身份的已登录外部客户
-	Lead     Kind = "lead"     // 以访客身份发起会话的外部客户
-	Internal Kind = "internal" // 经内部服务机器人单聊发起请求的内部联系人（员工），可关联工作区成员
-)
+// normalizeAudiences 规范化并去重关系域列表；为空时回退为客户域 customer。
+func normalizeAudiences(list ...channel.Audience) []channel.Audience {
+	has := make(map[channel.Audience]bool, len(list))
+	for _, a := range list {
+		switch a {
+		case channel.AudienceCustomer, channel.AudiencePartner, channel.AudienceInternal:
+			has[a] = true
+		}
+	}
+	out := make([]channel.Audience, 0, len(has))
+	for _, a := range audienceOrder {
+		if has[a] {
+			out = append(out, a)
+		}
+	}
+	if len(out) == 0 {
+		return []channel.Audience{channel.AudienceCustomer}
+	}
+	return out
+}
 
-// Kinds 是联系人的全部类型，显示文字是翻译文件中 contact.kind.<类型> 的消息。
-var Kinds = enum.New("contact.kind", enum.Item(User), enum.Item(Lead), enum.Item(Internal))
+// mergeAudiences 返回两个关系域集合的规范序并集，同时报告是否相对 base 发生了变化。
+func mergeAudiences(base, extra []channel.Audience) ([]channel.Audience, bool) {
+	all := make([]channel.Audience, 0, len(base)+len(extra))
+	all = append(all, base...)
+	all = append(all, extra...)
+	merged := normalizeAudiences(all...)
+	return merged, !slices.Equal(base, merged)
+}
 
-// Schema 让 OpenAPI 中的 Kind 只接受上面的取值，并带有显示文字。
-func (Kind) Schema(r huma.Registry) *huma.Schema { return contract.EnumSchema(r, Kinds) }
-
-// Contact 是一个联系人，属于一个工作区。
+// Contact 是一个自然人联系人，属于一个工作区。
+// 关系域由 Audiences（customer / partner / internal 集合）表示，强认证身份由 ExternalUserID 与 MemberID 表示。
 type Contact struct {
 	bun.BaseModel `bun:"table:contacts"`
 
 	ID string `bun:"id,pk"`
 	database.Timestamps
-	TenantID       string         `bun:"tenant_id,notnull"`
-	Number         int64          `bun:"number,notnull"` // 联系人在工作区内的递增编号，从 1 开始，创建后不变
-	Kind           Kind           `bun:"kind,notnull"`
-	MemberID       *string        `bun:"member_id"`       // 可选：内部联系人关联的工作区成员 ID
-	OrganizationID *string        `bun:"organization_id"` // 可选：关联的客户公司/组织 ID
-	Name           string         `bun:"name,notnull"`
-	Company        string         `bun:"company,notnull"` // 联系人所属公司或组织名称
-	Email          string         `bun:"email,notnull"`
-	ExternalUserID string         `bun:"external_user_id,notnull"` // 产品后端传来的用户编号；线索为空
-	Language       string         `bun:"language,notnull"`         // 客户的语言：按最近几条消息判断（conversation.PeerLanguage），或者成员手动设置的
-	LanguageManual bool           `bun:"language_manual,notnull"`  // 成员手动设置了 Language：收到的消息不再改它
-	Attributes     map[string]any `bun:"attributes,type:jsonb,notnull"`
-	Notes          string         `bun:"notes,notnull"`                    // 成员填写的联系人备注，跨会话持久可见
-	NotesDerived   map[string]any `bun:"notes_derived,type:jsonb,notnull"` // 联系人备注的派生翻译数据（源语言与按目标语言缓存的译文）
-	Location       string         `bun:"location,notnull"`                 // 所在地，例如“上海”“Mumbai”
-	TimeZone       string         `bun:"time_zone,notnull"`                // IANA 时区名，例如 Asia/Shanghai，用于显示对方当地时间
-	Referrer       string         `bun:"referrer,notnull"`                 // 首次访问的来源页面地址
-	LastSeenAt     *time.Time     `bun:"last_seen_at"`                     // 最近活跃或联系的时间
-	BlockedAt      *time.Time     `bun:"blocked_at"`                       // 拉黑时间，非空表示已拉黑
-	BlockedReason  string         `bun:"blocked_reason,notnull"`           // 拉黑原因说明
+	TenantID       string             `bun:"tenant_id,notnull"`
+	Number         int64              `bun:"number,notnull"`          // 联系人在工作区内的递增编号，从 1 开始，创建后不变
+	Audiences      []channel.Audience `bun:"audiences,array,notnull"` // 联系人的业务关系域集合（customer / partner / internal）
+	MemberID       *string            `bun:"member_id"`               // 可选：内部联系人关联的工作区成员 ID
+	OrganizationID *string            `bun:"organization_id"`         // 可选：关联的客户公司/组织 ID
+	Name           string             `bun:"name,notnull"`
+	Company        string             `bun:"company,notnull"` // 联系人所属公司或组织名称
+	Email          string             `bun:"email,notnull"`
+	ExternalUserID string             `bun:"external_user_id,notnull"` // 产品后端传来的用户编号；未强认证时为空
+	Language       string             `bun:"language,notnull"`         // 客户的语言：按最近几条消息判断（conversation.PeerLanguage），或者成员手动设置的
+	LanguageManual bool               `bun:"language_manual,notnull"`  // 成员手动设置了 Language：收到的消息不再改它
+	Attributes     map[string]any     `bun:"attributes,type:jsonb,notnull"`
+	Notes          string             `bun:"notes,notnull"`                    // 成员填写的联系人备注，跨会话持久可见
+	NotesDerived   map[string]any     `bun:"notes_derived,type:jsonb,notnull"` // 联系人备注的派生翻译数据（源语言与按目标语言缓存的译文）
+	Location       string             `bun:"location,notnull"`                 // 所在地，例如“上海”“Mumbai”
+	TimeZone       string             `bun:"time_zone,notnull"`                // IANA 时区名，例如 Asia/Shanghai，用于显示对方当地时间
+	Referrer       string             `bun:"referrer,notnull"`                 // 首次访问的来源页面地址
+	LastSeenAt     *time.Time         `bun:"last_seen_at"`                     // 最近活跃或联系的时间
+	BlockedAt      *time.Time         `bun:"blocked_at"`                       // 拉黑时间，非空表示已拉黑
+	BlockedReason  string             `bun:"blocked_reason,notnull"`           // 拉黑原因说明
+}
+
+// HasAudience 报告联系人是否属于关系域 a。
+func (c *Contact) HasAudience(a channel.Audience) bool {
+	return c != nil && slices.Contains(c.Audiences, a)
+}
+
+// IsVerified 报告联系人是否已通过强身份认证（绑定了业务用户编号）。
+func (c *Contact) IsVerified() bool {
+	return c != nil && c.ExternalUserID != ""
+}
+
+// IsInternal 报告联系人是否拥有内部员工关系域。
+func (c *Contact) IsInternal() bool {
+	return c.HasAudience(channel.AudienceInternal)
 }
 
 // Summary 是接口中联系人的概要，显示在会话中和聊天插件的会话响应里，包含可向客户展示的字段。
 type Summary struct {
 	ID             string                `json:"id"`
 	Number         int64                 `json:"number" doc:"联系人在工作区内的递增编号，从 1 开始"`
-	Kind           Kind                  `json:"kind"`
+	Audiences      []channel.Audience    `json:"audiences" nullable:"false" doc:"联系人的业务关系域集合（customer 客户、partner 商务、internal 内部员工）"`
+	Verified       bool                  `json:"verified" doc:"是否已通过强身份认证（绑定了业务用户编号）"`
 	MemberID       *string               `json:"member_id,omitempty" doc:"内部联系人关联的工作区成员 ID"`
 	OrganizationID *string               `json:"organization_id,omitempty" doc:"关联的客户公司/组织 ID"`
 	Organization   *organization.Summary `json:"organization,omitempty" doc:"关联的客户公司/组织概要"`
@@ -121,7 +159,8 @@ func (c *Contact) Summary() Summary {
 		attrs = map[string]any{}
 	}
 	return Summary{
-		ID: c.ID, Number: c.Number, Kind: c.Kind, MemberID: c.MemberID, OrganizationID: c.OrganizationID, Name: c.Name, Company: c.Company, Email: c.Email,
+		ID: c.ID, Number: c.Number, Audiences: normalizeAudiences(c.Audiences...), Verified: c.IsVerified(),
+		MemberID: c.MemberID, OrganizationID: c.OrganizationID, Name: c.Name, Company: c.Company, Email: c.Email,
 		Language: c.Language, LanguageManual: c.LanguageManual,
 		Location: c.Location, TimeZone: c.TimeZone,
 		BlockedAt: c.BlockedAt, BlockedReason: c.BlockedReason,
@@ -137,6 +176,7 @@ type Identity struct {
 	ChannelID  string    `bun:"channel_id,pk"`
 	ExternalID string    `bun:"external_id,pk"`
 	ContactID  string    `bun:"contact_id,notnull"`
+	Verified   bool      `bun:"verified,notnull"`
 	CreatedAt  time.Time `bun:"created_at,notnull"`
 }
 
@@ -150,18 +190,43 @@ type Profile struct {
 	Referrer string
 }
 
-// ResolveIdentity 在事务 tx 中按渠道 channelID 和外部编号 externalID 找到联系人；还没有时新建一个线索和他的渠道身份。
-// 新建时 created 为 true；已存在时按 p 补全时区和来源页面，并刷新最近活跃时间。
-func ResolveIdentity(ctx context.Context, tx bun.IDB, tenant, channelID, externalID string, p Profile) (c *Contact, created bool, err error) {
-	return ResolveIdentityWithKind(ctx, tx, tenant, channelID, externalID, Lead, p)
+// channelAudience 查询渠道 channelID 在工作区 tenant 中的有效服务对象域，查不到时回退为 customer。
+func channelAudience(ctx context.Context, db bun.IDB, tenant, channelID string) (channel.Audience, error) {
+	var ch struct {
+		Audience      channel.Audience `bun:"audience"`
+		OwnerMemberID *string          `bun:"owner_member_id"`
+	}
+	err := db.NewSelect().Table("channels").Column("audience", "owner_member_id").
+		Where("id = ? AND tenant_id = ?", channelID, tenant).Scan(ctx, &ch)
+	if errors.Is(err, sql.ErrNoRows) {
+		return channel.AudienceCustomer, nil
+	}
+	if err != nil {
+		return "", errors.Wrap(err, "load channel audience")
+	}
+	if ch.Audience != "" {
+		return ch.Audience, nil
+	}
+	if ch.OwnerMemberID != nil && *ch.OwnerMemberID != "" {
+		return channel.AudiencePartner, nil
+	}
+	return channel.AudienceCustomer, nil
 }
 
-// ResolveIdentityWithKind 在事务 tx 中按渠道 channelID 和外部编号 externalID 找到联系人；
-// 还没有时按 defaultKind（如 Lead 或 Internal）新建联系人和他的渠道身份。
-func ResolveIdentityWithKind(ctx context.Context, tx bun.IDB, tenant, channelID, externalID string, defaultKind Kind, p Profile) (c *Contact, created bool, err error) {
-	if defaultKind == "" {
-		defaultKind = Lead
+// ResolveIdentity 在事务 tx 中按渠道 channelID 和外部编号 externalID 找到联系人；还没有时按渠道所属关系域新建联系人和渠道身份。
+// 联系人已存在时把渠道关系域并入 audiences、按 p 补全缺失资料并刷新最近活跃时间；新建时 created 为 true。
+func ResolveIdentity(ctx context.Context, tx bun.IDB, tenant, channelID, externalID string, p Profile) (c *Contact, created bool, err error) {
+	aud, err := channelAudience(ctx, tx, tenant, channelID)
+	if err != nil {
+		return nil, false, err
 	}
+	return ResolveIdentityForAudience(ctx, tx, tenant, channelID, externalID, aud, p)
+}
+
+// ResolveIdentityForAudience 在事务 tx 中按渠道 channelID 和外部编号 externalID 找到联系人；
+// 还没有时按关系域 audience 新建未认证联系人和渠道身份，已存在时确保 audience 并入其关系域集合。
+func ResolveIdentityForAudience(ctx context.Context, tx bun.IDB, tenant, channelID, externalID string, audience channel.Audience, p Profile) (c *Contact, created bool, err error) {
+	auds := normalizeAudiences(audience)
 	at := database.Now()
 	var id Identity
 	err = tx.NewSelect().Model(&id).Where("channel_id = ? AND external_id = ?", channelID, externalID).Scan(ctx)
@@ -171,7 +236,7 @@ func ResolveIdentityWithKind(ctx context.Context, tx bun.IDB, tenant, channelID,
 		if err != nil {
 			return nil, false, err
 		}
-		if err := applySessionMeta(ctx, tx, c, p, at); err != nil {
+		if err := applySessionMeta(ctx, tx, c, auds, p, at); err != nil {
 			return nil, false, err
 		}
 		return c, false, nil
@@ -183,7 +248,7 @@ func ResolveIdentityWithKind(ctx context.Context, tx bun.IDB, tenant, channelID,
 		return nil, false, err
 	}
 	c = &Contact{
-		ID: database.NewID(), TenantID: tenant, Number: num, Kind: defaultKind,
+		ID: database.NewID(), TenantID: tenant, Number: num, Audiences: auds,
 		Name: strings.TrimSpace(p.Name), Company: strings.TrimSpace(p.Company), Email: strings.TrimSpace(p.Email),
 		Language: sanitizeLanguage(p.Language),
 		TimeZone: sanitizeTimeZone(p.TimeZone), Referrer: sanitizeReferrer(p.Referrer),
@@ -192,24 +257,36 @@ func ResolveIdentityWithKind(ctx context.Context, tx bun.IDB, tenant, channelID,
 	if _, err := tx.NewInsert().Model(c).Exec(ctx); err != nil {
 		return nil, false, errors.Wrap(err, "insert contact")
 	}
-	id = Identity{TenantID: tenant, ChannelID: channelID, ExternalID: externalID, ContactID: c.ID, CreatedAt: at}
+	id = Identity{TenantID: tenant, ChannelID: channelID, ExternalID: externalID, ContactID: c.ID, Verified: false, CreatedAt: at}
 	if _, err := tx.NewInsert().Model(&id).Exec(ctx); err != nil {
 		return nil, false, errors.Wrap(err, "insert contact identity")
 	}
 	return c, true, nil
 }
 
-// ResolveUser 在事务 tx 中按产品后端传来的用户编号 userID 找到工作区 tenant 中的用户，还没有时新建一个，并确保他在渠道
-// channelID 中有外部编号为 externalID 的身份。p 是产品传来的最新资料，非空的项写入联系人；渠道身份已经存在时用它对应的联系人。
+// ResolveUser 在事务 tx 中按产品后端传来的用户编号 userID 找到工作区 tenant 中的已认证联系人，还没有时新建一个，
+// 并确保他在渠道 channelID 中有外部编号为 externalID 的已验证身份。p 是产品传来的最新资料，非空的项写入联系人。
 func ResolveUser(ctx context.Context, tx bun.IDB, tenant, channelID, externalID, userID string, p Profile) (*Contact, error) {
+	aud, err := channelAudience(ctx, tx, tenant, channelID)
+	if err != nil {
+		return nil, err
+	}
+	auds := normalizeAudiences(aud)
 	at := database.Now()
 	var id Identity
-	err := tx.NewSelect().Model(&id).Where("channel_id = ? AND external_id = ?", channelID, externalID).Scan(ctx)
+	err = tx.NewSelect().Model(&id).Where("channel_id = ? AND external_id = ?", channelID, externalID).Scan(ctx)
 	var c *Contact
 	switch {
 	case err == nil:
 		if c, err = Find(ctx, tx, tenant, id.ContactID); err != nil {
 			return nil, err
+		}
+		if !id.Verified {
+			if _, err := tx.NewUpdate().Model((*Identity)(nil)).
+				Set("verified = ?", true).
+				Where("channel_id = ? AND external_id = ?", channelID, externalID).Exec(ctx); err != nil {
+				return nil, errors.Wrap(err, "mark contact identity verified")
+			}
 		}
 	case !errors.Is(err, sql.ErrNoRows):
 		return nil, errors.Wrap(err, "load contact identity")
@@ -222,7 +299,7 @@ func ResolveUser(ctx context.Context, tx bun.IDB, tenant, channelID, externalID,
 				return nil, err
 			}
 			c = &Contact{
-				ID: database.NewID(), TenantID: tenant, Number: num, Kind: User, ExternalUserID: userID,
+				ID: database.NewID(), TenantID: tenant, Number: num, Audiences: auds, ExternalUserID: userID,
 				Language: sanitizeLanguage(p.Language),
 				TimeZone: sanitizeTimeZone(p.TimeZone), Referrer: sanitizeReferrer(p.Referrer),
 				LastSeenAt: &at, Attributes: map[string]any{}, NotesDerived: map[string]any{},
@@ -237,13 +314,16 @@ func ResolveUser(ctx context.Context, tx bun.IDB, tenant, channelID, externalID,
 		} else if err != nil {
 			return nil, errors.Wrap(err, "load user")
 		}
-		id = Identity{TenantID: tenant, ChannelID: channelID, ExternalID: externalID, ContactID: c.ID, CreatedAt: at}
-		if _, err := tx.NewInsert().Model(&id).On("CONFLICT DO NOTHING").Exec(ctx); err != nil {
+		id = Identity{TenantID: tenant, ChannelID: channelID, ExternalID: externalID, ContactID: c.ID, Verified: true, CreatedAt: at}
+		if _, err := tx.NewInsert().Model(&id).On("CONFLICT (channel_id, external_id) DO UPDATE SET verified = true").Exec(ctx); err != nil {
 			return nil, errors.Wrap(err, "insert contact identity")
 		}
 	}
-	// 产品传来的资料是最新的；时区按最新上报更新，来源页面只在空时补齐
+	// 产品传来的资料是最新的；关系域取并集，时区按最新上报更新，来源页面只在空时补齐
 	var changed []string
+	if merged, diff := mergeAudiences(c.Audiences, auds); diff {
+		c.Audiences, changed = merged, append(changed, "audiences")
+	}
 	if p.Name != "" && p.Name != c.Name {
 		c.Name, changed = p.Name, append(changed, "name")
 	}
@@ -267,11 +347,12 @@ func ResolveUser(ctx context.Context, tx bun.IDB, tenant, channelID, externalID,
 }
 
 // LinkUser 在事务 tx 中把渠道 channelID 里的外部身份 externalID 关联到工作区 tenant 的产品用户 userID：
-//   - 渠道身份尚未存在时，按 userID 查找或新建用户并绑定该渠道身份；
-//   - 渠道身份已存在且原为线索时，查找或新建目标用户，调用可选 beforeMerge 钩子归并双方活跃会话后，再调用 MergeLead 将线索及其历史会话、渠道身份一并迁到用户名下；
-//   - 渠道身份已属于用户时直接更新资料。
+//   - 渠道身份尚未存在时，按 userID 查找或新建已认证联系人并绑定该已验证渠道身份；
+//   - 渠道身份已存在且原联系人尚未绑定业务用户编号时，查找或新建目标已认证联系人，调用可选 beforeMerge 钩子归并双方活跃会话后，
+//     调用 MergeLead 合并资料、关系域、历史会话与渠道身份，并把该渠道身份标为已验证；
+//   - 渠道身份已属于已认证联系人时直接更新资料与验证标记。
 //
-// 返回关联后的用户，以及合并线索时 contact_id 发生变化的会话 ID 列表，供调用方通知成员刷新。
+// 返回关联后的联系人，以及合并时 contact_id 发生变化的会话 ID 列表，供调用方通知成员刷新。
 func LinkUser(ctx context.Context, tx database.Tx, tenant, channelID, externalID, userID string, p Profile, beforeMerge ...BeforeMergeHook) (*Contact, []string, error) {
 	var id Identity
 	err := tx.NewSelect().Model(&id).Where("channel_id = ? AND external_id = ?", channelID, externalID).Scan(ctx)
@@ -286,11 +367,16 @@ func LinkUser(ctx context.Context, tx database.Tx, tenant, channelID, externalID
 	if err != nil {
 		return nil, nil, err
 	}
-	if existing.Kind != Lead {
+	if existing.IsVerified() {
 		c, err := ResolveUser(ctx, tx, tenant, channelID, externalID, userID, p)
 		return c, nil, err
 	}
-	// 原渠道身份挂在线索下：先查找或新建对应的产品用户，再把线索（含渠道身份和历史会话）合并到用户名下。
+	aud, err := channelAudience(ctx, tx, tenant, channelID)
+	if err != nil {
+		return nil, nil, err
+	}
+	auds := normalizeAudiences(aud)
+	// 原渠道身份挂在未认证联系人下：先查找或新建对应的产品用户，再将其（含渠道身份、关系域与历史会话）合并到用户名下。
 	at := database.Now()
 	u := new(Contact)
 	err = tx.NewSelect().Model(u).Where("tenant_id = ? AND external_user_id = ?", tenant, userID).Scan(ctx)
@@ -300,7 +386,7 @@ func LinkUser(ctx context.Context, tx database.Tx, tenant, channelID, externalID
 			return nil, nil, err
 		}
 		u = &Contact{
-			ID: database.NewID(), TenantID: tenant, Number: num, Kind: User, ExternalUserID: userID,
+			ID: database.NewID(), TenantID: tenant, Number: num, Audiences: auds, ExternalUserID: userID,
 			Name: p.Name, Email: p.Email,
 			Language: sanitizeLanguage(p.Language),
 			TimeZone: sanitizeTimeZone(p.TimeZone), Referrer: sanitizeReferrer(p.Referrer),
@@ -316,6 +402,9 @@ func LinkUser(ctx context.Context, tx database.Tx, tenant, channelID, externalID
 		return nil, nil, errors.Wrap(err, "load user")
 	} else {
 		var changed []string
+		if merged, diff := mergeAudiences(u.Audiences, auds); diff {
+			u.Audiences, changed = merged, append(changed, "audiences")
+		}
 		if p.Name != "" && p.Name != u.Name {
 			u.Name, changed = p.Name, append(changed, "name")
 		}
@@ -336,12 +425,24 @@ func LinkUser(ctx context.Context, tx database.Tx, tenant, channelID, externalID
 			return nil, nil, err
 		}
 	}
-	return MergeLead(ctx, tx, tenant, existing.ID, u.ID, "", "")
+	merged, convIDs, err := MergeLead(ctx, tx, tenant, existing.ID, u.ID, "", "")
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err := tx.NewUpdate().Model((*Identity)(nil)).
+		Set("verified = ?", true).
+		Where("channel_id = ? AND external_id = ?", channelID, externalID).Exec(ctx); err != nil {
+		return nil, nil, errors.Wrap(err, "mark linked contact identity verified")
+	}
+	return merged, convIDs, nil
 }
 
-// applySessionMeta 把聊天插件上报的时区、来源页面以及缺失的基础资料写入已有联系人 c，并刷新最近活跃时间。
-func applySessionMeta(ctx context.Context, tx bun.IDB, c *Contact, p Profile, at time.Time) error {
+// applySessionMeta 把渠道关系域、聊天插件上报的时区、来源页面以及缺失的基础资料写入已有联系人 c，并刷新最近活跃时间。
+func applySessionMeta(ctx context.Context, tx bun.IDB, c *Contact, extraAuds []channel.Audience, p Profile, at time.Time) error {
 	var changed []string
+	if merged, diff := mergeAudiences(c.Audiences, extraAuds); diff {
+		c.Audiences, changed = merged, append(changed, "audiences")
+	}
 	if name := strings.TrimSpace(p.Name); name != "" && c.Name == "" {
 		c.Name, changed = name, append(changed, "name")
 	}

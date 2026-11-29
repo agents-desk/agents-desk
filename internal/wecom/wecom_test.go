@@ -267,7 +267,7 @@ func TestWeComLongConnectionLifecycleAndIsolation(t *testing.T) {
 		dmConvID = list.Items[0].ID
 		return true
 	})
-	contacts, err := contact.NewList(env.DB).Handle(ctx, ownerAlpha, &contact.ListInput{Kind: contact.Internal})
+	contacts, err := contact.NewList(env.DB).Handle(ctx, ownerAlpha, &contact.ListInput{Audience: channel.AudienceInternal})
 	if err != nil || len(contacts.Items) != 1 || contacts.Items[0].Name != "张工" {
 		t.Fatalf("企微单聊应建内部联系人: %+v %v", contacts, err)
 	}

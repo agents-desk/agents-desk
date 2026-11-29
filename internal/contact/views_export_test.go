@@ -135,10 +135,11 @@ func TestContactViewsAndExport(t *testing.T) {
 	}); !errors.Is(err, savedview.ErrForbidden) {
 		t.Fatalf("无 views:manage 权限不能建共享视图，实际：%v", err)
 	}
+	verifiedTrue, verifiedFalse := true, false
 	sharedView, err := views.Create(ctx, ownerSub, contact.ViewCreateParams{
 		Scope:  savedview.ScopeShared,
 		Name:   "VIP 用户",
-		Config: contact.ViewConfig{Filter: contact.Filter{Kind: contact.User, TagID: vipTag.ID}, Sort: contact.ByRecent},
+		Config: contact.ViewConfig{Filter: contact.Filter{Audience: channel.AudienceCustomer, Verified: &verifiedTrue, TagID: vipTag.ID}, Sort: contact.ByRecent},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +147,7 @@ func TestContactViewsAndExport(t *testing.T) {
 	personalView, err := views.Create(ctx, agentSub, contact.ViewCreateParams{
 		Scope:  savedview.ScopePersonal,
 		Name:   "我的全部线索",
-		Config: contact.ViewConfig{Filter: contact.Filter{Kind: contact.Lead}},
+		Config: contact.ViewConfig{Filter: contact.Filter{Audience: channel.AudienceCustomer, Verified: &verifiedFalse}},
 	})
 	if err != nil {
 		t.Fatal(err)

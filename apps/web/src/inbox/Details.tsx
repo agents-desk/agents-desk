@@ -22,7 +22,7 @@ import { type ReactNode, useState } from "react"
 import { kit, tenantApi } from "../api"
 import { AiAssistantPanel, type DetailsAsideTab, DetailsAsideTabs, useAiWorkspaceEnabled } from "../components/ai-placeholders"
 import { ContactNotesCard } from "../contacts/ContactNotesCard"
-import { contactDisplayName, contactKindColor } from "../contacts/display"
+import { ContactBadges, contactDisplayName } from "../contacts/display"
 import { MergeContactModal } from "../contacts/MergeContactModal"
 import { LanguageSelect } from "../LanguageSelect"
 import { languageName } from "../languages"
@@ -665,9 +665,7 @@ export function Details({ c, onClose, onOpen }: { c: ConversationDTO; onClose: (
                         {contactDisplayName(c.contact, t)}
                       </Text>
                     </Link>
-                    <Badge size="xs" variant="light" color={contactKindColor[c.contact.kind]} style={{ flex: "none" }}>
-                      {kit.label("ContactKind", c.contact.kind)}
-                    </Badge>
+                    <ContactBadges contact={c.contact} t={t} />
                     {c.contact.blocked_at && (
                       <Badge size="xs" variant="light" color="red" style={{ flex: "none" }}>
                         {t("contacts.blocked_badge")}

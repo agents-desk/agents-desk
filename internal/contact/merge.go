@@ -82,8 +82,8 @@ func NewMerge(db *bun.DB, hooks ...MergeHooks) *Merge {
 // Handle 由 sub 把工作区中的来源联系人 body.SourceID 合并到目标联系人 targetID：
 //   - 需要 contacts:update 权限（系统主体始终允许）；
 //   - 若两个联系人绑定了不同的非空 external_user_id，返回 ErrMergeConflict 防止误合并不同正式账号；
-//   - 目标保留，来源的空白补全资料、备注、标签、渠道身份与全部会话全部迁到目标名下后删除来源；
-//   - 若目标原本是线索而来源是已登录用户，目标升级为已登录用户并继承其 external_user_id。
+//   - 目标保留，双方关系域取并集，来源的空白补全资料、备注、标签、渠道身份与全部会话全部迁到目标名下后删除来源；
+//   - 若目标尚未绑定业务用户编号而来源已绑定，目标继承其 external_user_id。
 func (a *Merge) Handle(ctx context.Context, sub identity.Subject, targetID string, body MergeBody) (*ContactDetailDTO, error) {
 	if sub.Type != identity.System && !sub.Can(string(auth.ContactsUpdate)) {
 		return nil, ErrForbidden.New()
@@ -131,15 +131,31 @@ func (a *Merge) Handle(ctx context.Context, sub identity.Subject, targetID strin
 			}
 		}
 
+		// 如果来源已绑定 member_id 而目标未绑定，先清空来源上的 member_id 再赋给目标，避开唯一索引冲突
+		var inheritedMemberID *string
+		if target.MemberID == nil && source.MemberID != nil && *source.MemberID != "" {
+			mid := *source.MemberID
+			inheritedMemberID = &mid
+			if _, err := tx.NewUpdate().Model((*Contact)(nil)).
+				Set("member_id = NULL").
+				Where("id = ? AND tenant_id = ?", source.ID, sub.Tenant).Exec(ctx); err != nil {
+				return errors.Wrap(err, "release source member id")
+			}
+		}
+
 		at := database.Now()
 		var cols []string
 		if inheritedExternalID != "" {
 			target.ExternalUserID = inheritedExternalID
 			cols = append(cols, "external_user_id")
 		}
-		if target.Kind != User && (source.Kind == User || inheritedExternalID != "") {
-			target.Kind = User
-			cols = append(cols, "kind")
+		if inheritedMemberID != nil {
+			target.MemberID = inheritedMemberID
+			cols = append(cols, "member_id")
+		}
+		if mergedAuds, diff := mergeAudiences(target.Audiences, source.Audiences); diff {
+			target.Audiences = mergedAuds
+			cols = append(cols, "audiences")
 		}
 		if target.Name == "" && source.Name != "" {
 			target.Name, cols = source.Name, append(cols, "name")
@@ -337,14 +353,17 @@ func MergeLead(ctx context.Context, tx bun.IDB, tenant, leadID, userID, consumeC
 	if user == nil {
 		return nil, nil, ErrNotFound.New()
 	}
-	// 线索已被并发请求合并掉，或者目标/来源类型不符：幂等跳过
-	if lead == nil || lead.Kind != Lead || user.Kind != User {
+	// 线索已被并发请求合并掉，或者目标/来源认证状态不符：幂等跳过
+	if lead == nil || lead.IsVerified() || !user.IsVerified() {
 		return user, nil, nil
 	}
 
 	at := database.Now()
-	// 资料回填：产品传来的用户资料优先，用户为空的项从线索补齐
+	// 资料回填：产品传来的用户资料优先，关系域取并集，用户为空的项从线索补齐
 	var cols []string
+	if mergedAuds, diff := mergeAudiences(user.Audiences, lead.Audiences); diff {
+		user.Audiences, cols = mergedAuds, append(cols, "audiences")
+	}
 	if user.Name == "" && lead.Name != "" {
 		user.Name, cols = lead.Name, append(cols, "name")
 	}

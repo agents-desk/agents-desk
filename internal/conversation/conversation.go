@@ -25,7 +25,6 @@ import (
 
 	"agents-desk/internal/auth"
 	"agents-desk/internal/channel"
-	"agents-desk/internal/contact"
 	"agents-desk/internal/member"
 	"agents-desk/internal/push"
 )
@@ -697,7 +696,7 @@ func ticketContactPushTargets(ctx context.Context, db bun.IDB, down Downstream, 
 		JOIN contact_identities ci ON ci.tenant_id = tc.tenant_id AND ci.contact_id = tc.contact_id
 		JOIN channels ch ON ch.id = ci.channel_id
 		WHERE tc.tenant_id = ? AND tc.ticket_id = ? AND tc.contact_id IS NOT NULL
-			AND ct.kind = ? AND ch.owner_member_id IS NULL AND ch.kind IN (?) AND ch.enabled = true
+			AND ct.external_user_id <> '' AND ch.owner_member_id IS NULL AND ch.kind IN (?) AND ch.enabled = true
 		UNION
 		SELECT DISTINCT sc.channel_id, tc.contact_id
 		FROM ticket_targets tc
@@ -706,9 +705,9 @@ func ticketContactPushTargets(ctx context.Context, db bun.IDB, down Downstream, 
 		JOIN channels ch ON ch.id = sc.channel_id
 		WHERE tc.tenant_id = ? AND tc.ticket_id = ? AND tc.contact_id IS NOT NULL
 			AND sc.channel_id IS NOT NULL
-			AND ct.kind <> ? AND ch.owner_member_id IS NULL AND ch.kind IN (?) AND ch.enabled = true`,
-		c.TenantID, c.ID, contact.User, bun.In(rtKinds),
-		Service, c.TenantID, c.ID, contact.User, bun.In(rtKinds),
+			AND ct.external_user_id = '' AND ch.owner_member_id IS NULL AND ch.kind IN (?) AND ch.enabled = true`,
+		c.TenantID, c.ID, bun.In(rtKinds),
+		Service, c.TenantID, c.ID, bun.In(rtKinds),
 	).Scan(ctx, &targets)
 	if err != nil {
 		return nil, errors.Wrap(err, "load ticket contact push targets")
@@ -773,11 +772,11 @@ func contactPushChannels(ctx context.Context, db bun.IDB, down Downstream, befor
 	if !needPush && len(sentChannels) == 0 {
 		return nil, nil
 	}
-	var kind contact.Kind
-	if err := db.NewSelect().Table("contacts").Column("kind").Where("id = ? AND tenant_id = ?", *c.ContactID, c.TenantID).Scan(ctx, &kind); err != nil {
-		return nil, errors.Wrap(err, "load contact kind for push")
+	var externalUserID string
+	if err := db.NewSelect().Table("contacts").Column("external_user_id").Where("id = ? AND tenant_id = ?", *c.ContactID, c.TenantID).Scan(ctx, &externalUserID); err != nil {
+		return nil, errors.Wrap(err, "load contact verification for push")
 	}
-	if kind != contact.User {
+	if externalUserID == "" {
 		if !needPush || c.ChannelID == nil {
 			return nil, nil
 		}

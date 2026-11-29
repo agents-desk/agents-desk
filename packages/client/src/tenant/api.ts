@@ -369,6 +369,8 @@ export interface ContactBlockBody {
 export interface ContactDTO {
   /** 自定义属性 */
   attributes: Record<string, unknown>
+  /** 联系人的业务关系域集合（customer 客户、partner 商务、internal 内部员工） */
+  audiences: ChannelAudience[]
   /** 拉黑时间；非空表示已拉黑 */
   blocked_at?: string
   /** 拉黑原因说明 */
@@ -379,10 +381,9 @@ export interface ContactDTO {
   conversation_count: number
   created_at: string
   email: string
-  /** 产品后端传来的用户编号；线索为空 */
+  /** 产品后端传来的用户编号；未强认证时为空 */
   external_user_id?: string
   id: string
-  kind: ContactKind
   /** 客户的语言（BCP 47），按最近几条消息识别或成员手动设置 */
   language: string
   /** 语言是成员手动设置的：收到的消息不再改它 */
@@ -413,6 +414,8 @@ export interface ContactDTO {
   /** IANA 时区名，用于显示对方的当地时间 */
   time_zone: string
   updated_at: string
+  /** 是否已通过强身份认证（绑定了业务用户编号） */
+  verified: boolean
 }
 
 export interface ContactDeleteResult {
@@ -423,6 +426,8 @@ export interface ContactDeleteResult {
 export interface ContactDetailDTO {
   /** 自定义属性 */
   attributes: Record<string, unknown>
+  /** 联系人的业务关系域集合（customer 客户、partner 商务、internal 内部员工） */
+  audiences: ChannelAudience[]
   /** 拉黑时间；非空表示已拉黑 */
   blocked_at?: string
   /** 拉黑原因说明 */
@@ -433,12 +438,11 @@ export interface ContactDetailDTO {
   conversation_count: number
   created_at: string
   email: string
-  /** 产品后端传来的用户编号；线索为空 */
+  /** 产品后端传来的用户编号；未强认证时为空 */
   external_user_id?: string
   id: string
   /** 联系人在各个渠道中的身份 */
   identities: ContactIdentityDTO[]
-  kind: ContactKind
   /** 客户的语言（BCP 47），按最近几条消息识别或成员手动设置 */
   language: string
   /** 语言是成员手动设置的：收到的消息不再改它 */
@@ -469,15 +473,17 @@ export interface ContactDetailDTO {
   /** IANA 时区名，用于显示对方的当地时间 */
   time_zone: string
   updated_at: string
+  /** 是否已通过强身份认证（绑定了业务用户编号） */
+  verified: boolean
 }
 
 export interface ContactExportStartInputBody {
+  /** 按关系域筛选：customer、partner 或 internal */
+  audience?: ChannelAudience
   /** 渠道筛选 */
   channel_id?: string
   /** 导出格式，默认 xlsx */
   format?: "xlsx" | "csv"
-  /** 按联系人类型筛选：user 或 lead */
-  kind?: ContactKind
   /** 语言筛选 */
   language?: string
   /** 关键词筛选 */
@@ -486,6 +492,8 @@ export interface ContactExportStartInputBody {
   sort?: ContactSort
   /** 标签筛选 */
   tag_id?: string
+  /** 按强身份认证状态筛选：true 仅已认证客户，false 仅未认证联系人 */
+  verified?: boolean
   /** 基于指定联系人视图的筛选条件导出 */
   view_id?: string
 }
@@ -496,9 +504,9 @@ export interface ContactIdentityDTO {
   created_at: string
   /** 在该渠道中的外部编号 */
   external_id: string
+  /** 该渠道身份是否经过强身份认证 */
+  verified: boolean
 }
-
-export type ContactKind = "user" | "lead" | "internal"
 
 export interface ContactMergeBody {
   /** 要被合并进来的来源联系人 ID（合并后删除） */
@@ -510,6 +518,8 @@ export type ContactSort = "recent" | "created"
 export interface ContactSummary {
   /** 联系人的自定义属性 */
   attributes: Record<string, unknown>
+  /** 联系人的业务关系域集合（customer 客户、partner 商务、internal 内部员工） */
+  audiences: ChannelAudience[]
   /** 拉黑时间；非空表示已拉黑 */
   blocked_at?: string
   /** 拉黑原因说明 */
@@ -518,7 +528,6 @@ export interface ContactSummary {
   company?: string
   email: string
   id: string
-  kind: ContactKind
   /** 对方的语言：按最近几条确定了语言的消息判断，或者成员手动设置的；还没有时为空 */
   language: string
   /** 对方的语言是成员手动设置的：收到的消息不再改它 */
@@ -538,20 +547,26 @@ export interface ContactSummary {
   tags: TagSummary[]
   /** IANA 时区名，用于显示对方的当地时间 */
   time_zone?: string
+  /** 是否已通过强身份认证（绑定了业务用户编号） */
+  verified: boolean
 }
 
 export interface ContactSummaryDTO {
-  /** 全部外部客户联系人数量（用户 + 线索，不含内部联系人） */
+  /** 当前成员可见的全部联系人总数 */
   all: number
   /** 当前成员可见的渠道，供联系人列表按渠道筛选 */
   channels: ChannelSummary[]
-  /** 内部联系人数量（员工） */
+  /** 客户关系域联系人总数（含已认证客户与客户线索） */
+  customers: number
+  /** 内部联系人数量（含 internal 关系） */
   internal: number
   /** 当前成员可见联系人中实际出现过的语言标签（BCP 47），按使用人数降序排列 */
   languages: string[]
-  /** 访客线索数量 */
+  /** 客户线索数量（含 customer 关系且未绑定 external_user_id） */
   leads: number
-  /** 已认证客户数量 */
+  /** 商务联系人数量（含 partner 关系） */
+  partners: number
+  /** 已认证客户数量（含 customer 关系且绑定 external_user_id） */
   users: number
   /** 当前成员可见的联系人已保存筛选视图及实时数量 */
   views: ContactViewSummary[]
@@ -579,10 +594,10 @@ export interface ContactUpdateBody {
 }
 
 export interface ContactViewConfig {
+  /** 按关系域筛选：customer、partner 或 internal；为空表示全部可见联系人 */
+  audience?: ChannelAudience
   /** 按渠道筛选 */
   channel_id?: string
-  /** 按联系人类型筛选：user 或 lead；为空表示全部 */
-  kind?: ContactKind
   /** 按客户的语言（BCP 47）筛选，传主语言时同时匹配带子标签的写法 */
   language?: string
   /** 按所属客户组织筛选 */
@@ -593,6 +608,8 @@ export interface ContactViewConfig {
   sort?: ContactSort
   /** 按标签筛选 */
   tag_id?: string
+  /** 按强身份认证状态筛选：true 仅已认证客户，false 仅未认证联系人；为空不限 */
+  verified?: boolean
 }
 
 export interface ContactViewCreateParams {
@@ -3494,8 +3511,10 @@ export interface ContactListInput {
   per_page?: number
   /** 应用已保存联系人视图的筛选条件 */
   view_id?: string
-  /** 按联系人类型筛选：user 或 lead；不传为全部 */
-  kind?: ContactKind
+  /** 按关系域筛选：customer、partner 或 internal；不传为全部可见联系人 */
+  audience?: ChannelAudience
+  /** 按强身份认证状态筛选：true（已认证）或 false（未认证）；不传不限 */
+  verified?: "" | "true" | "false"
   /** 按名字、邮箱、外部用户编号或工作区内编号（如 #128）搜索 */
   q?: string
   /** 按客户的语言（BCP 47）筛选，传主语言时同时匹配带子标签的写法 */
@@ -4263,7 +4282,7 @@ export function createClient(options: ClientOptions) {
        * GET /contacts
        */
       list: (input: ContactListInput = {}): Promise<CursorContactDTO> =>
-        rt.request<CursorContactDTO>({ method: "GET", path: `/contacts`, query: { "channel_id": input["channel_id"], "cursor": input["cursor"], "kind": input["kind"], "language": input["language"], "organization_id": input["organization_id"], "per_page": input["per_page"], "q": input["q"], "sort": input["sort"], "tag_id": input["tag_id"], "view_id": input["view_id"] } }),
+        rt.request<CursorContactDTO>({ method: "GET", path: `/contacts`, query: { "audience": input["audience"], "channel_id": input["channel_id"], "cursor": input["cursor"], "language": input["language"], "organization_id": input["organization_id"], "per_page": input["per_page"], "q": input["q"], "sort": input["sort"], "tag_id": input["tag_id"], "verified": input["verified"], "view_id": input["view_id"] } }),
       /**
        * 合并联系人
        *

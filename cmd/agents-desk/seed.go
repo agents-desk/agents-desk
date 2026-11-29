@@ -1081,10 +1081,17 @@ func seedConversations(ctx context.Context, out io.Writer, db *bun.DB, roles *au
 				Set("notes = ?", chat.notes).
 				Where("id = (SELECT contact_id FROM contact_identities WHERE channel_id = ? AND external_id = ?)", ch.ID, chat.from)
 			if chat.userID != "" {
-				q = q.Set("kind = ?", contact.User).Set("external_user_id = ?", chat.userID)
+				q = q.Set("external_user_id = ?", chat.userID)
 			}
 			if _, err := q.Exec(ctx); err != nil {
 				return errors.Wrap(err, "enrich seed contact")
+			}
+			if chat.userID != "" {
+				if _, err := db.NewUpdate().Table("contact_identities").
+					Set("verified = ?", true).
+					Where("channel_id = ? AND external_id = ?", ch.ID, chat.from).Exec(ctx); err != nil {
+					return errors.Wrap(err, "mark seed contact identity verified")
+				}
 			}
 		}
 		// 给部分示例会话和联系人打上标签和自定义属性，方便直接体验筛选和详情编辑

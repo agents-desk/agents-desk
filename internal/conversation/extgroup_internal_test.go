@@ -103,25 +103,25 @@ func TestInternalContactsAndExternalGroupConversations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dmConv.Audience != channel.AudienceInternal || dmConv.Contact == nil || dmConv.Contact.Kind != contact.Internal || dmConv.ExternalGroup != nil {
+	if dmConv.Audience != channel.AudienceInternal || dmConv.Contact == nil || len(dmConv.Contact.Audiences) != 1 || dmConv.Contact.Audiences[0] != channel.AudienceInternal || dmConv.ExternalGroup != nil {
 		t.Fatalf("内部 1:1 会话结构不对: %+v", dmConv)
 	}
 	if dmConv.TeamID == nil || *dmConv.TeamID != itTeam.ID {
 		t.Fatalf("新内部会话应进入渠道默认团队: %+v", dmConv.TeamID)
 	}
 
-	// 客户默认列表不显示内部联系人；传 kind=internal 可查到
+	// 按客户域筛选不返回内部联系人；传 audience=internal 可查到
 	listContacts := contact.NewList(env.DB)
-	defaultList, err := listContacts.Handle(ctx, owner, &contact.ListInput{})
-	if err != nil || len(defaultList.Items) != 0 {
-		t.Fatalf("默认客户列表不应包含内部联系人: %+v %v", defaultList, err)
+	customerList, err := listContacts.Handle(ctx, owner, &contact.ListInput{Audience: channel.AudienceCustomer})
+	if err != nil || len(customerList.Items) != 0 {
+		t.Fatalf("客户域列表不应包含内部联系人: %+v %v", customerList, err)
 	}
-	internalList, err := listContacts.Handle(ctx, owner, &contact.ListInput{Kind: contact.Internal})
+	internalList, err := listContacts.Handle(ctx, owner, &contact.ListInput{Audience: channel.AudienceInternal})
 	if err != nil || len(internalList.Items) != 1 || internalList.Items[0].ID != dmConv.Contact.ID {
 		t.Fatalf("内部联系人列表应返回 Alice: %+v %v", internalList, err)
 	}
 	contactSum, err := contact.NewGetSummary(env.DB).Handle(ctx, owner)
-	if err != nil || contactSum.All != 0 || contactSum.Internal != 1 {
+	if err != nil || contactSum.All != 1 || contactSum.Customers != 0 || contactSum.Internal != 1 {
 		t.Fatalf("联系人统计不对: %+v %v", contactSum, err)
 	}
 	// 绑定工作区成员 ID

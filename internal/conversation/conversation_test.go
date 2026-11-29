@@ -12,7 +12,6 @@ import (
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/auth"
 	"agents-desk/internal/channel"
-	"agents-desk/internal/contact"
 	"agents-desk/internal/conversation"
 	"agents-desk/internal/member"
 	"agents-desk/internal/tenant"
@@ -78,7 +77,7 @@ func TestReceiveReplyDeliver(t *testing.T) {
 
 	first := f.receive(t, "rahul", "mera order nahi aaya", "m1")
 	c := f.get(t, first.ConversationID)
-	if c.Status != conversation.Open || c.WaitingSince == nil || c.Contact == nil || c.Contact.Kind != contact.Lead || c.Contact.Name != "rahul" || first.Item.Seq != 1 {
+	if c.Status != conversation.Open || c.WaitingSince == nil || c.Contact == nil || c.Contact.Verified || len(c.Contact.Audiences) != 1 || c.Contact.Audiences[0] != channel.AudienceCustomer || c.Contact.Name != "rahul" || first.Item.Seq != 1 {
 		t.Fatalf("新会话：%+v，第一项：%+v", c, first.Item)
 	}
 	second := f.receive(t, "rahul", "kab tak aayega?", "m2")

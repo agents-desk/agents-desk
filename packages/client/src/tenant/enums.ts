@@ -86,14 +86,6 @@ export const enums = {
       "zh-CN": { internal: "内部聊天", external: "商务沟通" },
     },
   },
-  ContactKind: {
-    prefix: "contact.kind",
-    values: ["user", "lead", "internal"],
-    labels: {
-      "en": { user: "User", lead: "Lead", internal: "Internal contact" },
-      "zh-CN": { user: "用户", lead: "线索", internal: "内部联系人" },
-    },
-  },
   ContactSort: {
     prefix: "contact.sort",
     values: ["recent", "created"],

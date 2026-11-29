@@ -109,14 +109,14 @@ func TestListAndSummary(t *testing.T) {
 	if err != nil || len(p2.Items) != 1 || p2.Items[0].ID == p1.Items[0].ID || p2.NextCursor != "" {
 		t.Fatalf("游标第 2 页：%+v %v", p2, err)
 	}
-	// 按类型筛选
-	users, err := list.Handle(ctx, alpha.agent, &contact.ListInput{CursorParams: page.CursorParams{PerPage: 20}, Kind: contact.User})
+	// 按关系域与认证状态筛选
+	users, err := list.Handle(ctx, alpha.agent, &contact.ListInput{CursorParams: page.CursorParams{PerPage: 20}, Audience: channel.AudienceCustomer, Verified: "true"})
 	if err != nil || len(users.Items) != 1 || users.Items[0].ID != userA.ID || users.Items[0].ConversationCount != 1 {
-		t.Fatalf("按用户筛选：%+v %v", users, err)
+		t.Fatalf("按已认证客户筛选：%+v %v", users, err)
 	}
-	leads, err := list.Handle(ctx, alpha.agent, &contact.ListInput{CursorParams: page.CursorParams{PerPage: 20}, Kind: contact.Lead})
+	leads, err := list.Handle(ctx, alpha.agent, &contact.ListInput{CursorParams: page.CursorParams{PerPage: 20}, Audience: channel.AudienceCustomer, Verified: "false"})
 	if err != nil || len(leads.Items) != 1 || leads.Items[0].ID != leadA.ID {
-		t.Fatalf("按线索筛选：%+v %v", leads, err)
+		t.Fatalf("按客户线索筛选：%+v %v", leads, err)
 	}
 	// 关键词搜名字、邮箱、外部编号
 	for _, kw := range []string{"rahul", "rahul@example.com", "u1"} {
@@ -613,5 +613,84 @@ func TestContactNumberAndSearch(t *testing.T) {
 	res, err := list.Handle(ctx, alpha.agent, &contact.ListInput{CursorParams: page.CursorParams{PerPage: 20}, Q: "#0"})
 	if err != nil || len(res.Items) != 0 {
 		t.Errorf("#0 不应命中：%+v %v", res, err)
+	}
+}
+
+// TestOrthogonalAudiencesAndPartnerVisibility 验证正交关系域模型：
+//   - 个人商务渠道（如 Telegram 个人号）1:1 联系人默认归属 partner 关系域，不污染 customer 线索；
+//   - 合并 partner 联系人与已认证 customer 联系人后，关系域取并集 [customer, partner] 且保留已认证状态；
+//   - ScopeAssigned 成员在联系人列表和渠道筛选中能看到自己拥有的个人商务渠道与商务联系人。
+func TestOrthogonalAudiencesAndPartnerVisibility(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	env := apptest.New(t)
+	w := setupWorkspace(t, env, "alpha")
+
+	// 创建一个仅有 ScopeAssigned 的商务成员，以及他的个人 Telegram 商务渠道
+	owner := identity.Subject{Type: member.Type, ID: w.agent.ID, Tenant: w.tenant, Permissions: auth.WithBase(auth.RolePermissions(auth.ScopeAll, auth.TenantPermissions.Values()))}
+	bdRole, err := role.NewCreate(env.DB, env.Roles).Handle(ctx, owner, role.Params{Name: "商务专员", ConversationScope: auth.ScopeAssigned})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bd, err := member.NewAdd(env.DB, env.Roles, env.MemberLogins, nil).Handle(ctx, owner, member.AddParams{
+		Email: "bd@alpha.example.com", Name: "商务小王", Password: "password", RoleID: bdRole.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bdSub := identity.Subject{
+		Type:        member.Type,
+		ID:          bd.ID,
+		Tenant:      w.tenant,
+		Permissions: auth.WithBase(auth.RolePermissions(auth.ScopeAssigned, []auth.TenantPermission{auth.TenantPermission(auth.ContactsUpdate)})),
+	}
+	now := database.Now()
+	tgCh := &channel.Channel{
+		ID: database.NewID(), TenantID: w.tenant, Kind: channel.TelegramAccount, Audience: channel.AudiencePartner,
+		Name: "小王的 Telegram", Settings: map[string]any{}, OwnerMemberID: &bd.ID, Enabled: true,
+	}
+	tgCh.CreatedAt, tgCh.UpdatedAt = now, now
+	if _, err := env.DB.NewInsert().Model(tgCh).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	var partnerContact, verifiedCustomer *contact.Contact
+	if err := database.RunInTx(ctx, env.DB, nil, func(ctx context.Context, tx database.Tx) error {
+		var err error
+		partnerContact, _, err = contact.ResolveIdentity(ctx, tx, w.tenant, tgCh.ID, "tg:user:777", contact.Profile{Name: "渠道王总"})
+		if err != nil {
+			return err
+		}
+		verifiedCustomer, err = contact.ResolveUser(ctx, tx, w.tenant, w.channel.ID, "user:u-cto", "u-cto", contact.Profile{Name: "渠道王总", Email: "wang@partner.example.com"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if !partnerContact.HasAudience(channel.AudiencePartner) || partnerContact.HasAudience(channel.AudienceCustomer) || partnerContact.IsVerified() {
+		t.Fatalf("个人 TG 联系人应仅归属 partner 且未强认证，实际 %+v", partnerContact)
+	}
+	// Summary 计数：商务联系人计入 partners，不污染 customer leads
+	sumAll, err := contact.NewGetSummary(env.DB).Handle(ctx, owner)
+	if err != nil || sumAll.All != 2 || sumAll.Customers != 1 || sumAll.Users != 1 || sumAll.Leads != 0 || sumAll.Partners != 1 {
+		t.Fatalf("概览统计异常：%+v %v", sumAll, err)
+	}
+	// ScopeAssigned 成员应能看到自己个人商务渠道与渠道上的联系人
+	bdSum, err := contact.NewGetSummary(env.DB).Handle(ctx, bdSub)
+	if err != nil || bdSum.Partners != 1 || len(bdSum.Channels) != 1 || bdSum.Channels[0].ID != tgCh.ID {
+		t.Fatalf("商务成员概览应可见个人商务渠道与商务联系人：%+v %v", bdSum, err)
+	}
+
+	// 将商务联系人与已认证客户合并：目标联系人同时拥有 customer 与 partner 两个关系域，且保持已认证
+	merged, err := contact.NewMerge(env.DB).Handle(ctx, owner, verifiedCustomer.ID, contact.MergeBody{SourceID: partnerContact.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !merged.Verified || len(merged.Audiences) != 2 || merged.Audiences[0] != channel.AudienceCustomer || merged.Audiences[1] != channel.AudiencePartner {
+		t.Fatalf("跨关系域合并后应同时具备 customer 与 partner 且保持已认证：%+v", merged)
+	}
+	sumAfter, err := contact.NewGetSummary(env.DB).Handle(ctx, owner)
+	if err != nil || sumAfter.All != 1 || sumAfter.Customers != 1 || sumAfter.Users != 1 || sumAfter.Partners != 1 || sumAfter.Leads != 0 {
+		t.Fatalf("跨关系域合并后概览应去重计数 All=1 且 Users=1 Partners=1：%+v %v", sumAfter, err)
 	}
 }

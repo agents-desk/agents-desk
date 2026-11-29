@@ -120,7 +120,7 @@ func TestContactsAPI(t *testing.T) {
 		t.Fatalf("概览内容：%+v %v", sum, err)
 	}
 
-	listRes := call(h, "GET", "/t/alpha/api/contacts?kind=lead&q=Rahul", "", agentAlpha)
+	listRes := call(h, "GET", "/t/alpha/api/contacts?audience=customer&verified=false&q=Rahul", "", agentAlpha)
 	if listRes.status != http.StatusOK {
 		t.Fatalf("列表：%d %s", listRes.status, listRes.body)
 	}

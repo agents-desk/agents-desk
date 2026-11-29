@@ -32,7 +32,7 @@ import { languageName } from "../languages"
 import { NARROW_QUERY } from "../layout"
 import { contactTicketsQuery, ticketStatusColor, ticketStatusLabel, useContactTickets } from "../tickets/meta"
 import { ContactNotesCard } from "./ContactNotesCard"
-import { ContactAvatar, contactDisplayName, contactKindColor } from "./display"
+import { ContactAvatar, ContactBadges, contactDisplayName } from "./display"
 import { MergeContactModal } from "./MergeContactModal"
 
 /** AUTO 是语言选择器中的“自动识别”。 */
@@ -153,14 +153,7 @@ export function ContactDetailPanel({ slug, id, onClose }: { slug: string; id: st
                 #{c.number}
               </Text>
             )}
-            <Badge
-              size="xs"
-              variant="light"
-              color={contactKindColor[c.kind]}
-              style={{ flex: "none" }}
-            >
-              {kit.label("ContactKind", c.kind)}
-            </Badge>
+            <ContactBadges contact={c} t={t} />
             {c.blocked_at && (
               <Badge size="xs" variant="light" color="red" style={{ flex: "none" }}>
                 {t("contacts.blocked_badge")}
@@ -569,7 +562,7 @@ function PropertiesSection({
 
   return (
     <InspectorSection title={t("contacts.profile")} withDivider={false}>
-      {c.kind === "internal" && (
+      {c.audiences.includes("internal") && (
         <InspectorField label={t("contacts.linked_member")} className="ct-field">
           <Select
             placeholder={t("contacts.linked_member_placeholder")}

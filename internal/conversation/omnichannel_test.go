@@ -286,7 +286,7 @@ func TestContactMergeAutoMergesActiveConversations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.DB.NewRaw("UPDATE contacts SET kind = 'user', external_user_id = 'ext-zhangsan' WHERE id = (SELECT contact_id FROM conversations WHERE id = ?)", uWidget.ConversationID).Exec(ctx); err != nil {
+	if _, err := env.DB.NewRaw("UPDATE contacts SET external_user_id = 'ext-zhangsan' WHERE id = (SELECT contact_id FROM conversations WHERE id = ?)", uWidget.ConversationID).Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
 	leadTG, err := receive.Handle(ctx, sys, conversation.ReceiveParams{ChannelID: tgCh.ID, From: "tg-lead-zs", FromName: "张三 TG", Text: "TG 匿名消息"})

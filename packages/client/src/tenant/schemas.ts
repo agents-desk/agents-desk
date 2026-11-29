@@ -211,15 +211,15 @@ export const schemas = {
     list: {
       query: {
         "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/ChannelAudience"
+          },
           "channel_id": {
             "format": "uuid",
             "type": "string"
           },
           "cursor": {
             "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ContactKind"
           },
           "language": {
             "maxLength": 35,
@@ -246,6 +246,14 @@ export const schemas = {
           },
           "tag_id": {
             "format": "uuid",
+            "type": "string"
+          },
+          "verified": {
+            "enum": [
+              "",
+              "true",
+              "false"
+            ],
             "type": "string"
           },
           "view_id": {
@@ -1970,6 +1978,9 @@ export const components = {
   ContactExportStartInputBody: {
     "additionalProperties": false,
     "properties": {
+      "audience": {
+        "$ref": "#/components/schemas/ChannelAudience"
+      },
       "channel_id": {
         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
         "type": "string"
@@ -1980,9 +1991,6 @@ export const components = {
           "csv"
         ],
         "type": "string"
-      },
-      "kind": {
-        "$ref": "#/components/schemas/ContactKind"
       },
       "language": {
         "maxLength": 35,
@@ -1999,20 +2007,15 @@ export const components = {
         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
         "type": "string"
       },
+      "verified": {
+        "type": "boolean"
+      },
       "view_id": {
         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
         "type": "string"
       }
     },
     "type": "object"
-  },
-  ContactKind: {
-    "enum": [
-      "user",
-      "lead",
-      "internal"
-    ],
-    "type": "string"
   },
   ContactMergeBody: {
     "additionalProperties": false,
@@ -2077,12 +2080,12 @@ export const components = {
   ContactViewConfig: {
     "additionalProperties": false,
     "properties": {
+      "audience": {
+        "$ref": "#/components/schemas/ChannelAudience"
+      },
       "channel_id": {
         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
         "type": "string"
-      },
-      "kind": {
-        "$ref": "#/components/schemas/ContactKind"
       },
       "language": {
         "maxLength": 35,
@@ -2102,6 +2105,9 @@ export const components = {
       "tag_id": {
         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})?$",
         "type": "string"
+      },
+      "verified": {
+        "type": "boolean"
       }
     },
     "type": "object"
