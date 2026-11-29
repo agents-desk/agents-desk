@@ -163,12 +163,20 @@ func TestMemberHandoverAndIsolation(t *testing.T) {
 		t.Fatalf("交接结果异常：%+v", res)
 	}
 
-	gotPartner, err := contact.NewGet(env.DB).Handle(ctx, ownerSub, partnerContact.ID)
-	if err != nil || len(gotPartner.Owners) != 1 || gotPartner.Owners[0].ID != bob.ID || !gotPartner.Owners[0].IsPrimary {
-		t.Fatalf("商务联系人归属应已转移给 Bob 并成为主负责人：%+v err=%v", gotPartner, err)
+	bobSub := identity.Subject{
+		Type: member.Type, ID: bob.ID, Tenant: alpha.ID,
+		Permissions: auth.WithBase(auth.RolePermissions(auth.ScopeAll, nil)),
 	}
-	if len(gotPartner.Identities) != 1 || gotPartner.Identities[0].Channel.ID != aliceBizCh.ID {
-		t.Fatalf("交接后历史渠道身份应原样保留，实际 %+v", gotPartner.Identities)
+	gotPartnerByBob, err := contact.NewGet(env.DB).Handle(ctx, bobSub, partnerContact.ID)
+	if err != nil || len(gotPartnerByBob.Owners) != 1 || gotPartnerByBob.Owners[0].ID != bob.ID || !gotPartnerByBob.Owners[0].IsPrimary {
+		t.Fatalf("商务联系人归属转移后接收人 Bob 应立即可见并成为主负责人：%+v err=%v", gotPartnerByBob, err)
+	}
+	if _, err := contact.NewGet(env.DB).Handle(ctx, ownerSub, partnerContact.ID); !errors.Is(err, contact.ErrNotFound) {
+		t.Fatalf("非归属管理员不应看到 Bob 独享的私域商务联系人，实际 err=%v", err)
+	}
+	gotPartnerSys, err := contact.NewGet(env.DB).Handle(ctx, sysA, partnerContact.ID)
+	if err != nil || len(gotPartnerSys.Identities) != 1 || gotPartnerSys.Identities[0].Channel.ID != aliceBizCh.ID {
+		t.Fatalf("交接后历史渠道身份应原样保留，实际 %+v err=%v", gotPartnerSys, err)
 	}
 
 	gotOpen, err := conversation.NewGet(env.DB).Handle(ctx, ownerSub, cOpen.ConversationID)

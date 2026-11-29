@@ -670,10 +670,16 @@ func TestOrthogonalAudiencesAndPartnerVisibility(t *testing.T) {
 	if !partnerContact.HasAudience(channel.AudiencePartner) || partnerContact.HasAudience(channel.AudienceCustomer) || partnerContact.IsVerified() {
 		t.Fatalf("个人 TG 联系人应仅归属 partner 且未强认证，实际 %+v", partnerContact)
 	}
-	// Summary 计数：商务联系人计入 partners，不污染 customer leads
+	// Summary 计数：管理员（ScopeAll）仅见公域客户，不暴露其他成员独享的私域商务联系人与个人商务渠道
 	sumAll, err := contact.NewGetSummary(env.DB).Handle(ctx, owner)
-	if err != nil || sumAll.All != 2 || sumAll.Customers != 1 || sumAll.Users != 1 || sumAll.Leads != 0 || sumAll.Partners != 1 {
-		t.Fatalf("概览统计异常：%+v %v", sumAll, err)
+	if err != nil || sumAll.All != 1 || sumAll.Customers != 1 || sumAll.Users != 1 || sumAll.Leads != 0 || sumAll.Partners != 0 || len(sumAll.Channels) != 1 {
+		t.Fatalf("管理员不应看到其他成员独享的私域商务联系人与渠道：%+v %v", sumAll, err)
+	}
+	// 系统主体可汇总全租户概览：商务联系人计入 partners，不污染 customer leads
+	sysSub := identity.Subject{Type: identity.System, ID: "test", Tenant: w.tenant}
+	sumSys, err := contact.NewGetSummary(env.DB).Handle(ctx, sysSub)
+	if err != nil || sumSys.All != 2 || sumSys.Customers != 1 || sumSys.Users != 1 || sumSys.Leads != 0 || sumSys.Partners != 1 {
+		t.Fatalf("系统概览统计异常：%+v %v", sumSys, err)
 	}
 	// ScopeAssigned 成员应能看到自己个人商务渠道与渠道上的联系人
 	bdSum, err := contact.NewGetSummary(env.DB).Handle(ctx, bdSub)
@@ -681,17 +687,22 @@ func TestOrthogonalAudiencesAndPartnerVisibility(t *testing.T) {
 		t.Fatalf("商务成员概览应可见个人商务渠道与商务联系人：%+v %v", bdSum, err)
 	}
 
-	// 将商务联系人与已认证客户合并：目标联系人同时拥有 customer 与 partner 两个关系域，且保持已认证
-	merged, err := contact.NewMerge(env.DB).Handle(ctx, owner, verifiedCustomer.ID, contact.MergeBody{SourceID: partnerContact.ID})
+	// 将商务联系人与已认证客户合并（系统主体）：目标联系人同时拥有 customer 与 partner 两个关系域，且保持已认证
+	merged, err := contact.NewMerge(env.DB).Handle(ctx, sysSub, verifiedCustomer.ID, contact.MergeBody{SourceID: partnerContact.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !merged.Verified || len(merged.Audiences) != 2 || merged.Audiences[0] != channel.AudienceCustomer || merged.Audiences[1] != channel.AudiencePartner {
 		t.Fatalf("跨关系域合并后应同时具备 customer 与 partner 且保持已认证：%+v", merged)
 	}
+	// 合并为公域客户后，管理员可见该客户档案且去重计数，但渠道身份不泄露小王的个人 TG 渠道
 	sumAfter, err := contact.NewGetSummary(env.DB).Handle(ctx, owner)
 	if err != nil || sumAfter.All != 1 || sumAfter.Customers != 1 || sumAfter.Users != 1 || sumAfter.Partners != 1 || sumAfter.Leads != 0 {
 		t.Fatalf("跨关系域合并后概览应去重计数 All=1 且 Users=1 Partners=1：%+v %v", sumAfter, err)
+	}
+	ownerDetail, err := contact.NewGet(env.DB).Handle(ctx, owner, merged.ID)
+	if err != nil || len(ownerDetail.Identities) != 1 || ownerDetail.Identities[0].Channel.ID != w.channel.ID {
+		t.Fatalf("管理员查看合并后客户详情不应泄露他人的个人商务渠道身份：%+v %v", ownerDetail, err)
 	}
 }
 

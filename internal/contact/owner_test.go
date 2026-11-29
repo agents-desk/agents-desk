@@ -137,10 +137,20 @@ func TestContactOwnersLifecycleAndIsolation(t *testing.T) {
 		t.Fatalf("小张不应看到未分配的公共商务联系人，实际 err=%v", err)
 	}
 
-	// 2. 管理员全量视图与归属筛选（me / unassigned / 指定成员 ID）
+	// 2. 管理员（ScopeAll）与普通成员一样受私域商务边界隔离：看不到小张和老李独享的私域商务联系人与个人渠道，
+	//    但能看到公共商务渠道进来的未分配商务联系人；系统主体可查全租户概览与列表
+	sysSub := identity.Subject{Type: identity.System, ID: "test", Tenant: alpha.tenant}
 	adminSum, err := sumAct.Handle(ctx, adminSub)
-	if err != nil || adminSum.Partners != 3 || adminSum.MyPartners != 0 {
-		t.Fatalf("管理员应看到全部 3 位商务联系人且 my_partners=0：%+v err=%v", adminSum, err)
+	if err != nil || adminSum.Partners != 1 || adminSum.MyPartners != 0 {
+		t.Fatalf("管理员应仅看到 1 位公共商务联系人且 my_partners=0：%+v err=%v", adminSum, err)
+	}
+	for _, ch := range adminSum.Channels {
+		if ch.ID == chBD1.ID || ch.ID == chBD2.ID {
+			t.Fatalf("管理员渠道筛选不应暴露其他成员的个人商务渠道：%s", ch.ID)
+		}
+	}
+	if _, err := getAct.Handle(ctx, adminSub, cBD1.ID); !errors.Is(err, contact.ErrNotFound) {
+		t.Fatalf("管理员不应直接读取小张独享的私域商务联系人，实际 err=%v", err)
 	}
 	unassigned, err := listAct.Handle(ctx, adminSub, &contact.ListInput{
 		CursorParams:  page.CursorParams{PerPage: 20},
@@ -150,7 +160,7 @@ func TestContactOwnersLifecycleAndIsolation(t *testing.T) {
 	if err != nil || len(unassigned.Items) != 1 || unassigned.Items[0].ID != cPublic.ID || len(unassigned.Items[0].Owners) != 0 {
 		t.Fatalf("unassigned 筛选应仅命中公共商务联系人：%+v err=%v", unassigned, err)
 	}
-	byBD1, err := listAct.Handle(ctx, adminSub, &contact.ListInput{
+	byBD1, err := listAct.Handle(ctx, sysSub, &contact.ListInput{
 		CursorParams:  page.CursorParams{PerPage: 20},
 		Audience:      channel.AudiencePartner,
 		OwnerMemberID: bd1.ID,
@@ -167,7 +177,7 @@ func TestContactOwnersLifecycleAndIsolation(t *testing.T) {
 		t.Fatalf("老李按 me 筛选应命中自己的商务联系人：%+v err=%v", meBD2, err)
 	}
 
-	// 3. 公共商务联系人通过 SetOwners 手动指派给小张后，小张立即可见；跨工作区成员/联系人被拦截
+	// 3. 公共商务联系人通过 SetOwners 手动指派给小张后，小张立即可见（管理员因该联系人挂在公共渠道上仍可见）；跨工作区成员/联系人被拦截
 	if _, err := setOwners.Handle(ctx, adminSub, cPublic.ID, contact.SetOwnersBody{
 		MemberIDs: []string{beta.agent.ID},
 	}); !errors.Is(err, contact.ErrInvalidOwner) {
@@ -187,9 +197,21 @@ func TestContactOwnersLifecycleAndIsolation(t *testing.T) {
 	if _, err := getAct.Handle(ctx, bd1Sub, cPublic.ID); err != nil {
 		t.Fatalf("手动指派后小张应立即能查看公共商务联系人：%v", err)
 	}
+	adminByBD1, err := listAct.Handle(ctx, adminSub, &contact.ListInput{
+		CursorParams:  page.CursorParams{PerPage: 20},
+		Audience:      channel.AudiencePartner,
+		OwnerMemberID: bd1.ID,
+	})
+	if err != nil || len(adminByBD1.Items) != 1 || adminByBD1.Items[0].ID != cPublic.ID {
+		t.Fatalf("管理员按小张筛选应仅命中公共商务联系人，不暴露小张的私域商务联系人：%+v err=%v", adminByBD1, err)
+	}
 
-	// 4. 手动合并两个归属不同成员的商务联系人：保留双归属（小张主负责人、老李共同归属），且详情渠道身份按可见性过滤
-	merged, err := contact.NewMerge(env.DB).Handle(ctx, adminSub, cBD1.ID, contact.MergeBody{SourceID: cBD2.ID})
+	// 4. 管理员无权越权合并自己不可见的他人私域联系人；系统主体合并两个归属不同成员的商务联系人后，
+	//    保留双归属（小张主负责人、老李共同归属），且双方各自详情仅返回自己可见渠道身份
+	if _, err := contact.NewMerge(env.DB).Handle(ctx, adminSub, cBD1.ID, contact.MergeBody{SourceID: cBD2.ID}); !errors.Is(err, contact.ErrNotFound) {
+		t.Fatalf("管理员不应能越权合并他人私域商务联系人，实际 err=%v", err)
+	}
+	merged, err := contact.NewMerge(env.DB).Handle(ctx, sysSub, cBD1.ID, contact.MergeBody{SourceID: cBD2.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +219,7 @@ func TestContactOwnersLifecycleAndIsolation(t *testing.T) {
 		t.Fatalf("合并后应保留小张为主负责人、老李为共同归属：%+v", merged.Owners)
 	}
 	if len(merged.Identities) != 2 {
-		t.Fatalf("管理员合并后应看到 2 条渠道身份，实际 %+v", merged.Identities)
+		t.Fatalf("系统主体合并后应看到 2 条渠道身份，实际 %+v", merged.Identities)
 	}
 	bd1Detail, err := getAct.Handle(ctx, bd1Sub, merged.ID)
 	if err != nil {
@@ -215,7 +237,7 @@ func TestContactOwnersLifecycleAndIsolation(t *testing.T) {
 	}
 
 	// 5. 切换主负责人为老李，并验证 OnMemberRemoved 移出主负责人后自动晋升剩余归属成员
-	switched, err := setOwners.Handle(ctx, adminSub, merged.ID, contact.SetOwnersBody{
+	switched, err := setOwners.Handle(ctx, bd1Sub, merged.ID, contact.SetOwnersBody{
 		MemberIDs:       []string{bd1.ID, bd2.ID},
 		PrimaryMemberID: bd2.ID,
 	})
@@ -227,7 +249,7 @@ func TestContactOwnersLifecycleAndIsolation(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	afterLeave, err := getAct.Handle(ctx, adminSub, merged.ID)
+	afterLeave, err := getAct.Handle(ctx, bd1Sub, merged.ID)
 	if err != nil || len(afterLeave.Owners) != 1 || afterLeave.Owners[0].ID != bd1.ID || !afterLeave.Owners[0].IsPrimary {
 		t.Fatalf("主负责人离职清理后应自动晋升小张为主负责人：%+v err=%v", afterLeave, err)
 	}
