@@ -135,7 +135,7 @@ export function useRealtime(
     const sub = centrifuge.newSubscription(channelOf(tenantId, memberId))
     sub.on("publication", (ctx) => {
       const ev = ctx.data as PushEvent | undefined
-      if (ev?.id && typeof ev.item_seq === "number" && ev.item_seq > 0) {
+      if (ev?.id && typeof ev.item_seq === "number" && ev.item_seq !== 0) {
         const prev = refreshFrom.get(ev.id)
         refreshFrom.set(ev.id, prev === undefined ? ev.item_seq : Math.min(prev, ev.item_seq))
       }

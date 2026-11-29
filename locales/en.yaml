@@ -312,6 +312,7 @@ widget.descriptions.allowed_origins: "The chat window only shows on these websit
 widget.descriptions.enabled: "When disabled, the chat window is hidden and customers can no longer send messages"
 
 conversation.not_found: "Conversation not found"
+conversation.invalid_before: "Invalid history cursor sequence"
 conversation.forbidden: "You don't have permission to do this"
 conversation.not_closed: "The conversation is still open; it can be rated after it is closed"
 conversation.rating_not_requested: "Rating isn't requested for this closed conversation"
@@ -541,7 +542,7 @@ tgaccount.login_not_found: "Login session not found or expired. Please start aga
 tgaccount.login_failed: "Telegram authentication failed. Check your code or 2FA password and try again"
 tgaccount.not_connected: "This Telegram account is disconnected or its session has expired. Please sign in again"
 tgaccount.temporarily_unavailable: "This Telegram account is reconnecting across instances. Please retry shortly"
-tgaccount.peer_not_found: "Target Telegram chat is not in the synced whitelist"
+tgaccount.peer_not_found: "Target Telegram chat routing metadata not found"
 tgaccount.phone_required: "Enter a phone number with country code (e.g. +14155550100)"
 tgaccount.status.connected: "Connected"
 tgaccount.status.disconnected: "Disconnected"

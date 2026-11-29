@@ -231,6 +231,12 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
     chat: {
       /** chat 分组全部查询的 key 前缀。 */
       key: () => key("chat"),
+      /** PUT /chats/{id}/auto-translate */
+      autoTranslate: () => ({
+        mutationFn: (variables: Parameters<Client["chat"]["autoTranslate"]>) => client.chat.autoTranslate(...variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "chat"),
+      }),
       /** POST /chats/direct */
       createDirect: () => ({
         mutationFn: (variables: Parameters<Client["chat"]["createDirect"]>[0]) => client.chat.createDirect(variables),
@@ -247,6 +253,12 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
       get: (...args: Parameters<Client["chat"]["get"]>) => ({
         queryKey: key("chat", "get", ...args),
         queryFn: () => client.chat.get(...args),
+      }),
+      /** POST /chats/{id}/history */
+      historyLoad: () => ({
+        mutationFn: (variables: Parameters<Client["chat"]["historyLoad"]>) => client.chat.historyLoad(...variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "chat"),
       }),
       /** POST /chats/{id}/leave */
       leave: () => ({
@@ -1024,21 +1036,11 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "tgaccount"),
       }),
-      /** GET /my/telegram-accounts/{id}/dialogs */
-      dialogs: (...args: Parameters<Client["tgaccount"]["dialogs"]>) => ({
-        queryKey: key("tgaccount", "dialogs", ...args),
-        queryFn: () => client.tgaccount.dialogs(...args),
-      }),
       /** DELETE /my/telegram-accounts/{id} */
       disconnect: () => ({
         mutationFn: (variables: Parameters<Client["tgaccount"]["disconnect"]>[0]) => client.tgaccount.disconnect(variables),
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "tgaccount"),
-      }),
-      /** GET /my/telegram-accounts/{id}/folders */
-      folders: (...args: Parameters<Client["tgaccount"]["folders"]>) => ({
-        queryKey: key("tgaccount", "folders", ...args),
-        queryFn: () => client.tgaccount.folders(...args),
       }),
       /** GET /my/telegram-accounts/{id} */
       get: (...args: Parameters<Client["tgaccount"]["get"]>) => ({
@@ -1073,21 +1075,9 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "tgaccount"),
       }),
-      /** POST /my/telegram-accounts/{id}/peers/backfill */
-      peerBackfill: () => ({
-        mutationFn: (variables: Parameters<Client["tgaccount"]["peerBackfill"]>) => client.tgaccount.peerBackfill(...variables),
-        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
-          invalidate(context, "tgaccount"),
-      }),
       /** POST /my/telegram-accounts/{id}/reconnect */
       reconnect: () => ({
         mutationFn: (variables: Parameters<Client["tgaccount"]["reconnect"]>[0]) => client.tgaccount.reconnect(variables),
-        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
-          invalidate(context, "tgaccount"),
-      }),
-      /** PUT /my/telegram-accounts/{id}/synced-peers */
-      syncedPeers: () => ({
-        mutationFn: (variables: Parameters<Client["tgaccount"]["syncedPeers"]>) => client.tgaccount.syncedPeers(...variables),
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "tgaccount"),
       }),

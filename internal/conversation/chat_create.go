@@ -116,6 +116,7 @@ func (a *CreateDirectChat) Handle(ctx context.Context, sub identity.Subject, p C
 			Name:           "",
 			DMKey:          &key,
 			CreatedBy:      &createdBy,
+			PeerMeta:       map[string]any{},
 		}
 		if _, err := tx.NewInsert().Model(cm).Exec(ctx); err != nil {
 			return err
@@ -235,6 +236,7 @@ func (a *CreateGroupChat) Handle(ctx context.Context, sub identity.Subject, p Cr
 			Scope:          ChatInternal,
 			Name:           name,
 			CreatedBy:      createdBy,
+			PeerMeta:       map[string]any{},
 		}
 		if _, err := tx.NewInsert().Model(cm).Exec(ctx); err != nil {
 			return errors.Wrap(err, "insert group chat meta")

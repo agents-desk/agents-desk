@@ -14,6 +14,7 @@ import (
 	"github.com/go-tenon/tenon/v2/lock"
 	"github.com/go-tenon/tenon/v2/queue"
 
+	"agents-desk/internal/channel"
 	"agents-desk/internal/conversation"
 	"agents-desk/internal/lang"
 	"agents-desk/internal/llm"
@@ -83,13 +84,30 @@ func (a *Incoming) Job(ctx context.Context, p conversation.Appended) error {
 	if !it.Translatable() {
 		return nil
 	}
-	// 个人商务渠道显式关闭自动翻译时跳过入站预译（成员仍可在界面按需补译）
-	bp, isBiz, err := a.translator.businessPolicyFor(ctx, p.TenantID, it.ConversationID)
-	if err != nil {
-		return err
+	// Telegram 个人号外部聊天按会话级 auto_translate 决定是否入站预译，默认关闭以节省调用；
+	// 其他个人商务渠道遵循渠道级通用策略中的 AutoTranslate 设置。
+	var tgChat struct {
+		AutoTranslate bool `bun:"auto_translate"`
 	}
-	if isBiz && bp.AutoTranslate != nil && !*bp.AutoTranslate {
-		return nil
+	err = a.db.NewRaw(`SELECT chm.auto_translate
+		FROM chats chm
+		JOIN channels ch ON ch.id = chm.channel_id AND ch.tenant_id = chm.tenant_id
+		WHERE chm.conversation_id = ? AND chm.tenant_id = ? AND chm.scope = 'external' AND ch.kind = ?`,
+		it.ConversationID, p.TenantID, channel.TelegramAccount).Scan(ctx, &tgChat)
+	if err == nil {
+		if !tgChat.AutoTranslate {
+			return nil
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return errors.Wrap(err, "load telegram chat auto_translate")
+	} else if a.translator != nil {
+		bp, isBiz, err := a.translator.businessPolicyFor(ctx, p.TenantID, it.ConversationID)
+		if err != nil {
+			return err
+		}
+		if isBiz && bp.AutoTranslate != nil && !*bp.AutoTranslate {
+			return nil
+		}
 	}
 	targets, err := a.itemPretranslateLanguages(ctx, p.TenantID, it)
 	if err != nil {

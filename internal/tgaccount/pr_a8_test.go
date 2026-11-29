@@ -267,7 +267,7 @@ func TestRunOneShotFetchMediaHoldsConnectionUntilBodyClosed(t *testing.T) {
 	}
 }
 
-// TestCrossInstanceNATSRPCControlAndLogin 验证跨实例 NATS RPC（发送、暂存媒体拉取并清理、Dialog/Folder/History、配置重载与跨实例登录）。
+// TestCrossInstanceNATSRPCControlAndLogin 验证跨实例 NATS RPC（发送、暂存媒体拉取并清理、历史分页拉取与跨实例登录）。
 func TestCrossInstanceNATSRPCControlAndLogin(t *testing.T) {
 	t.Parallel()
 	natsURL := os.Getenv("NATS_TEST_URL")
@@ -301,19 +301,43 @@ func TestCrossInstanceNATSRPCControlAndLogin(t *testing.T) {
 	}
 
 	mediaBytes := []byte("cross-instance-telegram-photo-bytes")
-	peer1 := SyncedPeer{ExternalChatID: "tg:user:888", PeerType: "user", PeerID: 888, AccessHash: 999, Username: "bob", Title: "Bob"}
+	peer1 := Peer{ExternalChatID: "tg:user:888", PeerType: "user", PeerID: 888, AccessHash: 999, Username: "bob", Title: "Bob"}
+	now := time.Now().UTC()
 	live1 := &fakeLiveClient{
-		dialogs: []DialogDTO{{SyncedPeer: peer1}},
-		folders: []FolderDTO{{ID: 3, Title: "VIP", PeerCount: 1, Peers: []SyncedPeer{peer1}}},
-		history: map[string][]IncomingMessage{
-			peer1.ExternalChatID: {{
+		dialogs: []DialogEntry{{
+			Peer:          peer1,
+			LastMessageAt: &now,
+			LastMessage: &IncomingMessage{
 				ExternalChatID: peer1.ExternalChatID,
-				MessageID:      11,
+				Peer:           peer1,
+				MessageID:      12,
 				SenderID:       "tg:user:888",
 				SenderName:     "Bob",
-				Text:           "backfill history msg",
-				CreatedAt:      time.Now().UTC(),
-			}},
+				Text:           "latest dialog msg",
+				CreatedAt:      now,
+			},
+		}},
+		history: map[string][]IncomingMessage{
+			peer1.ExternalChatID: {
+				{
+					ExternalChatID: peer1.ExternalChatID,
+					Peer:           peer1,
+					MessageID:      12,
+					SenderID:       "tg:user:888",
+					SenderName:     "Bob",
+					Text:           "latest dialog msg",
+					CreatedAt:      now,
+				},
+				{
+					ExternalChatID: peer1.ExternalChatID,
+					Peer:           peer1,
+					MessageID:      11,
+					SenderID:       "tg:user:888",
+					SenderName:     "Bob",
+					Text:           "backfill history msg",
+					CreatedAt:      now.Add(-5 * time.Minute),
+				},
+			},
 		},
 		media: map[string][]byte{"photo-rpc": mediaBytes},
 	}
@@ -354,7 +378,7 @@ func TestCrossInstanceNATSRPCControlAndLogin(t *testing.T) {
 	}
 	acctID := doneSess.Account.ID
 
-	// 2. 启动 mgr1 长连接，验证 mgr2 经 NATS RPC 调用全部操作
+	// 2. 启动 mgr1 长连接，等待自动同步对话框落库后，验证 mgr2 经 NATS RPC 调用全部操作
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 	go func() { _ = mgr1.Run(runCtx) }()
@@ -364,34 +388,21 @@ func TestCrossInstanceNATSRPCControlAndLogin(t *testing.T) {
 		t.Fatal("mgr1 未在超时内就绪")
 	}
 
-	// 更新白名单（通过 mgr2 触发 ctrlReload 广播到 mgr1）
-	if _, err := mgr2.UpdateSyncedPeers(ctx, sub, acctID, []SyncedPeer{peer1}, 0); err != nil {
-		t.Fatal(err)
-	}
+	chatMeta := new(conversation.ChatMeta)
 	waitUntil(t, 3*time.Second, func() bool {
-		mgr1.runnersMu.RLock()
-		r := mgr1.runners[acctID]
-		mgr1.runnersMu.RUnlock()
-		if r == nil {
-			return false
-		}
-		_, ok := r.lookupPeer(peer1.ExternalChatID)
-		return ok
+		err := env.DB.NewSelect().Model(chatMeta).
+			Where("tenant_id = ? AND channel_id = ? AND external_chat_id = ?", tn.ID, acctID, peer1.ExternalChatID).
+			Scan(ctx)
+		return err == nil && chatMeta.ConversationID != ""
 	})
-
-	if dialogs, err := mgr2.ListDialogs(ctx, sub, acctID); err != nil || len(dialogs) != 1 {
-		t.Fatalf("跨实例 ListDialogs 失败：len=%d err=%v", len(dialogs), err)
-	}
-	if folders, err := mgr2.ListFolders(ctx, sub, acctID); err != nil || len(folders) != 1 {
-		t.Fatalf("跨实例 ListFolders 失败：len=%d err=%v", len(folders), err)
-	}
-	if imported, err := mgr2.BackfillPeer(ctx, sub, acctID, peer1.ExternalChatID, 10); err != nil || imported != 1 {
-		t.Fatalf("跨实例 BackfillPeer 失败：imported=%d err=%v", imported, err)
-	}
 
 	chModel, err := channel.Find(ctx, env.DB, tn.ID, acctID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	histRes, err := mgr2.LoadOlderHistory(ctx, chModel, chatMeta, peer1.ExternalChatID+":12", 10)
+	if err != nil || histRes.Imported != 1 || !histRes.Exhausted {
+		t.Fatalf("跨实例 LoadOlderHistory 失败：res=%+v err=%v", histRes, err)
 	}
 	extID, ok, err := mgr2.Connector().Send(ctx, channel.Outgoing{
 		Channel:    chModel,

@@ -21,7 +21,7 @@ import (
 	"agents-desk/internal/tenant"
 )
 
-func TestAccessHashJSONAndSettingsRoundTrip(t *testing.T) {
+func TestAccessHashJSONAndPeerMetaRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	const (
@@ -30,7 +30,7 @@ func TestAccessHashJSONAndSettingsRoundTrip(t *testing.T) {
 	)
 
 	// 1. 超过 53 位浮点精度的正负 64 位 access_hash 应序列化为 JSON 字符串并完整还原
-	peer := SyncedPeer{
+	peer := Peer{
 		ExternalChatID: "tg:user:5964496917",
 		PeerType:       "user",
 		PeerID:         5964496917,
@@ -44,7 +44,7 @@ func TestAccessHashJSONAndSettingsRoundTrip(t *testing.T) {
 	if !strings.Contains(string(raw), `"access_hash":"8543210987654321987"`) {
 		t.Fatalf("access_hash 应编码为 JSON 字符串，实际 %s", string(raw))
 	}
-	var decoded SyncedPeer
+	var decoded Peer
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatal(err)
 	}
@@ -52,25 +52,12 @@ func TestAccessHashJSONAndSettingsRoundTrip(t *testing.T) {
 		t.Fatalf("正 64 位 access_hash 还原失真：got=%d want=%d", decoded.AccessHash, posHash)
 	}
 
-	// 2. 经 Settings.toMap() 与 settingsOf() 往返后，正负 64 位 access_hash 保持完整精度
-	cfg := Settings{
-		Status: StatusConnected,
-		SyncedPeers: []SyncedPeer{
-			peer,
-			{ExternalChatID: "tg:channel:3001", PeerType: "channel", PeerID: 3001, AccessHash: negHash, Title: "Group", IsGroup: true},
-			{ExternalChatID: "tg:chat:4001", PeerType: "chat", PeerID: 4001, Title: "Legacy Chat", IsGroup: true},
-		},
-	}
-	sm, err := cfg.toMap()
-	if err != nil {
-		t.Fatal(err)
-	}
-	back, err := settingsOf(&channel.Channel{Settings: sm})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(back.SyncedPeers) != 3 || back.SyncedPeers[0].AccessHash != posHash || back.SyncedPeers[1].AccessHash != negHash || back.SyncedPeers[2].AccessHash != 0 {
-		t.Fatalf("Settings 往返后 access_hash 不一致：%+v", back.SyncedPeers)
+	// 2. 经 Peer.toMetaMap() 与 peerFromMeta() 往返后，正负 64 位 access_hash 保持完整精度
+	groupPeer := Peer{ExternalChatID: "tg:channel:3001", PeerType: "channel", PeerID: 3001, AccessHash: negHash, Title: "Group", IsGroup: true}
+	p1, ok1 := peerFromMeta(peer.ExternalChatID, peer.toMetaMap())
+	p2, ok2 := peerFromMeta(groupPeer.ExternalChatID, groupPeer.toMetaMap())
+	if !ok1 || p1.AccessHash != posHash || !ok2 || p2.AccessHash != negHash {
+		t.Fatalf("peer_meta 往返后 access_hash 不一致：p1=%+v p2=%+v", p1, p2)
 	}
 
 	// 3. 兼容存量 JSON 数字与失真的科学计数法浮点数
@@ -108,6 +95,7 @@ func TestPeerAccessHashPrecisionAndSelfHeal(t *testing.T) {
 		t.Fatal(err)
 	}
 	sub := identity.Subject{Type: member.Type, ID: tn.OwnerID, Tenant: tn.ID}
+	sys := identity.Subject{Type: identity.System, ID: "test", Tenant: tn.ID}
 	tgCreds := NewCredentialsGroup(env.DB, env.Crypt)
 	if _, err := NewSaveCredentials(env.DB, tgCreds, nil).Handle(ctx, sub, Credentials{APIID: 30001, APIHash: "hash-secret"}); err != nil {
 		t.Fatal(err)
@@ -117,14 +105,14 @@ func TestPeerAccessHashPrecisionAndSelfHeal(t *testing.T) {
 		userHash  AccessHash = 8543210987654321987
 		groupHash AccessHash = -7123456789012345678
 	)
-	userPeer := SyncedPeer{
+	userPeer := Peer{
 		ExternalChatID: "tg:user:5964496917",
 		PeerType:       "user",
 		PeerID:         5964496917,
 		AccessHash:     userHash,
 		Title:          "Rahul",
 	}
-	groupPeer := SyncedPeer{
+	groupPeer := Peer{
 		ExternalChatID: "tg:channel:3001",
 		PeerType:       "channel",
 		PeerID:         3001,
@@ -132,7 +120,7 @@ func TestPeerAccessHashPrecisionAndSelfHeal(t *testing.T) {
 		Title:          "Trade Desk",
 		IsGroup:        true,
 	}
-	unrecoverablePeer := SyncedPeer{
+	unrecoverablePeer := Peer{
 		ExternalChatID: "tg:user:9999999999",
 		PeerType:       "user",
 		PeerID:         9999999999,
@@ -141,10 +129,11 @@ func TestPeerAccessHashPrecisionAndSelfHeal(t *testing.T) {
 	}
 
 	live := &fakeLiveClient{
-		dialogs: []DialogDTO{{SyncedPeer: userPeer}, {SyncedPeer: groupPeer}},
+		dialogs: []DialogEntry{{Peer: userPeer}, {Peer: groupPeer}},
 		history: map[string][]IncomingMessage{
 			groupPeer.ExternalChatID: {{
 				ExternalChatID: groupPeer.ExternalChatID,
+				Peer:           groupPeer,
 				MessageID:      42,
 				SenderID:       "tg:user:1001",
 				SenderName:     "Alice",
@@ -165,10 +154,10 @@ func TestPeerAccessHashPrecisionAndSelfHeal(t *testing.T) {
 
 	hub := broadcast.New(broadcasttest.NewBackend())
 	t.Cleanup(func() { _ = hub.Close() })
-	down := conversation.Downstream{Hub: hub, Roles: env.Roles, Media: conversation.Media{Files: env.Files}}
-
 	mgr := NewManager(env.DB, env.Crypt, env.Files, tgCreds, backend)
-	mgr.SetReceive(conversation.NewReceive(env.DB, channel.Registry{channel.TelegramAccount: mgr.Connector()}, down))
+	down := conversation.Downstream{Hub: hub, Roles: env.Roles, Media: conversation.Media{Files: env.Files}, HistoryLoader: mgr}
+	receive := conversation.NewReceive(env.DB, channel.Registry{channel.TelegramAccount: mgr.Connector()}, down)
+	mgr.SetReceive(receive)
 
 	sess, err := mgr.StartLogin(ctx, sub, LoginModePhone, "商务号", "+8613800001111", "")
 	if err != nil {
@@ -180,16 +169,19 @@ func TestPeerAccessHashPrecisionAndSelfHeal(t *testing.T) {
 	}
 	acctID := done.Account.ID
 
-	// 1. 正常保存超 53 位正负 access_hash，读库与发送全程无精度丢失
-	if _, err := mgr.UpdateSyncedPeers(ctx, sub, acctID, []SyncedPeer{userPeer, groupPeer, unrecoverablePeer}, 0); err != nil {
-		t.Fatal(err)
-	}
-	acct, err := mgr.GetAccount(ctx, sub, acctID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if acct.SyncedPeers[0].AccessHash != userHash || acct.SyncedPeers[1].AccessHash != groupHash {
-		t.Fatalf("数据库往返后 64 位 access_hash 精度丢失：%+v", acct.SyncedPeers)
+	// 1. 通过 EnsureExternalChat 将对端元数据（含超 53 位正负 access_hash）写入 chats.peer_meta
+	for _, p := range []Peer{userPeer, groupPeer, unrecoverablePeer} {
+		if _, _, err := receive.EnsureExternalChat(ctx, sys, conversation.EnsureExternalChatParams{
+			ChannelID:      acctID,
+			From:           p.ExternalChatID,
+			FromName:       p.Title,
+			ExternalChatID: p.ExternalChatID,
+			IsGroup:        p.IsGroup,
+			ChatTitle:      p.Title,
+			PeerMeta:       p.toMetaMap(),
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	chModel, err := channel.Find(ctx, env.DB, tn.ID, acctID)
 	if err != nil {
@@ -204,24 +196,23 @@ func TestPeerAccessHashPrecisionAndSelfHeal(t *testing.T) {
 		t.Fatalf("精确 access_hash 发送失败：ok=%v err=%v", ok, err)
 	}
 
-	// 2. 模拟线上旧数据：数据库 JSONB 中存着被浮点截断的数字 access_hash
-	if _, err := env.DB.NewRaw(`UPDATE channels
-		SET settings = jsonb_set(
-			settings,
-			'{synced_peers}',
-			'[{"external_chat_id":"tg:user:5964496917","peer_type":"user","peer_id":5964496917,"access_hash":8543210987654322000,"title":"Rahul","is_group":false},{"external_chat_id":"tg:channel:3001","peer_type":"channel","peer_id":3001,"access_hash":-7.123456789012346e+18,"title":"Trade Desk","is_group":true},{"external_chat_id":"tg:user:9999999999","peer_type":"user","peer_id":9999999999,"access_hash":111,"title":"Gone","is_group":false}]'::jsonb
-		)
-		WHERE id = ? AND tenant_id = ?`, acctID, tn.ID).Exec(ctx); err != nil {
+	// 2. 模拟存量损坏数据：将 chats.peer_meta 改写为被浮点截断/归零的 access_hash
+	if _, err := env.DB.NewRaw(`UPDATE chats
+		SET peer_meta = '{"peer_type":"user","peer_id":5964496917,"access_hash":8543210987654322000,"title":"Rahul","is_group":false}'::jsonb
+		WHERE tenant_id = ? AND channel_id = ? AND external_chat_id = ?`,
+		tn.ID, acctID, userPeer.ExternalChatID).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.DB.NewRaw(`UPDATE chats
+		SET peer_meta = '{"peer_type":"channel","peer_id":3001,"access_hash":-7.123456789012346e+18,"title":"Trade Desk","is_group":true}'::jsonb
+		WHERE tenant_id = ? AND channel_id = ? AND external_chat_id = ?`,
+		tn.ID, acctID, groupPeer.ExternalChatID).Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
 
-	// 发送命中 PEER_ID_INVALID 后应自动刷新 access_hash、写回数据库并重试成功
-	chCorrupted, err := channel.Find(ctx, env.DB, tn.ID, acctID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// 发送命中 PEER_ID_INVALID 后应自动刷新 access_hash、写回 chats.peer_meta 并重试成功
 	if _, ok, err := mgr.Connector().Send(ctx, channel.Outgoing{
-		Channel:    chCorrupted,
+		Channel:    chModel,
 		ExternalTo: userPeer.ExternalChatID,
 		ItemID:     "item-self-heal",
 		Text:       "healed message",
@@ -229,28 +220,31 @@ func TestPeerAccessHashPrecisionAndSelfHeal(t *testing.T) {
 		t.Fatalf("PEER_ID_INVALID 自愈发送失败：ok=%v err=%v", ok, err)
 	}
 
-	// 历史回填遇到科学计数法归零的旧 access_hash 应自动刷新并成功拉取
-	imported, err := mgr.BackfillPeer(ctx, sub, acctID, groupPeer.ExternalChatID, 10)
-	if err != nil || imported != 1 {
-		t.Fatalf("历史回填自愈失败：imported=%d err=%v", imported, err)
-	}
-
-	// 刷新后的两个精确 access_hash 应已持久化为字符串写回数据库
-	healed, err := mgr.GetAccount(ctx, sub, acctID)
-	if err != nil {
+	// 向上加载历史遇到失真 access_hash 应自动刷新并成功拉取
+	groupChat := new(conversation.ChatMeta)
+	if err := env.DB.NewSelect().Model(groupChat).
+		Where("tenant_id = ? AND channel_id = ? AND external_chat_id = ?", tn.ID, acctID, groupPeer.ExternalChatID).
+		Scan(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if healed.SyncedPeers[0].AccessHash != userHash || healed.SyncedPeers[1].AccessHash != groupHash {
-		t.Fatalf("自愈后数据库中的 access_hash 未更新为精确值：%+v", healed.SyncedPeers)
+	res, err := mgr.LoadOlderHistory(ctx, chModel, groupChat, "", 10)
+	if err != nil || res.Imported != 1 || !res.Exhausted {
+		t.Fatalf("向上加载历史自愈失败：res=%+v err=%v", res, err)
+	}
+
+	// 刷新后的两个精确 access_hash 应已持久化写回 chats.peer_meta
+	healedUser, err := mgr.lookupChatPeer(ctx, tn.ID, acctID, userPeer.ExternalChatID)
+	if err != nil || healedUser.AccessHash != userHash {
+		t.Fatalf("自愈后 user peer_meta 未更新为精确值：%+v err=%v", healedUser, err)
+	}
+	healedGroup, err := mgr.lookupChatPeer(ctx, tn.ID, acctID, groupPeer.ExternalChatID)
+	if err != nil || healedGroup.AccessHash != groupHash {
+		t.Fatalf("自愈后 group peer_meta 未更新为精确值：%+v err=%v", healedGroup, err)
 	}
 
 	// 3. 无法在对话框列表中找到新 access_hash 的对端应原样返回 PEER_ID_INVALID 永久失败
-	chLatest, err := channel.Find(ctx, env.DB, tn.ID, acctID)
-	if err != nil {
-		t.Fatal(err)
-	}
 	_, _, sendErr := mgr.Connector().Send(ctx, channel.Outgoing{
-		Channel:    chLatest,
+		Channel:    chModel,
 		ExternalTo: unrecoverablePeer.ExternalChatID,
 		ItemID:     "item-unrecoverable",
 		Text:       "should fail permanently",

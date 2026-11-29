@@ -312,6 +312,7 @@ widget.descriptions.allowed_origins: 聊天窗口只在这些网站中显示，�
 widget.descriptions.enabled: 停用后聊天窗口不再显示，客户不能再发消息
 
 conversation.not_found: 会话不存在
+conversation.invalid_before: 无效的历史消息序号参数
 conversation.forbidden: 你没有权限执行这个操作
 conversation.not_closed: 会话还没有关闭，关闭后才能评价
 conversation.rating_not_requested: 这个会话没有开启关闭后评价
@@ -541,7 +542,7 @@ tgaccount.login_not_found: 登录会话不存在或已过期，请重新发起�
 tgaccount.login_failed: Telegram 登录验证失败，请核对验证码或两步验证密码后重试
 tgaccount.not_connected: 该 Telegram 个人号尚未连接或授权已失效，请重新登录
 tgaccount.temporarily_unavailable: 该 Telegram 个人号正在连接切换中，请稍后重试
-tgaccount.peer_not_found: 目标 Telegram 对话不在同步列表中，请先将其加入同步白名单
+tgaccount.peer_not_found: 未找到目标 Telegram 对话的路由信息，请确认该对话已同步
 tgaccount.phone_required: 请输入带国际区号的手机号（例如 +8613800138000）
 tgaccount.status.connected: 已连接
 tgaccount.status.disconnected: 已断开

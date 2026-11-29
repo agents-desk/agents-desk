@@ -63,20 +63,20 @@ func (e *rpcTGError) Unwrap() error { return e.tgErr }
 
 type accountRPCRequest struct {
 	Op         string              `json:"op"`
-	Peer       SyncedPeer          `json:"peer,omitempty"`
+	Peer       Peer                `json:"peer,omitempty"`
 	Text       string              `json:"text,omitempty"`
 	Attachment *channel.Attachment `json:"attachment,omitempty"`
 	Caption    string              `json:"caption,omitempty"`
 	RandomID   int64               `json:"random_id,omitempty"`
 	MediaRef   string              `json:"media_ref,omitempty"`
 	MaxBytes   int64               `json:"max_bytes,omitempty"`
+	OffsetID   int                 `json:"offset_id,omitempty"`
 	Limit      int                 `json:"limit,omitempty"`
 }
 
 type accountRPCResponse struct {
 	MessageID   int               `json:"message_id,omitempty"`
-	Dialogs     []DialogDTO       `json:"dialogs,omitempty"`
-	Folders     []FolderDTO       `json:"folders,omitempty"`
+	Dialogs     []DialogEntry     `json:"dialogs,omitempty"`
 	History     []IncomingMessage `json:"history,omitempty"`
 	MediaFileID string            `json:"media_file_id,omitempty"`
 	Filename    string            `json:"filename,omitempty"`
@@ -226,7 +226,6 @@ func (m *Manager) handleAccountCtrl(ctx context.Context, tenantID, channelID str
 			slog.WarnContext(ctx, "decode reloaded telegram account settings failed", "channel_id", channelID, "error", err)
 			return
 		}
-		runner.setPeers(cfg.SyncedPeers)
 		runner.setSync(cfg.resolvedSync())
 	case ctrlRestart:
 		restartRequested.Store(true)
@@ -332,15 +331,8 @@ func (m *Manager) handleAccountRPC(ctx context.Context, ch *channel.Channel, cli
 		} else {
 			resp.Dialogs = dialogs
 		}
-	case "list_folders":
-		folders, err := cli.ListFolders(callCtx)
-		if err != nil {
-			resp.Error = encodeRPCError(err)
-		} else {
-			resp.Folders = folders
-		}
 	case "fetch_history":
-		history, err := cli.FetchHistory(callCtx, req.Peer, req.Limit)
+		history, err := cli.FetchHistory(callCtx, req.Peer, req.OffsetID, req.Limit)
 		if err != nil {
 			resp.Error = encodeRPCError(err)
 		} else {

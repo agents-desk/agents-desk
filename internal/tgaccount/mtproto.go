@@ -13,6 +13,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -77,6 +78,7 @@ type IncomingMedia struct {
 // IncomingMessage 是从 MTProto 实时更新或历史拉取中解析出的一条 Telegram 消息。
 type IncomingMessage struct {
 	ExternalChatID string
+	Peer           Peer // 该消息所属对端的访问元数据（由 MTProto 实体解析）
 	MessageID      int
 	SenderID       string // 发送者的渠道外部标识，如 tg:user:12345
 	SenderName     string
@@ -95,14 +97,13 @@ type LoginDriver interface {
 	Close()
 }
 
-// LiveClient 封装单个已连接 Telegram 个人号的 MTProto 操作，供拉取对话列表、文件夹、历史回填、媒体下载与发送消息使用。
+// LiveClient 封装单个已连接 Telegram 个人号的 MTProto 操作，供同步对话列表、按需分页拉历史、媒体下载与发送消息使用。
 type LiveClient interface {
-	ListDialogs(ctx context.Context, limit int) ([]DialogDTO, error)
-	ListFolders(ctx context.Context) ([]FolderDTO, error)
-	FetchHistory(ctx context.Context, peer SyncedPeer, limit int) ([]IncomingMessage, error)
+	ListDialogs(ctx context.Context, limit int) ([]DialogEntry, error)
+	FetchHistory(ctx context.Context, peer Peer, offsetID int, limit int) ([]IncomingMessage, error)
 	DownloadMedia(ctx context.Context, ref string, maxBytes int64) (*channel.FetchedMedia, error)
-	SendText(ctx context.Context, peer SyncedPeer, text string, randomID int64) (int, error)
-	SendMedia(ctx context.Context, peer SyncedPeer, att channel.Attachment, data io.Reader, caption string, randomID int64) (int, error)
+	SendText(ctx context.Context, peer Peer, text string, randomID int64) (int, error)
+	SendMedia(ctx context.Context, peer Peer, att channel.Attachment, data io.Reader, caption string, randomID int64) (int, error)
 }
 
 // Backend 抽象底层 MTProto 运行时，默认使用纯 Go 的 GotdBackend（github.com/gotd/td）。
@@ -161,16 +162,17 @@ func (GotdBackend) StartQRLogin(ctx context.Context, cfg MTProtoConfig) (LoginDr
 // 通过 updates.Manager 维护 pts/qts/channel pts，重连时从服务端补齐离线期间遗漏的更新。
 func (GotdBackend) RunAccount(ctx context.Context, cfg MTProtoConfig, storage session.Storage,
 	onMessage func(context.Context, IncomingMessage) error, onReady func(LiveClient)) error {
+	var selfID atomic.Int64
 	dispatcher := tg.NewUpdateDispatcher()
 	dispatcher.OnNewMessage(func(ctx context.Context, e tg.Entities, u *tg.UpdateNewMessage) error {
-		msg, ok := parseTGMessage(u.Message, e)
+		msg, ok := parseTGMessage(u.Message, e, selfID.Load(), true)
 		if !ok {
 			return nil
 		}
 		return onMessage(ctx, msg)
 	})
 	dispatcher.OnNewChannelMessage(func(ctx context.Context, e tg.Entities, u *tg.UpdateNewChannelMessage) error {
-		msg, ok := parseTGMessage(u.Message, e)
+		msg, ok := parseTGMessage(u.Message, e, selfID.Load(), true)
 		if !ok {
 			return nil
 		}
@@ -193,8 +195,9 @@ func (GotdBackend) RunAccount(ctx context.Context, cfg MTProtoConfig, storage se
 		if err != nil {
 			return errors.Wrap(err, "get telegram self")
 		}
+		selfID.Store(self.ID)
 		if onReady != nil {
-			onReady(&gotdLiveClient{api: client.API()})
+			onReady(&gotdLiveClient{api: client.API(), selfID: self.ID})
 		}
 		return gaps.Run(ctx, client.API(), self.ID, updates.AuthOptions{
 			Forget: false,
@@ -217,7 +220,12 @@ func (GotdBackend) RunOneShot(ctx context.Context, cfg MTProtoConfig, storage se
 		if !status.Authorized {
 			return ErrNotConnected.New()
 		}
-		return fn(ctx, &gotdLiveClient{api: client.API()})
+		self, _ := client.Self(ctx)
+		var sid int64
+		if self != nil {
+			sid = self.ID
+		}
+		return fn(ctx, &gotdLiveClient{api: client.API(), selfID: sid})
 	})
 	if isAuthRevokedError(err) {
 		return ErrNotConnected.Wrap(err)
@@ -484,21 +492,17 @@ func encodeQRDataURL(token qrlogin.Token) (string, error) {
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()), nil
 }
 
-// dialogEntry 是带联系人标记的内部对话项，供 ListDialogs 与 ListFolders 共享解析逻辑。
-type dialogEntry struct {
-	dto       DialogDTO
-	isContact bool
-}
-
-// gotdLiveClient 实现 LiveClient，直接通过 MTProto tg.Client 读取对话、文件夹、拉取历史、下载媒体与发送文字/媒体消息。
+// gotdLiveClient 实现 LiveClient，直接通过 MTProto tg.Client 读取对话列表、分页拉取历史、下载媒体与发送文字/媒体消息。
 type gotdLiveClient struct {
-	api *tg.Client
+	api    *tg.Client
+	selfID int64
 }
 
-// listDialogsWithMeta 按分页拉取最多 limit 条 1:1 单聊与超级群/普通群对话。
-func (c *gotdLiveClient) listDialogsWithMeta(ctx context.Context, limit int) ([]dialogEntry, error) {
+// ListDialogs 按分页拉取最多 limit 条 1:1 单聊与超级群/普通群对话（自动排除单向广播频道、Bot、Saved Messages 与官方系统号），
+// 同时提取每个对话的最新一条消息用于无感列表预览与排序。
+func (c *gotdLiveClient) ListDialogs(ctx context.Context, limit int) ([]DialogEntry, error) {
 	if limit <= 0 {
-		limit = 300
+		limit = 100
 	}
 	if limit > 300 {
 		limit = 300
@@ -508,7 +512,7 @@ func (c *gotdLiveClient) listDialogsWithMeta(ctx context.Context, limit int) ([]
 	var offsetPeer tg.InputPeerClass = &tg.InputPeerEmpty{}
 	var offsetDate, offsetID int
 	seen := map[string]bool{}
-	out := make([]dialogEntry, 0, min(limit, pageSize))
+	out := make([]DialogEntry, 0, min(limit, pageSize))
 
 	for len(out) < limit {
 		batch := min(pageSize, limit-len(out))
@@ -538,28 +542,34 @@ func (c *gotdLiveClient) listDialogsWithMeta(ctx context.Context, limit int) ([]
 		}
 
 		msgDates := map[int]int{}
+		msgByPeerAndID := map[string]tg.MessageClass{}
 		for _, mc := range messages {
 			switch m := mc.(type) {
 			case *tg.Message:
 				msgDates[m.ID] = m.Date
+				if k, _, _, ok := peerKeyFromTG(m.PeerID); ok {
+					msgByPeerAndID[formatExternalMessageID(k, m.ID)] = m
+				}
 			case *tg.MessageService:
 				msgDates[m.ID] = m.Date
 			}
 		}
-		userMap := map[int64]*tg.User{}
+		entities := tg.Entities{
+			Users:    map[int64]*tg.User{},
+			Chats:    map[int64]*tg.Chat{},
+			Channels: map[int64]*tg.Channel{},
+		}
 		for _, uc := range users {
 			if u, ok := uc.(*tg.User); ok {
-				userMap[u.ID] = u
+				entities.Users[u.ID] = u
 			}
 		}
-		chatMap := map[int64]*tg.Chat{}
-		chanMap := map[int64]*tg.Channel{}
 		for _, cc := range chats {
 			switch ch := cc.(type) {
 			case *tg.Chat:
-				chatMap[ch.ID] = ch
+				entities.Chats[ch.ID] = ch
 			case *tg.Channel:
-				chanMap[ch.ID] = ch
+				entities.Channels[ch.ID] = ch
 			}
 		}
 
@@ -574,35 +584,30 @@ func (c *gotdLiveClient) listDialogsWithMeta(ctx context.Context, limit int) ([]
 			if dt, ok := msgDates[dlg.TopMessage]; ok {
 				lastDate = dt
 			}
+			var peer Peer
+			var include bool
 			switch p := dlg.Peer.(type) {
 			case *tg.PeerUser:
-				u, ok := userMap[p.UserID]
+				u, ok := entities.Users[p.UserID]
 				if !ok {
 					continue
 				}
 				lastPeer = &tg.InputPeerUser{UserID: u.ID, AccessHash: u.AccessHash}
-				if u.Self || u.Bot || u.Deleted {
+				if u.Self || u.ID == c.selfID || u.Bot || u.Deleted || u.ID == telegramServiceUserID {
 					continue
 				}
-				key := formatPeerKey("user", u.ID)
-				if seen[key] {
-					continue
+				peer = Peer{
+					ExternalChatID: formatPeerKey("user", u.ID),
+					PeerType:       "user",
+					PeerID:         u.ID,
+					AccessHash:     AccessHash(u.AccessHash),
+					Title:          formatUserName(u),
+					Username:       u.Username,
+					IsGroup:        false,
 				}
-				seen[key] = true
-				out = append(out, dialogEntry{
-					dto: DialogDTO{SyncedPeer: SyncedPeer{
-						ExternalChatID: key,
-						PeerType:       "user",
-						PeerID:         u.ID,
-						AccessHash:     AccessHash(u.AccessHash),
-						Title:          formatUserName(u),
-						Username:       u.Username,
-						IsGroup:        false,
-					}},
-					isContact: u.Contact,
-				})
+				include = true
 			case *tg.PeerChat:
-				ch, ok := chatMap[p.ChatID]
+				ch, ok := entities.Chats[p.ChatID]
 				if !ok {
 					continue
 				}
@@ -610,22 +615,16 @@ func (c *gotdLiveClient) listDialogsWithMeta(ctx context.Context, limit int) ([]
 				if ch.Deactivated || ch.Left {
 					continue
 				}
-				key := formatPeerKey("chat", ch.ID)
-				if seen[key] {
-					continue
+				peer = Peer{
+					ExternalChatID: formatPeerKey("chat", ch.ID),
+					PeerType:       "chat",
+					PeerID:         ch.ID,
+					Title:          ch.Title,
+					IsGroup:        true,
 				}
-				seen[key] = true
-				out = append(out, dialogEntry{
-					dto: DialogDTO{SyncedPeer: SyncedPeer{
-						ExternalChatID: key,
-						PeerType:       "chat",
-						PeerID:         ch.ID,
-						Title:          ch.Title,
-						IsGroup:        true,
-					}},
-				})
+				include = true
 			case *tg.PeerChannel:
-				ch, ok := chanMap[p.ChannelID]
+				ch, ok := entities.Channels[p.ChannelID]
 				if !ok {
 					continue
 				}
@@ -634,23 +633,34 @@ func (c *gotdLiveClient) listDialogsWithMeta(ctx context.Context, limit int) ([]
 				if !ch.Megagroup || ch.Left {
 					continue
 				}
-				key := formatPeerKey("channel", ch.ID)
-				if seen[key] {
-					continue
+				peer = Peer{
+					ExternalChatID: formatPeerKey("channel", ch.ID),
+					PeerType:       "channel",
+					PeerID:         ch.ID,
+					AccessHash:     AccessHash(ch.AccessHash),
+					Title:          ch.Title,
+					Username:       ch.Username,
+					IsGroup:        true,
 				}
-				seen[key] = true
-				out = append(out, dialogEntry{
-					dto: DialogDTO{SyncedPeer: SyncedPeer{
-						ExternalChatID: key,
-						PeerType:       "channel",
-						PeerID:         ch.ID,
-						AccessHash:     AccessHash(ch.AccessHash),
-						Title:          ch.Title,
-						Username:       ch.Username,
-						IsGroup:        true,
-					}},
-				})
+				include = true
 			}
+			if !include || seen[peer.ExternalChatID] {
+				continue
+			}
+			seen[peer.ExternalChatID] = true
+			entry := DialogEntry{Peer: peer}
+			if dt, ok := msgDates[dlg.TopMessage]; ok && dt > 0 {
+				t := time.Unix(int64(dt), 0).UTC()
+				entry.LastMessageAt = &t
+			}
+			if mc, ok := msgByPeerAndID[formatExternalMessageID(peer.ExternalChatID, dlg.TopMessage)]; ok {
+				if parsed, ok := parseTGMessage(mc, entities, c.selfID, false); ok {
+					parsed.ExternalChatID = peer.ExternalChatID
+					parsed.Peer = peer
+					entry.LastMessage = &parsed
+				}
+			}
+			out = append(out, entry)
 		}
 		if len(dialogs) < batch || lastPeer == nil || (lastDate == offsetDate && lastMsgID == offsetID) {
 			break
@@ -662,117 +672,19 @@ func (c *gotdLiveClient) listDialogsWithMeta(ctx context.Context, limit int) ([]
 	return out, nil
 }
 
-func (c *gotdLiveClient) ListDialogs(ctx context.Context, limit int) ([]DialogDTO, error) {
-	entries, err := c.listDialogsWithMeta(ctx, limit)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]DialogDTO, len(entries))
-	for i := range entries {
-		out[i] = entries[i].dto
-	}
-	return out, nil
-}
-
-// ListFolders 读取成员在 Telegram 客户端中创建的文件夹（Dialog Filter），并解析每个文件夹匹配的可同步单聊与群聊。
-func (c *gotdLiveClient) ListFolders(ctx context.Context) ([]FolderDTO, error) {
-	filtersRes, err := c.api.MessagesGetDialogFilters(ctx)
-	if err != nil {
-		return nil, wrapTGError(err, "telegram get dialog filters")
-	}
-	entries, err := c.listDialogsWithMeta(ctx, 300)
-	if err != nil {
-		return nil, err
-	}
-	byKey := make(map[string]SyncedPeer, len(entries))
-	for _, e := range entries {
-		byKey[e.dto.ExternalChatID] = e.dto.SyncedPeer
-	}
-
-	out := make([]FolderDTO, 0, len(filtersRes.Filters))
-	for _, fc := range filtersRes.Filters {
-		switch f := fc.(type) {
-		case *tg.DialogFilter:
-			title := strings.TrimSpace(f.Title.Text)
-			if f.ID <= 0 || title == "" {
-				continue
-			}
-			includeSet := inputPeerKeys(f.IncludePeers, f.PinnedPeers)
-			excludeSet := inputPeerKeys(f.ExcludePeers)
-			peers := make([]SyncedPeer, 0)
-			added := map[string]bool{}
-			for _, e := range entries {
-				k := e.dto.ExternalChatID
-				if excludeSet[k] || added[k] {
-					continue
-				}
-				matched := includeSet[k] ||
-					(!e.dto.IsGroup && e.isContact && f.Contacts) ||
-					(!e.dto.IsGroup && !e.isContact && f.NonContacts) ||
-					(e.dto.IsGroup && f.Groups)
-				if matched {
-					added[k] = true
-					peers = append(peers, e.dto.SyncedPeer)
-				}
-			}
-			out = append(out, FolderDTO{
-				ID:        f.ID,
-				Title:     title,
-				PeerCount: len(peers),
-				Peers:     peers,
-			})
-		case *tg.DialogFilterChatlist:
-			title := strings.TrimSpace(f.Title.Text)
-			if f.ID <= 0 || title == "" {
-				continue
-			}
-			includeSet := inputPeerKeys(f.IncludePeers, f.PinnedPeers)
-			peers := make([]SyncedPeer, 0, len(includeSet))
-			for k := range includeSet {
-				if p, ok := byKey[k]; ok {
-					peers = append(peers, p)
-				}
-			}
-			out = append(out, FolderDTO{
-				ID:        f.ID,
-				Title:     title,
-				PeerCount: len(peers),
-				Peers:     peers,
-			})
-		}
-	}
-	return out, nil
-}
-
-// inputPeerKeys 提取 InputPeerClass 切片中的外部会话键集合。
-func inputPeerKeys(lists ...[]tg.InputPeerClass) map[string]bool {
-	set := map[string]bool{}
-	for _, list := range lists {
-		for _, ip := range list {
-			switch p := ip.(type) {
-			case *tg.InputPeerUser:
-				set[formatPeerKey("user", p.UserID)] = true
-			case *tg.InputPeerChat:
-				set[formatPeerKey("chat", p.ChatID)] = true
-			case *tg.InputPeerChannel:
-				set[formatPeerKey("channel", p.ChannelID)] = true
-			}
-		}
-	}
-	return set
-}
-
-func (c *gotdLiveClient) FetchHistory(ctx context.Context, peer SyncedPeer, limit int) ([]IncomingMessage, error) {
+// FetchHistory 拉取指定对端早于 offsetID 的最多 limit 条历史消息（offsetID 为 0 时拉取最新一页），按时间从旧到新返回。
+func (c *gotdLiveClient) FetchHistory(ctx context.Context, peer Peer, offsetID int, limit int) ([]IncomingMessage, error) {
 	if limit <= 0 || limit > 50 {
-		limit = 20
+		limit = 30
 	}
 	inputPeer, err := peer.toInputPeer()
 	if err != nil {
 		return nil, err
 	}
 	res, err := c.api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
-		Peer:  inputPeer,
-		Limit: limit,
+		Peer:     inputPeer,
+		OffsetID: offsetID,
+		Limit:    limit,
 	})
 	if err != nil {
 		return nil, wrapTGError(err, "telegram get history")
@@ -810,14 +722,15 @@ func (c *gotdLiveClient) FetchHistory(ctx context.Context, peer SyncedPeer, limi
 		}
 	}
 
-	// MTProto 历史消息按时间倒序返回，反转为时间升序后依次回填
+	// MTProto 历史消息按时间倒序返回，反转为时间升序返回
 	out := make([]IncomingMessage, 0, len(msgs))
 	for i := len(msgs) - 1; i >= 0; i-- {
-		parsed, ok := parseTGMessage(msgs[i], entities)
+		parsed, ok := parseTGMessage(msgs[i], entities, c.selfID, false)
 		if !ok {
 			continue
 		}
 		parsed.ExternalChatID = peer.ExternalChatID
+		parsed.Peer = peer
 		out = append(out, parsed)
 	}
 	return out, nil
@@ -926,7 +839,7 @@ func (c *gotdLiveClient) DownloadMedia(ctx context.Context, ref string, maxBytes
 	}, nil
 }
 
-func (c *gotdLiveClient) SendText(ctx context.Context, peer SyncedPeer, text string, randomID int64) (int, error) {
+func (c *gotdLiveClient) SendText(ctx context.Context, peer Peer, text string, randomID int64) (int, error) {
 	inputPeer, err := peer.toInputPeer()
 	if err != nil {
 		return 0, err
@@ -945,7 +858,7 @@ func (c *gotdLiveClient) SendText(ctx context.Context, peer SyncedPeer, text str
 	return extractMessageID(upd), nil
 }
 
-func (c *gotdLiveClient) SendMedia(ctx context.Context, peer SyncedPeer, att channel.Attachment, data io.Reader, caption string, randomID int64) (int, error) {
+func (c *gotdLiveClient) SendMedia(ctx context.Context, peer Peer, att channel.Attachment, data io.Reader, caption string, randomID int64) (int, error) {
 	inputPeer, err := peer.toInputPeer()
 	if err != nil {
 		return 0, err
@@ -987,8 +900,47 @@ func (c *gotdLiveClient) SendMedia(ctx context.Context, peer SyncedPeer, att cha
 	return extractMessageID(upd), nil
 }
 
-// parseTGMessage 将 MTProto 消息对象解析为统一的 IncomingMessage，同时提取正文文本与图片/文档/音视频媒体元数据。
-func parseTGMessage(mc tg.MessageClass, e tg.Entities) (IncomingMessage, bool) {
+// extractMessageID 从 MTProto 发送消息返回的 Updates 中提取真实消息编号。
+func extractMessageID(u tg.UpdatesClass) int {
+	switch v := u.(type) {
+	case *tg.UpdateShortSentMessage:
+		return v.ID
+	case *tg.Updates:
+		for _, upd := range v.Updates {
+			if id := extractFromUpdate(upd); id > 0 {
+				return id
+			}
+		}
+	case *tg.UpdatesCombined:
+		for _, upd := range v.Updates {
+			if id := extractFromUpdate(upd); id > 0 {
+				return id
+			}
+		}
+	}
+	return 0
+}
+
+// extractFromUpdate 从单条 MTProto Update 中提取消息编号。
+func extractFromUpdate(upd tg.UpdateClass) int {
+	switch u := upd.(type) {
+	case *tg.UpdateMessageID:
+		return u.ID
+	case *tg.UpdateNewMessage:
+		if m, ok := u.Message.(*tg.Message); ok {
+			return m.ID
+		}
+	case *tg.UpdateNewChannelMessage:
+		if m, ok := u.Message.(*tg.Message); ok {
+			return m.ID
+		}
+	}
+	return 0
+}
+
+// parseTGMessage 将 MTProto 消息对象解析为统一的 IncomingMessage，同时提取对端访问元数据与媒体信息。
+// filterNonChat 为 true 时自动忽略单向广播频道、Bot、Saved Messages、已注销账号与 Telegram 官方系统号（777000）。
+func parseTGMessage(mc tg.MessageClass, e tg.Entities, selfID int64, filterNonChat bool) (IncomingMessage, bool) {
 	m, ok := mc.(*tg.Message)
 	if !ok {
 		return IncomingMessage{}, false
@@ -1001,6 +953,45 @@ func parseTGMessage(mc tg.MessageClass, e tg.Entities) (IncomingMessage, bool) {
 	extChatID, peerType, peerID, ok := peerKeyFromTG(m.PeerID)
 	if !ok {
 		return IncomingMessage{}, false
+	}
+	peer := Peer{
+		ExternalChatID: extChatID,
+		PeerType:       peerType,
+		PeerID:         peerID,
+		IsGroup:        peerType == "chat" || peerType == "channel",
+	}
+	switch peerType {
+	case "user":
+		if filterNonChat && (peerID == telegramServiceUserID || (selfID > 0 && peerID == selfID)) {
+			return IncomingMessage{}, false
+		}
+		if u, ok := e.Users[peerID]; ok && u != nil {
+			if filterNonChat && (u.Self || u.Bot || u.Deleted) {
+				return IncomingMessage{}, false
+			}
+			peer.AccessHash = AccessHash(u.AccessHash)
+			peer.Title = formatUserName(u)
+			peer.Username = u.Username
+		}
+	case "chat":
+		if ch, ok := e.Chats[peerID]; ok && ch != nil {
+			if filterNonChat && (ch.Deactivated || ch.Left) {
+				return IncomingMessage{}, false
+			}
+			peer.Title = ch.Title
+		}
+	case "channel":
+		if ch, ok := e.Channels[peerID]; ok && ch != nil {
+			if filterNonChat && (!ch.Megagroup || ch.Left) {
+				return IncomingMessage{}, false
+			}
+			peer.AccessHash = AccessHash(ch.AccessHash)
+			peer.Title = ch.Title
+			peer.Username = ch.Username
+		} else if filterNonChat {
+			// 未带 Channel 实体且无法确认是超级群（而非单向广播频道）时跳过，避免把公告频道当群同步
+			return IncomingMessage{}, false
+		}
 	}
 	var senderID, senderName string
 	if m.FromID != nil {
@@ -1015,6 +1006,7 @@ func parseTGMessage(mc tg.MessageClass, e tg.Entities) (IncomingMessage, bool) {
 	}
 	return IncomingMessage{
 		ExternalChatID: extChatID,
+		Peer:           peer,
 		MessageID:      m.ID,
 		SenderID:       senderID,
 		SenderName:     senderName,

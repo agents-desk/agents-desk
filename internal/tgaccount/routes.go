@@ -64,7 +64,7 @@ type AccountIDInput struct {
 	ID string `path:"id" format:"uuid"`
 }
 
-// UpdateAccountInput 是修改个人 Telegram 账号名称、启停、同步策略与商务策略的请求。
+// UpdateAccountInput 是修改个人 Telegram 账号名称、启停、同步偏好与商务策略的请求。
 type UpdateAccountInput struct {
 	ID   string `path:"id" format:"uuid"`
 	Body struct {
@@ -78,41 +78,6 @@ type UpdateAccountInput struct {
 // AccountOutput 是单个个人 Telegram 账号响应。
 type AccountOutput struct {
 	Body AccountDTO
-}
-
-// DialogListOutput 是 Telegram 候选单聊与群聊列表响应。
-type DialogListOutput struct {
-	Body []DialogDTO
-}
-
-// FolderListOutput 是 Telegram 文件夹列表响应。
-type FolderListOutput struct {
-	Body []FolderDTO
-}
-
-// UpdateSyncedPeersInput 是保存同步白名单并可选回填历史消息的请求。
-type UpdateSyncedPeersInput struct {
-	ID   string `path:"id" format:"uuid"`
-	Body struct {
-		Peers         []SyncedPeer `json:"peers" maxItems:"200" doc:"需要同步到商务沟通的 1:1 单聊与群聊列表"`
-		BackfillLimit int          `json:"backfill_limit,omitempty" minimum:"0" maximum:"50" doc:"可选：为新增同步的会话拉取最近 N 条历史消息（默认 0 不拉取）"`
-	}
-}
-
-// BackfillPeerInput 是为单个已同步会话手动回填最近历史消息的请求。
-type BackfillPeerInput struct {
-	ID   string `path:"id" format:"uuid"`
-	Body struct {
-		ExternalChatID string `json:"external_chat_id" minLength:"1" maxLength:"64" doc:"已同步会话的外部标识"`
-		Limit          int    `json:"limit,omitempty" minimum:"1" maximum:"50" doc:"拉取最近历史消息条数（1-50，默认 20）"`
-	}
-}
-
-// BackfillPeerOutput 是手动回填历史消息的结果响应。
-type BackfillPeerOutput struct {
-	Body struct {
-		Imported int `json:"imported" doc:"本次实际新增导入的消息条数"`
-	}
 }
 
 // RegisterRoutes 在工作区 API（/t/{slug}/api）中注册工作区 Telegram API 凭据设置及成员自助绑定和管理个人号的全部接口。
@@ -230,48 +195,6 @@ func RegisterRoutes(api *rest.API, require func(...auth.Permission) func(*huma.O
 				return nil, err
 			}
 			return &AccountOutput{Body: *dto}, nil
-		})
-
-	rest.Register(api, route("tgaccount-dialogs", http.MethodGet, "/my/telegram-accounts/{id}/dialogs", "读取 Telegram 可同步的单聊与群聊"),
-		func(ctx context.Context, in *AccountIDInput) (*DialogListOutput, error) {
-			sub, _ := identity.FromContext(ctx)
-			items, err := mgr.ListDialogs(ctx, sub, in.ID)
-			if err != nil {
-				return nil, err
-			}
-			return &DialogListOutput{Body: items}, nil
-		})
-
-	rest.Register(api, route("tgaccount-folders", http.MethodGet, "/my/telegram-accounts/{id}/folders", "读取 Telegram 客户端文件夹列表"),
-		func(ctx context.Context, in *AccountIDInput) (*FolderListOutput, error) {
-			sub, _ := identity.FromContext(ctx)
-			items, err := mgr.ListFolders(ctx, sub, in.ID)
-			if err != nil {
-				return nil, err
-			}
-			return &FolderListOutput{Body: items}, nil
-		})
-
-	rest.Register(api, route("tgaccount-synced-peers", http.MethodPut, "/my/telegram-accounts/{id}/synced-peers", "更新同步的 Telegram 单聊与群聊白名单"),
-		func(ctx context.Context, in *UpdateSyncedPeersInput) (*AccountOutput, error) {
-			sub, _ := identity.FromContext(ctx)
-			dto, err := mgr.UpdateSyncedPeers(ctx, sub, in.ID, in.Body.Peers, in.Body.BackfillLimit)
-			if err != nil {
-				return nil, err
-			}
-			return &AccountOutput{Body: *dto}, nil
-		})
-
-	rest.Register(api, route("tgaccount-peer-backfill", http.MethodPost, "/my/telegram-accounts/{id}/peers/backfill", "手动回填单个会话的最近历史消息"),
-		func(ctx context.Context, in *BackfillPeerInput) (*BackfillPeerOutput, error) {
-			sub, _ := identity.FromContext(ctx)
-			imported, err := mgr.BackfillPeer(ctx, sub, in.ID, in.Body.ExternalChatID, in.Body.Limit)
-			if err != nil {
-				return nil, err
-			}
-			out := &BackfillPeerOutput{}
-			out.Body.Imported = imported
-			return out, nil
 		})
 
 	rest.Register(api, disconnectOp,

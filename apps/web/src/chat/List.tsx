@@ -246,9 +246,11 @@ function ChatRow({
     if (!active) void prefetchChat(queryClient, chat.id)
   }
 
+  const autoTranslatePreview = chat.channel?.kind !== "telegram_account" || chat.auto_translate
+
   return (
     <UnstyledButton
-      ref={chat.preview_untranslated && chat.preview_item_id ? watch(chat.preview_item_id) : undefined}
+      ref={autoTranslatePreview && chat.preview_untranslated && chat.preview_item_id ? watch(chat.preview_item_id) : undefined}
       onClick={onClick}
       onMouseEnter={warm}
       onFocus={warm}

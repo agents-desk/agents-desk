@@ -1188,3 +1188,88 @@ func TestEditRecallHistoryExternalGroupAndCrossTenantMentions(t *testing.T) {
 	}
 	_ = grpRec1
 }
+
+// TestTelegramAccountAutoTranslateToggle 验证 Telegram 个人号外部聊天默认不入站预译（0 模型调用），
+// 手动补译仍可按需翻译，且开启 chats.auto_translate 后恢复入站自动预译。
+func TestTelegramAccountAutoTranslateToggle(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := setup(t, true)
+	f.model.language = "hi-Latn"
+
+	ownerID := f.agent.ID
+	tgCh := &channel.Channel{
+		ID:            "01960000-0000-7000-8000-000000000099",
+		TenantID:      f.system.Tenant,
+		Kind:          channel.TelegramAccount,
+		Audience:      channel.AudiencePartner,
+		Name:          "Agent TG",
+		Settings:      map[string]any{"status": "connected"},
+		OwnerMemberID: &ownerID,
+		Enabled:       true,
+	}
+	if _, err := f.env.DB.NewInsert().Model(tgCh).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := channel.DefaultRegistry()
+	reg[channel.TelegramAccount] = channel.TestConnector{}
+	recv := conversation.NewReceive(f.env.DB, reg, f.down)
+	msg1, err := recv.Handle(ctx, f.system, conversation.ReceiveParams{
+		ChannelID:      tgCh.ID,
+		From:           "tg:user:5001",
+		FromName:       "Partner Rahul",
+		ExternalChatID: "tg:user:5001",
+		ExternalID:     "tg:user:5001:1",
+		Text:           "mera order nahi aaya",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	incoming := NewIncoming(f.env.DB, f.locker, f.translator, f.down)
+
+	// 1. 默认 auto_translate = false：入站任务应直接跳过，不调用模型
+	beforeCalls := f.model.count()
+	if err := incoming.Job(ctx, conversation.Appended{
+		TenantID: f.system.Tenant, ConversationID: msg1.ConversationID, ItemID: msg1.Item.ID, Seq: msg1.Item.Seq,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if f.model.count() != beforeCalls {
+		t.Fatalf("Telegram 个人号默认 auto_translate=false 不应触发入站翻译，模型调用次数从 %d 变为 %d", beforeCalls, f.model.count())
+	}
+
+	// 2. 单条手动补译（FillTopic）在 auto_translate=false 时仍可按需翻译
+	if err := incoming.Fill(ctx, FillJob{TenantID: f.system.Tenant, ItemID: msg1.Item.ID, Language: "zh-CN"}); err != nil {
+		t.Fatal(err)
+	}
+	if f.model.count() != beforeCalls+1 {
+		t.Fatalf("手动补译应调用模型 1 次，实际调用 %d 次", f.model.count()-beforeCalls)
+	}
+
+	// 3. 开启该会话 auto_translate = true 后，新收到的消息正常触发入站预译
+	if _, err := conversation.NewSetChatAutoTranslate(f.env.DB, f.down).Handle(ctx, f.agent, msg1.ConversationID, true); err != nil {
+		t.Fatal(err)
+	}
+	msg2, err := recv.Handle(ctx, f.system, conversation.ReceiveParams{
+		ChannelID:      tgCh.ID,
+		From:           "tg:user:5001",
+		FromName:       "Partner Rahul",
+		ExternalChatID: "tg:user:5001",
+		ExternalID:     "tg:user:5001:2",
+		Text:           "please check shipment",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	callsBeforeMsg2 := f.model.count()
+	if err := incoming.Job(ctx, conversation.Appended{
+		TenantID: f.system.Tenant, ConversationID: msg2.ConversationID, ItemID: msg2.Item.ID, Seq: msg2.Item.Seq,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if f.model.count() != callsBeforeMsg2+1 {
+		t.Fatalf("开启会话 auto_translate=true 后新消息应触发入站翻译，实际调用 %d 次", f.model.count()-callsBeforeMsg2)
+	}
+}

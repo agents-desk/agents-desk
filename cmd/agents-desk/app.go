@@ -166,6 +166,9 @@ func (a *App) downstream() conversation.Downstream {
 	if a.agentSvc != nil {
 		down.OnGenerationCanceled = a.agentSvc.CancelRun
 	}
+	if a.tgAccounts != nil {
+		down.HistoryLoader = a.tgAccounts
+	}
 	return down
 }
 

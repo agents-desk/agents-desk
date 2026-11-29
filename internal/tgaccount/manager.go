@@ -2,6 +2,7 @@ package tgaccount
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -59,7 +60,7 @@ func (e *loginEntry) close() {
 	}
 }
 
-// accountRunner 管理单个已绑定 Telegram 个人号的长连接协程、内存同步白名单与同步策略。
+// accountRunner 管理单个已绑定 Telegram 个人号的长连接协程与同步策略。
 type accountRunner struct {
 	channelID string
 	tenantID  string
@@ -67,7 +68,6 @@ type accountRunner struct {
 
 	mu            sync.RWMutex
 	client        LiveClient
-	syncedPeers   map[string]SyncedPeer
 	syncCfg       SyncConfig
 	lastSyncTouch time.Time
 }
@@ -75,19 +75,14 @@ type accountRunner struct {
 type tgSpec struct {
 	channel channel.Channel
 	creds   MTProtoConfig
-	peers   []SyncedPeer
 	sync    SyncConfig
 }
 
 func tgSpecEqual(a, b tgSpec) bool {
 	return a.creds == b.creds &&
-		a.sync.Mode == b.sync.Mode &&
-		a.sync.BackfillLimit == b.sync.BackfillLimit &&
 		a.sync.SyncOutgoing == b.sync.SyncOutgoing &&
 		a.sync.SyncMedia == b.sync.SyncMedia &&
-		a.sync.GroupMode == b.sync.GroupMode &&
-		slices.Equal(a.sync.FolderIDs, b.sync.FolderIDs) &&
-		slices.Equal(a.peers, b.peers)
+		a.sync.GroupMode == b.sync.GroupMode
 }
 
 func (r *accountRunner) setClient(c LiveClient) {
@@ -102,16 +97,6 @@ func (r *accountRunner) getClient() LiveClient {
 	return r.client
 }
 
-func (r *accountRunner) setPeers(peers []SyncedPeer) {
-	m := make(map[string]SyncedPeer, len(peers))
-	for _, p := range peers {
-		m[p.ExternalChatID] = p
-	}
-	r.mu.Lock()
-	r.syncedPeers = m
-	r.mu.Unlock()
-}
-
 func (r *accountRunner) setSync(cfg SyncConfig) {
 	r.mu.Lock()
 	r.syncCfg = cfg
@@ -122,13 +107,6 @@ func (r *accountRunner) getSync() SyncConfig {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.syncCfg
-}
-
-func (r *accountRunner) lookupPeer(extChatID string) (SyncedPeer, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	p, ok := r.syncedPeers[extChatID]
-	return p, ok
 }
 
 // shouldTouchSync 按 30 秒节流窗口判断是否需要将 last_synced_at 写回数据库。
@@ -191,6 +169,7 @@ func NewManager(db *bun.DB, c *crypt.Crypt, files *filesystem.Service, tgCreds *
 }
 
 var _ channel.Runner = (*Manager)(nil)
+var _ conversation.ExternalHistoryLoader = (*Manager)(nil)
 
 // Name 返回后台长连接运行器名称，实现 channel.Runner。
 func (*Manager) Name() string { return "tgaccount" }
@@ -228,7 +207,6 @@ func (m *Manager) ensureSupervisor() *lock.Supervisor[string, tgSpec] {
 					m.ensureSupervisor().Restart(id)
 					return
 				}
-				r.setPeers(spec.peers)
 				r.setSync(spec.sync)
 			},
 			Load: m.loadDesiredAccounts,
@@ -343,7 +321,7 @@ func (m *Manager) Configured(ctx context.Context, tenantID string) (bool, error)
 }
 
 // StartLogin 为成员 sub 启动一次交互式 Telegram 个人号登录（扫码或手机号验证码）。
-// accountID 非空时原地重新授权对应个人号（跳过新建配额检查并保留原名称、同步白名单与策略）。
+// accountID 非空时原地重新授权对应个人号（跳过新建配额检查并保留原名称、已有聊天与同步策略）。
 func (m *Manager) StartLogin(ctx context.Context, sub identity.Subject, mode LoginMode, name, phone, accountID string) (*LoginSessionDTO, error) {
 	if sub.Type != member.Type {
 		return nil, channel.ErrNotFound.New()
@@ -608,7 +586,6 @@ func (m *Manager) persistConnectedAccount(ctx context.Context, entry *loginEntry
 			DisplayName:    displayName,
 			SessionCipher:  cipher,
 			Status:         StatusConnected,
-			SyncedPeers:    []SyncedPeer{},
 			Sync:           &syncDef,
 		}
 		sm, err := cfg.toMap()
@@ -635,11 +612,46 @@ func (m *Manager) persistConnectedAccount(ctx context.Context, entry *loginEntry
 	if err != nil {
 		return nil, err
 	}
-	dto, err := toAccountDTO(saved)
+	count, err := m.chatCountOf(ctx, saved.TenantID, saved.ID)
+	if err != nil {
+		return nil, err
+	}
+	dto, err := toAccountDTO(saved, count)
 	if err != nil {
 		return nil, err
 	}
 	return &dto, nil
+}
+
+// chatCountOf 统计单个 Telegram 个人号渠道在工作区中已同步的商务聊天数量。
+func (m *Manager) chatCountOf(ctx context.Context, tenantID, channelID string) (int, error) {
+	n, err := m.db.NewSelect().Table("chats").
+		Where("tenant_id = ? AND channel_id = ?", tenantID, channelID).
+		Count(ctx)
+	return int(n), errors.Wrap(err, "count telegram account chats")
+}
+
+// chatCountsOf 批量统计多个 Telegram 个人号渠道已同步的商务聊天数量。
+func (m *Manager) chatCountsOf(ctx context.Context, tenantID string, channelIDs []string) (map[string]int, error) {
+	out := make(map[string]int, len(channelIDs))
+	if len(channelIDs) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		ChannelID string `bun:"channel_id"`
+		Count     int    `bun:"cnt"`
+	}
+	err := m.db.NewSelect().Table("chats").
+		Column("channel_id").ColumnExpr("count(*) AS cnt").
+		Where("tenant_id = ? AND channel_id IN (?)", tenantID, bun.In(channelIDs)).
+		Group("channel_id").Scan(ctx, &rows)
+	if err != nil {
+		return nil, errors.Wrap(err, "count telegram accounts chats")
+	}
+	for _, r := range rows {
+		out[r.ChannelID] = r.Count
+	}
+	return out, nil
 }
 
 // ListAccounts 返回成员 sub 在当前工作区绑定的全部 Telegram 个人号。
@@ -654,9 +666,17 @@ func (m *Manager) ListAccounts(ctx context.Context, sub identity.Subject) ([]Acc
 	if err != nil {
 		return nil, errors.Wrap(err, "list telegram accounts")
 	}
+	ids := make([]string, len(rows))
+	for i := range rows {
+		ids[i] = rows[i].ID
+	}
+	counts, err := m.chatCountsOf(ctx, sub.Tenant, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]AccountDTO, len(rows))
 	for i := range rows {
-		dto, err := toAccountDTO(&rows[i])
+		dto, err := toAccountDTO(&rows[i], counts[rows[i].ID])
 		if err != nil {
 			return nil, err
 		}
@@ -674,7 +694,11 @@ func (m *Manager) GetAccount(ctx context.Context, sub identity.Subject, id strin
 	if err != nil {
 		return nil, err
 	}
-	dto, err := toAccountDTO(ch)
+	count, err := m.chatCountOf(ctx, sub.Tenant, ch.ID)
+	if err != nil {
+		return nil, err
+	}
+	dto, err := toAccountDTO(ch, count)
 	if err != nil {
 		return nil, err
 	}
@@ -741,93 +765,21 @@ func (m *Manager) UpdateAccount(ctx context.Context, sub identity.Subject, id st
 	}
 	m.runnersMu.RUnlock()
 
-	// 若开启了按文件夹同步且选定了文件夹，尽力立即将文件夹内的会话合并进同步列表
-	if params.Sync != nil && resolvedSync.Mode == SyncModeFolders && len(resolvedSync.FolderIDs) > 0 && updated.Enabled {
-		if synced, syncErr := m.syncFolderPeers(ctx, updated, resolvedSync); syncErr != nil {
-			slog.WarnContext(ctx, "sync telegram folder peers on update failed", "channel_id", id, "error", syncErr)
-		} else if synced != nil {
-			updated = synced
-		}
-	}
-
 	if updated.Enabled {
 		m.publishAccountCtrl(id, ctrlReload)
 	} else {
 		m.publishAccountCtrl(id, ctrlDisconnect)
 	}
 	m.wake()
-	dto, err := toAccountDTO(updated)
+	count, err := m.chatCountOf(ctx, sub.Tenant, updated.ID)
+	if err != nil {
+		return nil, err
+	}
+	dto, err := toAccountDTO(updated, count)
 	if err != nil {
 		return nil, err
 	}
 	return &dto, nil
-}
-
-// syncFolderPeers 拉取选中的 Telegram 文件夹中的对话并合并到 SyncedPeers（保留已有会话的暂停标记）。
-func (m *Manager) syncFolderPeers(ctx context.Context, ch *channel.Channel, syncCfg SyncConfig) (*channel.Channel, error) {
-	cfg, err := settingsOf(ch)
-	if err != nil || cfg.SessionCipher == "" {
-		return nil, err
-	}
-	folders, err := m.fetchFolders(ctx, ch)
-	if err != nil {
-		return nil, err
-	}
-	wanted := make(map[int]bool, len(syncCfg.FolderIDs))
-	for _, fid := range syncCfg.FolderIDs {
-		wanted[fid] = true
-	}
-	existingPaused := make(map[string]bool, len(cfg.SyncedPeers))
-	for _, p := range cfg.SyncedPeers {
-		existingPaused[p.ExternalChatID] = p.Paused
-	}
-	seen := map[string]bool{}
-	merged := make([]SyncedPeer, 0)
-	for _, f := range folders {
-		if !wanted[f.ID] {
-			continue
-		}
-		for _, p := range f.Peers {
-			if seen[p.ExternalChatID] {
-				continue
-			}
-			seen[p.ExternalChatID] = true
-			p.Paused = existingPaused[p.ExternalChatID]
-			merged = append(merged, p)
-		}
-	}
-	var saved *channel.Channel
-	err = database.RunInTx(ctx, m.db, nil, func(ctx context.Context, tx database.Tx) error {
-		row, err := channel.Find(ctx, tx, ch.TenantID, ch.ID)
-		if err != nil {
-			return err
-		}
-		cur, err := settingsOf(row)
-		if err != nil {
-			return err
-		}
-		cur.SyncedPeers = merged
-		sm, err := cur.toMap()
-		if err != nil {
-			return err
-		}
-		row.Settings = sm
-		if _, err := tx.NewUpdate().Model(row).Column("settings", "updated_at").WherePK().Exec(ctx); err != nil {
-			return errors.Wrap(err, "save folder synced peers")
-		}
-		saved = row
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	m.runnersMu.RLock()
-	if r := m.runners[ch.ID]; r != nil {
-		r.setPeers(merged)
-	}
-	m.runnersMu.RUnlock()
-	m.publishAccountCtrl(ch.ID, ctrlReload)
-	return saved, nil
 }
 
 // ReconnectAccount 清除错误状态并强制重建成员个人 Telegram 账号的 MTProto 长连接。
@@ -869,7 +821,11 @@ func (m *Manager) ReconnectAccount(ctx context.Context, sub identity.Subject, id
 	m.publishAccountCtrl(id, ctrlRestart)
 	m.wake()
 	slog.InfoContext(ctx, "telegram personal account manual reconnect requested", "channel_id", id)
-	dto, err := toAccountDTO(updated)
+	count, err := m.chatCountOf(ctx, sub.Tenant, updated.ID)
+	if err != nil {
+		return nil, err
+	}
+	dto, err := toAccountDTO(updated, count)
 	if err != nil {
 		return nil, err
 	}
@@ -927,226 +883,106 @@ func (m *Manager) DisconnectAccount(ctx context.Context, sub identity.Subject, i
 	return nil
 }
 
-// ListDialogs 读取已绑定 Telegram 个人号当前最近的 1:1 单聊与群聊候选列表（分页最多 300 条），并标出哪些已在同步白名单中。
-func (m *Manager) ListDialogs(ctx context.Context, sub identity.Subject, id string) ([]DialogDTO, error) {
-	if sub.Type != member.Type {
-		return nil, channel.ErrNotFound.New()
+// LoadOlderHistory 实现 conversation.ExternalHistoryLoader：
+// 按本地最早一条消息的 Telegram 编号（offset_id）向上分页拉取更早历史消息，并以负序号回填至时间线最前端。
+func (m *Manager) LoadOlderHistory(ctx context.Context, ch *channel.Channel, chat *conversation.ChatMeta, beforeExternalID string, limit int) (conversation.ExternalHistoryResult, error) {
+	if ch == nil || ch.Kind != channel.TelegramAccount || chat == nil || chat.ExternalChatID == "" {
+		return conversation.ExternalHistoryResult{Exhausted: true}, nil
 	}
-	ch, err := findOwnedAccount(ctx, m.db, sub.Tenant, sub.ID, id, false)
-	if err != nil {
-		return nil, err
-	}
-	cfg, err := settingsOf(ch)
-	if err != nil {
-		return nil, err
-	}
-	if cfg.SessionCipher == "" {
-		return nil, ErrNotConnected.New()
-	}
-	syncedSet := make(map[string]bool, len(cfg.SyncedPeers))
-	for _, p := range cfg.SyncedPeers {
-		syncedSet[p.ExternalChatID] = true
-	}
-
-	dialogs, err := m.fetchDialogs(ctx, ch, 300)
-	if err != nil {
-		return nil, err
-	}
-	for i := range dialogs {
-		dialogs[i].Synced = syncedSet[dialogs[i].ExternalChatID]
-	}
-	return dialogs, nil
-}
-
-// ListFolders 读取已绑定 Telegram 个人号的客户端文件夹（Dialog Filter）列表，并标出哪些已勾选自动同步。
-func (m *Manager) ListFolders(ctx context.Context, sub identity.Subject, id string) ([]FolderDTO, error) {
-	if sub.Type != member.Type {
-		return nil, channel.ErrNotFound.New()
-	}
-	ch, err := findOwnedAccount(ctx, m.db, sub.Tenant, sub.ID, id, false)
-	if err != nil {
-		return nil, err
+	if limit <= 0 || limit > 50 {
+		limit = 30
 	}
 	cfg, err := settingsOf(ch)
 	if err != nil {
-		return nil, err
+		return conversation.ExternalHistoryResult{}, err
 	}
 	if cfg.SessionCipher == "" {
-		return nil, ErrNotConnected.New()
+		return conversation.ExternalHistoryResult{}, ErrNotConnected.New()
 	}
-	selected := map[int]bool{}
-	for _, fid := range cfg.resolvedSync().FolderIDs {
-		selected[fid] = true
+	peer, ok := peerFromMeta(chat.ExternalChatID, chat.PeerMeta)
+	if !ok {
+		return conversation.ExternalHistoryResult{}, ErrPeerNotFound.New()
 	}
-	folders, err := m.fetchFolders(ctx, ch)
+	offsetID := 0
+	if id, parsed := parseExternalMessageID(beforeExternalID); parsed {
+		offsetID = id
+	}
+	msgs, resolvedPeer, err := m.fetchHistory(ctx, ch, peer, offsetID, limit)
 	if err != nil {
-		return nil, err
+		return conversation.ExternalHistoryResult{}, err
 	}
-	for i := range folders {
-		folders[i].Synced = selected[folders[i].ID]
-		if folders[i].Peers == nil {
-			folders[i].Peers = []SyncedPeer{}
-		}
-	}
-	return folders, nil
-}
-
-// UpdateSyncedPeers 更新成员勾选同步的 Telegram 1:1 单聊与群聊白名单（含暂停状态），并可选对新增会话拉取最近 N 条历史消息。
-func (m *Manager) UpdateSyncedPeers(ctx context.Context, sub identity.Subject, id string, peers []SyncedPeer, backfillLimit int) (*AccountDTO, error) {
-	if sub.Type != member.Type {
-		return nil, channel.ErrNotFound.New()
-	}
-	if backfillLimit < 0 {
-		backfillLimit = 0
-	}
-	if backfillLimit > 50 {
-		backfillLimit = 50
-	}
-
-	// 去重并规范化外部会话键
-	seen := map[string]bool{}
-	clean := make([]SyncedPeer, 0, len(peers))
-	for _, p := range peers {
-		if p.PeerType == "" || p.PeerID == 0 {
-			continue
-		}
-		p.ExternalChatID = formatPeerKey(p.PeerType, p.PeerID)
-		if seen[p.ExternalChatID] {
-			continue
-		}
-		seen[p.ExternalChatID] = true
-		p.IsGroup = p.PeerType == "chat" || p.PeerType == "channel"
-		clean = append(clean, p)
-	}
-
-	var updated *channel.Channel
-	var added []SyncedPeer
-	var syncCfg SyncConfig
-	err := database.RunInTx(ctx, m.db, nil, func(ctx context.Context, tx database.Tx) error {
-		ch, err := findOwnedAccount(ctx, tx, sub.Tenant, sub.ID, id, true)
-		if err != nil {
-			return err
-		}
-		cfg, err := settingsOf(ch)
-		if err != nil {
-			return err
-		}
-		prev := make(map[string]bool, len(cfg.SyncedPeers))
-		for _, p := range cfg.SyncedPeers {
-			prev[p.ExternalChatID] = true
-		}
-		for _, p := range clean {
-			if !prev[p.ExternalChatID] {
-				added = append(added, p)
-			}
-		}
-		cfg.SyncedPeers = clean
-		syncCfg = cfg.resolvedSync()
-		sm, err := cfg.toMap()
-		if err != nil {
-			return err
-		}
-		ch.Settings = sm
-		if _, err := tx.NewUpdate().Model(ch).Column("settings", "updated_at").WherePK().Exec(ctx); err != nil {
-			return errors.Wrap(err, "update telegram synced peers")
-		}
-		updated = ch
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	// 立即更新内存中的同步白名单并广播到持有长连接的实例
-	m.runnersMu.RLock()
-	if r := m.runners[id]; r != nil {
-		r.setPeers(clean)
-	}
-	m.runnersMu.RUnlock()
-	m.publishAccountCtrl(id, ctrlReload)
-
-	// 对新勾选的会话按需拉取最近历史消息（单条失败记警告日志，不阻塞配置保存）
-	if backfillLimit > 0 && len(added) > 0 && m.receive != nil {
-		if err := m.backfillPeers(ctx, updated, syncCfg, added, backfillLimit); err != nil {
-			slog.WarnContext(ctx, "backfill telegram synced peers failed", "channel_id", id, "error", err)
-		}
-	}
-
-	dto, err := toAccountDTO(updated)
-	if err != nil {
-		return nil, err
-	}
-	return &dto, nil
-}
-
-// BackfillPeer 为单个已同步会话手动拉取最近 limit 条历史消息并返回实际新增入库的条数。
-func (m *Manager) BackfillPeer(ctx context.Context, sub identity.Subject, id, externalChatID string, limit int) (int, error) {
-	if sub.Type != member.Type {
-		return 0, channel.ErrNotFound.New()
-	}
-	if limit <= 0 {
-		limit = 20
-	}
-	if limit > 50 {
-		limit = 50
-	}
-	ch, err := findOwnedAccount(ctx, m.db, sub.Tenant, sub.ID, id, false)
-	if err != nil {
-		return 0, err
-	}
-	cfg, err := settingsOf(ch)
-	if err != nil {
-		return 0, err
-	}
-	if cfg.SessionCipher == "" {
-		return 0, ErrNotConnected.New()
-	}
-	var target *SyncedPeer
-	for i := range cfg.SyncedPeers {
-		if cfg.SyncedPeers[i].ExternalChatID == externalChatID {
-			target = &cfg.SyncedPeers[i]
-			break
-		}
-	}
-	if target == nil {
-		return 0, ErrPeerNotFound.New()
-	}
-	if m.receive == nil {
-		return 0, nil
-	}
+	// 按消息编号降序排列：commitBackfill 为每条历史分配递减的非正序号，保证时间线按 seq ASC 严格从旧到新有序
+	slices.SortFunc(msgs, func(a, b IncomingMessage) int { return b.MessageID - a.MessageID })
 	syncCfg := cfg.resolvedSync()
-	msgs, err := m.fetchHistory(ctx, ch, *target, limit)
-	if err != nil {
-		return 0, err
-	}
 	imported := 0
 	for _, msg := range msgs {
-		added, err := m.ingestMessage(ctx, ch, syncCfg, nil, *target, msg, true)
+		if offsetID > 0 && msg.MessageID >= offsetID {
+			continue
+		}
+		added, err := m.ingestMessage(ctx, ch, syncCfg, nil, resolvedPeer, msg, true)
 		if err != nil {
-			slog.WarnContext(ctx, "manual backfill telegram message failed", "channel_id", ch.ID, "peer", target.ExternalChatID, "error", err)
+			slog.WarnContext(ctx, "backfill telegram history message failed", "channel_id", ch.ID, "peer", resolvedPeer.ExternalChatID, "error", err)
 			continue
 		}
 		if added {
 			imported++
 		}
 	}
-	return imported, nil
+	exhausted := len(msgs) < limit
+	return conversation.ExternalHistoryResult{
+		Imported:  imported,
+		Exhausted: exhausted,
+	}, nil
 }
 
-func (m *Manager) backfillPeers(ctx context.Context, ch *channel.Channel, syncCfg SyncConfig, peers []SyncedPeer, limit int) error {
-	for _, peer := range peers {
-		msgs, err := m.fetchHistory(ctx, ch, peer, limit)
-		if err != nil {
-			slog.WarnContext(ctx, "fetch telegram peer history failed", "channel_id", ch.ID, "peer", peer.ExternalChatID, "error", err)
+// syncDialogsOnReady 在 Telegram 个人号长连接就绪后自动同步最近活跃的全部单聊与群聊（排除非聊天对象）及其最新预览消息。
+func (m *Manager) syncDialogsOnReady(ctx context.Context, ch *channel.Channel, runner *accountRunner, cli LiveClient) {
+	if m.receive == nil || cli == nil {
+		return
+	}
+	syncCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	dialogs, err := cli.ListDialogs(syncCtx, 100)
+	if err != nil {
+		slog.WarnContext(ctx, "initial telegram dialogs sync failed", "channel_id", ch.ID, "error", err)
+		return
+	}
+	sys := identity.Subject{Type: identity.System, ID: "tgaccount:" + ch.ID, Tenant: ch.TenantID}
+	syncCfg := runner.getSync()
+	synced := 0
+	for _, entry := range dialogs {
+		if syncCtx.Err() != nil {
+			return
+		}
+		peer := entry.Peer
+		from := ""
+		fromName := ""
+		if !peer.IsGroup {
+			from = peer.ExternalChatID
+			fromName = peer.Title
+		}
+		if _, _, err := m.receive.EnsureExternalChat(syncCtx, sys, conversation.EnsureExternalChatParams{
+			ChannelID:      ch.ID,
+			ExternalChatID: peer.ExternalChatID,
+			IsGroup:        peer.IsGroup,
+			ChatTitle:      peer.Title,
+			From:           from,
+			FromName:       fromName,
+			LastMessageAt:  entry.LastMessageAt,
+			PeerMeta:       peer.toMetaMap(),
+		}); err != nil {
+			slog.WarnContext(ctx, "ensure telegram external chat failed", "channel_id", ch.ID, "peer", peer.ExternalChatID, "error", err)
 			continue
 		}
-		for _, msg := range msgs {
-			if _, err := m.ingestMessage(ctx, ch, syncCfg, nil, peer, msg, true); err != nil {
-				slog.WarnContext(ctx, "ingest telegram history message failed", "channel_id", ch.ID, "peer", peer.ExternalChatID, "error", err)
+		if entry.LastMessage != nil {
+			if added, err := m.ingestMessage(syncCtx, ch, syncCfg, runner, peer, *entry.LastMessage, true); err != nil {
+				slog.WarnContext(ctx, "ingest initial telegram preview failed", "channel_id", ch.ID, "peer", peer.ExternalChatID, "error", err)
+			} else if added {
+				synced++
 			}
 		}
 	}
-	return nil
+	slog.InfoContext(ctx, "telegram personal account dialogs synced", "channel_id", ch.ID, "dialogs", len(dialogs), "previews_imported", synced)
 }
 
 func (m *Manager) localClient(channelID string) LiveClient {
@@ -1169,7 +1005,7 @@ func (m *Manager) withOneShotClient(ctx context.Context, ch *channel.Channel, fn
 	return m.backend.RunOneShot(ctx, mtprotoConfig(creds), storage, fn)
 }
 
-func (m *Manager) fetchDialogs(ctx context.Context, ch *channel.Channel, limit int) ([]DialogDTO, error) {
+func (m *Manager) fetchDialogs(ctx context.Context, ch *channel.Channel, limit int) ([]DialogEntry, error) {
 	if cli := m.localClient(ch.ID); cli != nil {
 		return cli.ListDialogs(ctx, limit)
 	}
@@ -1180,30 +1016,10 @@ func (m *Manager) fetchDialogs(ctx context.Context, ch *channel.Channel, limit i
 		}
 		return resp.Dialogs, nil
 	}
-	var out []DialogDTO
+	var out []DialogEntry
 	err := m.withOneShotClient(ctx, ch, func(ctx context.Context, cli LiveClient) error {
 		var err error
 		out, err = cli.ListDialogs(ctx, limit)
-		return err
-	})
-	return out, err
-}
-
-func (m *Manager) fetchFolders(ctx context.Context, ch *channel.Channel) ([]FolderDTO, error) {
-	if cli := m.localClient(ch.ID); cli != nil {
-		return cli.ListFolders(ctx)
-	}
-	if m.nc != nil {
-		resp, err := m.requestAccountRPC(ctx, ch.ID, accountRPCRequest{Op: "list_folders"}, rpcCallTimeout)
-		if err != nil {
-			return nil, err
-		}
-		return resp.Folders, nil
-	}
-	var out []FolderDTO
-	err := m.withOneShotClient(ctx, ch, func(ctx context.Context, cli LiveClient) error {
-		var err error
-		out, err = cli.ListFolders(ctx)
 		return err
 	})
 	return out, err
@@ -1214,8 +1030,26 @@ func needsAccessHash(peerType string) bool {
 	return peerType == "user" || peerType == "channel"
 }
 
-// refreshPeerAccessHash 从 Telegram 重新拉取对话列表以更新单个已同步对端的 access_hash，并同步落库与内存白名单。
-func (m *Manager) refreshPeerAccessHash(ctx context.Context, ch *channel.Channel, peer SyncedPeer) (SyncedPeer, bool) {
+// lookupChatPeer 从 chats.peer_meta 读取目标外部对话的 MTProto 访问元数据；无记录时按 externalChatID 兜底解析。
+func (m *Manager) lookupChatPeer(ctx context.Context, tenantID, channelID, externalChatID string) (Peer, error) {
+	var row struct {
+		PeerMeta map[string]any `bun:"peer_meta,type:jsonb"`
+	}
+	err := m.db.NewSelect().Table("chats").Column("peer_meta").
+		Where("tenant_id = ? AND channel_id = ? AND external_chat_id = ?", tenantID, channelID, externalChatID).
+		Scan(ctx, &row)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Peer{}, errors.Wrap(err, "load telegram chat peer meta")
+	}
+	peer, ok := peerFromMeta(externalChatID, row.PeerMeta)
+	if !ok {
+		return Peer{}, ErrPeerNotFound.New()
+	}
+	return peer, nil
+}
+
+// refreshPeerAccessHash 从 Telegram 重新拉取对话列表以更新单个对端的 access_hash，并写回 chats.peer_meta。
+func (m *Manager) refreshPeerAccessHash(ctx context.Context, ch *channel.Channel, peer Peer) (Peer, bool) {
 	if !needsAccessHash(peer.PeerType) {
 		return peer, false
 	}
@@ -1224,79 +1058,45 @@ func (m *Manager) refreshPeerAccessHash(ctx context.Context, ch *channel.Channel
 		slog.WarnContext(ctx, "refresh telegram peer access_hash failed", "channel_id", ch.ID, "peer", peer.ExternalChatID, "error", err)
 		return peer, false
 	}
-	var freshHash AccessHash
-	for _, d := range dialogs {
-		if d.ExternalChatID == peer.ExternalChatID {
-			freshHash = d.AccessHash
+	var fresh *Peer
+	for i := range dialogs {
+		if dialogs[i].Peer.ExternalChatID == peer.ExternalChatID {
+			p := dialogs[i].Peer
+			fresh = &p
 			break
 		}
 	}
-	if freshHash == 0 || freshHash == peer.AccessHash {
+	if fresh == nil || fresh.AccessHash == 0 || fresh.AccessHash == peer.AccessHash {
 		return peer, false
 	}
 
 	refreshed := peer
-	refreshed.AccessHash = freshHash
-
-	var updatedPeers []SyncedPeer
-	err = database.RunInTx(ctx, m.db, nil, func(ctx context.Context, tx database.Tx) error {
-		row := new(channel.Channel)
-		if err := tx.NewSelect().Model(row).
-			Where("id = ? AND tenant_id = ?", ch.ID, ch.TenantID).
-			For("UPDATE").Scan(ctx); err != nil {
-			return errors.Wrap(err, "lock telegram account for peer refresh")
-		}
-		cur, err := settingsOf(row)
-		if err != nil {
-			return err
-		}
-		changed := false
-		for i := range cur.SyncedPeers {
-			if cur.SyncedPeers[i].ExternalChatID == peer.ExternalChatID {
-				if cur.SyncedPeers[i].AccessHash != freshHash {
-					cur.SyncedPeers[i].AccessHash = freshHash
-					changed = true
-				}
-				break
-			}
-		}
-		if !changed {
-			updatedPeers = cur.SyncedPeers
-			return nil
-		}
-		sm, err := cur.toMap()
-		if err != nil {
-			return err
-		}
-		row.Settings = sm
-		if _, err := tx.NewUpdate().Model(row).Column("settings", "updated_at").WherePK().Exec(ctx); err != nil {
-			return errors.Wrap(err, "save refreshed telegram peer access_hash")
-		}
-		updatedPeers = cur.SyncedPeers
-		return nil
-	})
-	if err != nil {
+	refreshed.AccessHash = fresh.AccessHash
+	if fresh.Title != "" {
+		refreshed.Title = fresh.Title
+	}
+	if fresh.Username != "" {
+		refreshed.Username = fresh.Username
+	}
+	if _, err := m.db.NewUpdate().Table("chats").
+		Set("peer_meta = COALESCE(peer_meta, '{}'::jsonb) || ?::jsonb", refreshed.toMetaMap()).
+		Set("updated_at = ?", database.Now()).
+		Where("tenant_id = ? AND channel_id = ? AND external_chat_id = ?", ch.TenantID, ch.ID, peer.ExternalChatID).
+		Exec(ctx); err != nil {
 		slog.WarnContext(ctx, "persist refreshed telegram peer access_hash failed", "channel_id", ch.ID, "peer", peer.ExternalChatID, "error", err)
 		return refreshed, true
 	}
-
-	m.runnersMu.RLock()
-	if r := m.runners[ch.ID]; r != nil {
-		r.setPeers(updatedPeers)
-	}
-	m.runnersMu.RUnlock()
-	m.publishAccountCtrl(ch.ID, ctrlReload)
 	slog.InfoContext(ctx, "refreshed telegram peer access_hash", "channel_id", ch.ID, "peer", peer.ExternalChatID)
 	return refreshed, true
 }
 
-// fetchHistoryOnce 通过本地长连接、NATS RPC 或单次连接拉取指定对端的最近历史消息。
-func (m *Manager) fetchHistoryOnce(ctx context.Context, ch *channel.Channel, peer SyncedPeer, limit int) ([]IncomingMessage, error) {
+// fetchHistoryOnce 通过本地长连接、NATS RPC 或单次连接拉取指定对端早于 offsetID 的历史消息。
+func (m *Manager) fetchHistoryOnce(ctx context.Context, ch *channel.Channel, peer Peer, offsetID int, limit int) ([]IncomingMessage, error) {
 	if cli := m.localClient(ch.ID); cli != nil {
-		return cli.FetchHistory(ctx, peer, limit)
+		return cli.FetchHistory(ctx, peer, offsetID, limit)
 	}
 	if m.nc != nil {
-		resp, err := m.requestAccountRPC(ctx, ch.ID, accountRPCRequest{Op: "fetch_history", Peer: peer, Limit: limit}, rpcCallTimeout)
+		resp, err := m.requestAccountRPC(ctx, ch.ID, accountRPCRequest{Op: "fetch_history", Peer: peer, OffsetID: offsetID, Limit: limit}, rpcCallTimeout)
 		if err != nil {
 			return nil, err
 		}
@@ -1305,26 +1105,27 @@ func (m *Manager) fetchHistoryOnce(ctx context.Context, ch *channel.Channel, pee
 	var out []IncomingMessage
 	err := m.withOneShotClient(ctx, ch, func(ctx context.Context, cli LiveClient) error {
 		var err error
-		out, err = cli.FetchHistory(ctx, peer, limit)
+		out, err = cli.FetchHistory(ctx, peer, offsetID, limit)
 		return err
 	})
 	return out, err
 }
 
-// fetchHistory 拉取指定对端的最近历史消息；当 access_hash 缺失或触发 PEER_ID_INVALID 时自动刷新一次并重试。
-func (m *Manager) fetchHistory(ctx context.Context, ch *channel.Channel, peer SyncedPeer, limit int) ([]IncomingMessage, error) {
+// fetchHistory 拉取指定对端早于 offsetID 的历史消息；当 access_hash 缺失或触发 PEER_ID_INVALID 时自动刷新一次并重试。
+func (m *Manager) fetchHistory(ctx context.Context, ch *channel.Channel, peer Peer, offsetID int, limit int) ([]IncomingMessage, Peer, error) {
 	if peer.AccessHash == 0 && needsAccessHash(peer.PeerType) {
 		if refreshed, ok := m.refreshPeerAccessHash(ctx, ch, peer); ok {
 			peer = refreshed
 		}
 	}
-	msgs, err := m.fetchHistoryOnce(ctx, ch, peer, limit)
+	msgs, err := m.fetchHistoryOnce(ctx, ch, peer, offsetID, limit)
 	if err != nil && tgerr.Is(err, "PEER_ID_INVALID") {
 		if refreshed, ok := m.refreshPeerAccessHash(ctx, ch, peer); ok {
-			return m.fetchHistoryOnce(ctx, ch, refreshed, limit)
+			msgs, err = m.fetchHistoryOnce(ctx, ch, refreshed, offsetID, limit)
+			return msgs, refreshed, err
 		}
 	}
-	return msgs, err
+	return msgs, peer, err
 }
 
 // Run 常驻同步循环：按周期或变更通知自动为每个启用且已授权的 Telegram 个人号维护 MTProto 长连接。
@@ -1371,7 +1172,6 @@ func (m *Manager) loadDesiredAccounts(ctx context.Context) (map[string]tgSpec, e
 		desired[ch.ID] = tgSpec{
 			channel: ch,
 			creds:   mc,
-			peers:   cfg.SyncedPeers,
 			sync:    cfg.resolvedSync(),
 		}
 	}
@@ -1382,7 +1182,6 @@ func (m *Manager) runAccount(runCtx context.Context, id string, spec tgSpec, rea
 	ch := spec.channel
 	storage := &dbSessionStorage{db: m.db, crypt: m.crypt, tenantID: ch.TenantID, channelID: id}
 	runner := &accountRunner{channelID: id, tenantID: ch.TenantID, creds: spec.creds}
-	runner.setPeers(spec.peers)
 	runner.setSync(spec.sync)
 
 	m.runnersMu.Lock()
@@ -1416,10 +1215,18 @@ func (m *Manager) runAccount(runCtx context.Context, id string, spec tgSpec, rea
 
 	runErr := m.backend.RunAccount(runCtx, spec.creds, storage,
 		func(msgCtx context.Context, msg IncomingMessage) error {
-			peer, ok := runner.lookupPeer(msg.ExternalChatID)
-			if !ok {
-				// 未在同步白名单中的个人隐私聊天直接忽略
-				return nil
+			peer := msg.Peer
+			if peer.ExternalChatID == "" {
+				peer.ExternalChatID = msg.ExternalChatID
+			}
+			if peer.PeerType == "" || peer.PeerID == 0 {
+				pt, pid, ok := parsePeerKey(peer.ExternalChatID)
+				if !ok {
+					return nil
+				}
+				peer.PeerType = pt
+				peer.PeerID = pid
+				peer.IsGroup = pt == "chat" || pt == "channel"
 			}
 			_, ingestErr := m.ingestMessage(msgCtx, &ch, runner.getSync(), runner, peer, msg, false)
 			return ingestErr
@@ -1450,6 +1257,7 @@ func (m *Manager) runAccount(runCtx context.Context, id string, spec tgSpec, rea
 			}
 			m.recordStatus(runCtx, ch.TenantID, id, StatusConnected, "")
 			slog.InfoContext(runCtx, "telegram personal account connected", "channel_id", id)
+			go m.syncDialogsOnReady(runCtx, &ch, runner, cli)
 		},
 	)
 	if stopRequested.Load() {
@@ -1490,13 +1298,11 @@ func (m *Manager) touchLastSynced(ctx context.Context, tenantID, channelID strin
 	}
 }
 
-// ingestMessage 按同步策略将白名单内的一条 Telegram 单聊或群聊消息写入外部商务聊天，并过滤暂停会话、未提及群消息及本平台回声。
+// ingestMessage 按同步策略将一条 Telegram 单聊或群聊消息写入外部商务聊天，过滤未提及群消息及本平台回声。
+// backfill 为 true 时按历史回填写入时间线最前端（分配 seq <= 0、历史媒体按需下载、不触发自动翻译与未读推送）。
 // 返回值为 true 表示成功写入了一条新消息（非去重或过滤）。
-func (m *Manager) ingestMessage(ctx context.Context, ch *channel.Channel, syncCfg SyncConfig, runner *accountRunner, peer SyncedPeer, msg IncomingMessage, manualBackfill bool) (bool, error) {
+func (m *Manager) ingestMessage(ctx context.Context, ch *channel.Channel, syncCfg SyncConfig, runner *accountRunner, peer Peer, msg IncomingMessage, backfill bool) (bool, error) {
 	if m.receive == nil {
-		return false, nil
-	}
-	if peer.Paused && !manualBackfill {
 		return false, nil
 	}
 	if msg.FromOwner && !syncCfg.SyncOutgoing {
@@ -1513,6 +1319,7 @@ func (m *Manager) ingestMessage(ctx context.Context, ch *channel.Channel, syncCf
 			if item.SourceRef == "" {
 				continue
 			}
+			autoFetch := item.AutoFetch && !backfill
 			incomingAtts = append(incomingAtts, conversation.IncomingAttachment{
 				Kind:        item.Kind,
 				Filename:    item.Filename,
@@ -1523,7 +1330,7 @@ func (m *Manager) ingestMessage(ctx context.Context, ch *channel.Channel, syncCf
 				DurationMs:  item.DurationMs,
 				IsVoice:     item.IsVoice,
 				SourceRef:   item.SourceRef,
-				AutoFetch:   item.AutoFetch,
+				AutoFetch:   autoFetch,
 			})
 		}
 	}
@@ -1571,6 +1378,8 @@ func (m *Manager) ingestMessage(ctx context.Context, ch *channel.Channel, syncCf
 		CreatedAt:           &createdAt,
 		Text:                msg.Text,
 		IncomingAttachments: incomingAtts,
+		Backfill:            backfill,
+		PeerMeta:            peer.toMetaMap(),
 	})
 	if errors.Is(err, contact.ErrBlocked) {
 		slog.InfoContext(ctx, "drop inbound tgaccount message from blocked contact", "channel_id", ch.ID, "from", from)
@@ -1691,18 +1500,12 @@ func (c connector) Send(ctx context.Context, m channel.Outgoing) (string, bool, 
 	if cfg.SessionCipher == "" {
 		return "", false, ErrNotConnected.New()
 	}
-	var target *SyncedPeer
-	for i := range cfg.SyncedPeers {
-		if cfg.SyncedPeers[i].ExternalChatID == m.ExternalTo {
-			target = &cfg.SyncedPeers[i]
-			break
-		}
-	}
-	if target == nil {
-		return "", false, ErrPeerNotFound.New()
+	peer, err := c.mgr.lookupChatPeer(ctx, m.Channel.TenantID, m.Channel.ID, m.ExternalTo)
+	if err != nil {
+		return "", false, err
 	}
 
-	sendOnce := func(p SyncedPeer) (int, error) {
+	sendOnce := func(p Peer) (int, error) {
 		switch {
 		case c.mgr.localClient(m.Channel.ID) != nil:
 			return c.sendWithClient(ctx, c.mgr.localClient(m.Channel.ID), p, m)
@@ -1719,7 +1522,6 @@ func (c connector) Send(ctx context.Context, m channel.Outgoing) (string, bool, 
 		}
 	}
 
-	peer := *target
 	if peer.AccessHash == 0 && needsAccessHash(peer.PeerType) {
 		if refreshed, ok := c.mgr.refreshPeerAccessHash(ctx, m.Channel, peer); ok {
 			peer = refreshed
@@ -1741,7 +1543,7 @@ func (c connector) Send(ctx context.Context, m channel.Outgoing) (string, bool, 
 	return formatExternalMessageID(peer.ExternalChatID, lastMsgID), true, nil
 }
 
-func (c connector) sendWithClient(ctx context.Context, cli LiveClient, target SyncedPeer, m channel.Outgoing) (int, error) {
+func (c connector) sendWithClient(ctx context.Context, cli LiveClient, target Peer, m channel.Outgoing) (int, error) {
 	if len(m.Attachments) == 0 {
 		return cli.SendText(ctx, target, m.Text, deterministicRandomID(m.ItemID, 0))
 	}
@@ -1772,7 +1574,7 @@ func (c connector) sendWithClient(ctx context.Context, cli LiveClient, target Sy
 	return lastMsgID, nil
 }
 
-func (c connector) sendViaRPC(ctx context.Context, channelID string, target SyncedPeer, m channel.Outgoing) (int, error) {
+func (c connector) sendViaRPC(ctx context.Context, channelID string, target Peer, m channel.Outgoing) (int, error) {
 	if len(m.Attachments) == 0 {
 		resp, err := c.mgr.requestAccountRPC(ctx, channelID, accountRPCRequest{
 			Op:       "send_text",
