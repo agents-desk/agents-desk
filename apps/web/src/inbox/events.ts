@@ -190,6 +190,18 @@ export function describeEvent(
     }
     case "chat.member_left":
       return t("event.chat_member_left", { who })
+    case "chat.owner_changed": {
+      const next = typeof d.to === "string" ? names.member(d.to) : t("event.someone")
+      if (d.reason === "transfer") {
+        return t("event.chat_owner_transferred", { who, name: next })
+      }
+      return t("event.chat_owner_changed", { name: next })
+    }
+    case "chat.disbanded":
+      if (d.reason === "empty") {
+        return t("event.chat_disbanded_empty")
+      }
+      return t("event.chat_disbanded", { who })
     default:
       return it.content.event ?? ""
   }

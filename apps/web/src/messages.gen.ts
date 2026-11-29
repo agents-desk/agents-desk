@@ -455,6 +455,10 @@ export const messages = {
     "chat.composer_placeholder": "Send a message, @ mention teammates or paste images — auto-translates across languages…",
     "chat.copy_email": "Copy email",
     "chat.create_group": "Create group",
+    "chat.disband": "Disband group",
+    "chat.disband_confirm": "Disband this group chat?",
+    "chat.disband_message": "All members will be removed and no further messages can be sent.",
+    "chat.disbanded": "Group disbanded",
     "chat.empty": "No internal chats yet — click + to start a DM or group",
     "chat.empty_filtered": "No matching chats",
     "chat.filter_all": "All",
@@ -471,7 +475,11 @@ export const messages = {
     "chat.invite_colleagues_submit": "Invite teammates",
     "chat.leave": "Leave group",
     "chat.leave_confirm": "Leave this group chat?",
+    "chat.leave_last_member_confirm": "Leave and disband this group?",
+    "chat.leave_last_member_message": "You are the last member in this group. Leaving will automatically disband the group.",
     "chat.leave_message": "You will no longer see this group unless another member invites you back.",
+    "chat.leave_next_owner_label": "New group owner",
+    "chat.leave_owner_message": "Ownership will transfer to the selected member when you leave (defaults to the earliest joined member).",
     "chat.left_group": "Left the group",
     "chat.load_older_history": "Load earlier messages",
     "chat.loading_history": "Loading earlier messages…",
@@ -486,6 +494,8 @@ export const messages = {
     "chat.no_messages": "No messages yet",
     "chat.not_found": "Chat not found or you are not a participant",
     "chat.open_contact": "View contact profile",
+    "chat.owner_badge": "Owner",
+    "chat.owner_transferred": "Group ownership transferred",
     "chat.peer_details": "Teammate profile",
     "chat.peer_info": "Member info",
     "chat.peer_language": "Preferred language",
@@ -503,6 +513,9 @@ export const messages = {
     "chat.start_hint": "Send the first message to start chatting",
     "chat.status_away": "Away",
     "chat.status_online": "Online",
+    "chat.transfer_owner": "Make owner",
+    "chat.transfer_owner_confirm": "Transfer group ownership to {{.name}}?",
+    "chat.transfer_owner_message": "They will be able to remove members, transfer ownership, and disband the group. You will become a regular member.",
     "chat.translate_message": "Translate",
     "chat.unknown_peer": "Teammate",
     "chat.unnamed_member": "Unnamed member",
@@ -691,9 +704,13 @@ export const messages = {
     "event.attr_set": "{{.name}} set to {{.to}}",
     "event.attr_yes": "Yes",
     "event.chat_created": "{{.who}} created group “{{.name}}”",
+    "event.chat_disbanded": "{{.who}} disbanded the group",
+    "event.chat_disbanded_empty": "All members left; the group was automatically disbanded",
     "event.chat_member_added": "{{.who}} added {{.names}} to the group",
     "event.chat_member_left": "{{.who}} left the group",
     "event.chat_member_removed": "{{.who}} removed {{.name}} from the group",
+    "event.chat_owner_changed": "{{.name}} became the new group owner",
+    "event.chat_owner_transferred": "{{.who}} transferred group ownership to {{.name}}",
     "event.chat_renamed": "{{.who}} renamed the group to “{{.name}}”",
     "event.closed": "{{.who}} closed the conversation",
     "event.closed_auto": "System auto-closed conversation due to customer inactivity",
@@ -2537,6 +2554,10 @@ export const messages = {
     "chat.composer_placeholder": "发送消息，支持 @ 同事与粘贴图片，跨语言消息自动互译…",
     "chat.copy_email": "复制邮箱",
     "chat.create_group": "创建群聊",
+    "chat.disband": "解散群聊",
+    "chat.disband_confirm": "解散这个群聊？",
+    "chat.disband_message": "解散后所有成员将移出该群，不能再发送消息。",
+    "chat.disbanded": "已解散群聊",
     "chat.empty": "还没有内部聊天，点击右上角发起单聊或建群",
     "chat.empty_filtered": "没有匹配的聊天",
     "chat.filter_all": "全部",
@@ -2553,7 +2574,11 @@ export const messages = {
     "chat.invite_colleagues_submit": "邀请加入协作",
     "chat.leave": "退出群聊",
     "chat.leave_confirm": "退出这个群聊？",
+    "chat.leave_last_member_confirm": "退出并解散这个群聊？",
+    "chat.leave_last_member_message": "你是群内最后一位成员，退出后该群聊将自动解散。",
     "chat.leave_message": "退出后该群聊从你的列表中移除，群内成员可以重新邀请你加入。",
+    "chat.leave_next_owner_label": "接任群主",
+    "chat.leave_owner_message": "退出后，群主将移交给以下成员。默认顺延给最早加入的成员，也可以现在更改。",
     "chat.left_group": "已退出群聊",
     "chat.load_older_history": "加载更早的消息",
     "chat.loading_history": "正在加载更早的消息…",
@@ -2568,6 +2593,8 @@ export const messages = {
     "chat.no_messages": "暂无消息",
     "chat.not_found": "聊天不存在或你不是参与者",
     "chat.open_contact": "查看联系人详情",
+    "chat.owner_badge": "群主",
+    "chat.owner_transferred": "已转让群主",
     "chat.peer_details": "同事资料",
     "chat.peer_info": "成员信息",
     "chat.peer_language": "偏好语言",
@@ -2585,6 +2612,9 @@ export const messages = {
     "chat.start_hint": "发送第一条消息开始聊天",
     "chat.status_away": "离开",
     "chat.status_online": "在线",
+    "chat.transfer_owner": "设为群主",
+    "chat.transfer_owner_confirm": "将群主转让给 {{.name}}？",
+    "chat.transfer_owner_message": "转让后对方将拥有移出成员、转让群主和解散群聊的权限，你将变为普通成员。",
     "chat.translate_message": "翻译",
     "chat.unknown_peer": "同事",
     "chat.unnamed_member": "未命名成员",
@@ -2773,9 +2803,13 @@ export const messages = {
     "event.attr_set": "{{.name}} 设为 {{.to}}",
     "event.attr_yes": "是",
     "event.chat_created": "{{.who}} 创建了群聊“{{.name}}”",
+    "event.chat_disbanded": "{{.who}} 解散了群聊",
+    "event.chat_disbanded_empty": "所有成员已退出，群聊已自动解散",
     "event.chat_member_added": "{{.who}} 邀请了 {{.names}} 加入群聊",
     "event.chat_member_left": "{{.who}} 退出了群聊",
     "event.chat_member_removed": "{{.who}} 将 {{.name}} 移出了群聊",
+    "event.chat_owner_changed": "{{.name}} 成为新的群主",
+    "event.chat_owner_transferred": "{{.who}} 将群主转让给了 {{.name}}",
     "event.chat_renamed": "{{.who}} 将群名称修改为“{{.name}}”",
     "event.closed": "{{.who}} 关闭了会话",
     "event.closed_auto": "系统因客户长期未回复自动关闭了会话",
@@ -4622,6 +4656,10 @@ export type MessageId =
   | "chat.composer_placeholder"
   | "chat.copy_email"
   | "chat.create_group"
+  | "chat.disband"
+  | "chat.disband_confirm"
+  | "chat.disband_message"
+  | "chat.disbanded"
   | "chat.empty"
   | "chat.empty_filtered"
   | "chat.filter_all"
@@ -4638,7 +4676,11 @@ export type MessageId =
   | "chat.invite_colleagues_submit"
   | "chat.leave"
   | "chat.leave_confirm"
+  | "chat.leave_last_member_confirm"
+  | "chat.leave_last_member_message"
   | "chat.leave_message"
+  | "chat.leave_next_owner_label"
+  | "chat.leave_owner_message"
   | "chat.left_group"
   | "chat.load_older_history"
   | "chat.loading_history"
@@ -4653,6 +4695,8 @@ export type MessageId =
   | "chat.no_messages"
   | "chat.not_found"
   | "chat.open_contact"
+  | "chat.owner_badge"
+  | "chat.owner_transferred"
   | "chat.peer_details"
   | "chat.peer_info"
   | "chat.peer_language"
@@ -4670,6 +4714,9 @@ export type MessageId =
   | "chat.start_hint"
   | "chat.status_away"
   | "chat.status_online"
+  | "chat.transfer_owner"
+  | "chat.transfer_owner_confirm"
+  | "chat.transfer_owner_message"
   | "chat.translate_message"
   | "chat.unknown_peer"
   | "chat.unnamed_member"
@@ -4858,9 +4905,13 @@ export type MessageId =
   | "event.attr_set"
   | "event.attr_yes"
   | "event.chat_created"
+  | "event.chat_disbanded"
+  | "event.chat_disbanded_empty"
   | "event.chat_member_added"
   | "event.chat_member_left"
   | "event.chat_member_removed"
+  | "event.chat_owner_changed"
+  | "event.chat_owner_transferred"
   | "event.chat_renamed"
   | "event.closed"
   | "event.closed_auto"

@@ -68,6 +68,12 @@ var (
 	ErrChatOwnerProtected = errorx.Define(errorx.Conflict, "chat.owner_protected")
 	// ErrChatContactProtected 是不能移出外部联系人参与者。
 	ErrChatContactProtected = errorx.Define(errorx.Conflict, "chat.contact_protected")
+	// ErrChatOwnerRequired 是仅内部群聊群主可以执行此操作（例如移出成员、转让群主、解散群聊）。
+	ErrChatOwnerRequired = errorx.Define(errorx.PermissionDenied, "chat.owner_required")
+	// ErrChatDisbanded 是群聊已解散，不能继续发消息或修改群信息。
+	ErrChatDisbanded = errorx.Define(errorx.Conflict, "chat.disbanded")
+	// ErrChatInternalGroupOnly 是该操作仅适用于内部群聊（例如转让群主、解散群聊）。
+	ErrChatInternalGroupOnly = errorx.Define(errorx.Conflict, "chat.internal_group_only")
 	// ErrAssigneeBotNotFound 是指派或启用接待的机器人不存在、已停用，或属于别的工作区。
 	ErrAssigneeBotNotFound = errorx.Define(errorx.NotFound, "conversation.assignee_bot_not_found")
 	// ErrInvalidHandlingMode 是接待控制模式取值不合法或当前角色不可切换为该状态。

@@ -112,6 +112,8 @@ func RegisterRoutes(api *rest.API, require func(...auth.Permission) func(*huma.O
 	chatRemovePartOp.DefaultStatus = http.StatusNoContent
 	chatLeaveOp := route(read, "chat-leave", http.MethodPost, "/chats/{id}/leave", "退出群聊")
 	chatLeaveOp.DefaultStatus = http.StatusNoContent
+	chatDisbandOp := route(read, "chat-disband", http.MethodPost, "/chats/{id}/disband", "解散内部群聊")
+	chatDisbandOp.DefaultStatus = http.StatusNoContent
 	rest.Register(api, route(read, "chat-list", http.MethodGet, "/chats", "内部聊天列表"), NewListChats(db, down.Media.Files).HTTP)
 	rest.Register(api, route(read, "chat-unread", http.MethodGet, "/chats/unread", "内部聊天未读统计"), NewGetChatUnread(db).HTTP)
 	rest.Register(api, route(read, "chat-get", http.MethodGet, "/chats/{id}", "读取内部聊天详情"), NewGetChat(db, down.Media.Files).HTTP)
@@ -121,6 +123,8 @@ func RegisterRoutes(api *rest.API, require func(...auth.Permission) func(*huma.O
 	rest.Register(api, route(read, "chat-participants-add", http.MethodPost, "/chats/{id}/participants", "添加群聊成员"), NewAddChatParticipants(db, down).HTTP)
 	rest.Register(api, chatRemovePartOp, NewRemoveChatParticipant(db, down).HTTP)
 	rest.Register(api, chatLeaveOp, NewLeaveChat(db, down).HTTP)
+	rest.Register(api, route(read, "chat-transfer-owner", http.MethodPost, "/chats/{id}/transfer-owner", "转让内部群聊群主"), NewTransferChatOwner(db, down).HTTP)
+	rest.Register(api, chatDisbandOp, NewDisbandChat(db, down).HTTP)
 	rest.Register(api, chatMsgOp, NewSendChatMessage(db, down).HTTP)
 	rest.Register(api, route(read, "chat-history-load", http.MethodPost, "/chats/{id}/history", "按需拉取外部商务聊天的更早历史消息"), NewLoadChatHistory(db, down).HTTP)
 	rest.Register(api, route(read, "chat-bot-commands", http.MethodGet, "/chats/{id}/bot-commands", "读取外部群聊中可用的机器人命令列表"), NewListChatBotCommands(db, down).HTTP)

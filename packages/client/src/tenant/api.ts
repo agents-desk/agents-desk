@@ -899,6 +899,8 @@ export interface ConversationChatDTO {
   contact?: ContactSummary
   created_at: string
   created_by?: string
+  /** 内部群聊解散时间 */
+  disbanded_at?: string
   /** 外部渠道中的会话或群聊唯一标识 */
   external_chat_id?: string
   /** 外部渠道更早历史消息是否已全部同步完毕 */
@@ -918,6 +920,8 @@ export interface ConversationChatDTO {
   muted: boolean
   /** 群聊名称；单聊为空，前端展示 peer.name */
   name: string
+  /** 内部群聊当前群主成员 ID */
+  owner_id?: string
   /** 当前聊天参与者总数 */
   participant_count: number
   /** 聊天参与者列表（详情接口返回） */
@@ -1235,6 +1239,11 @@ export type ConversationKind = "service" | "ticket" | "chat"
 export interface ConversationLanguageInputBody {
   /** 对方的语言（BCP 47），例如 hi-Latn；空字符串恢复为按收到的消息自动识别 */
   language: string
+}
+
+export interface ConversationLeaveChatBody {
+  /** 可选：内部群聊群主退群时指定接任群主的活跃成员 ID；省略时自动顺延给最早加入的成员 */
+  next_owner_id?: string
 }
 
 export interface ConversationLinkTicketContactBody {
@@ -1593,6 +1602,11 @@ export interface ConversationTicketSummaryDTO {
   unassigned: number
   /** 工单模块总未读数（含指派给我的未解决工单与工单中未读 @我，排除已静音且无未读 @我） */
   unread: number
+}
+
+export interface ConversationTransferChatOwnerBody {
+  /** 新的群主成员 ID（必须是群内当前活跃成员） */
+  owner_id: string
 }
 
 export interface ConversationTranslation {
@@ -4214,6 +4228,13 @@ export function createClient(options: ClientOptions) {
       createGroup: (body: ConversationCreateGroupChatParams): Promise<ConversationChatDTO> =>
         rt.request<ConversationChatDTO>({ method: "POST", path: `/chats/group`, body }),
       /**
+       * 解散内部群聊
+       *
+       * POST /chats/{id}/disband
+       */
+      disband: (id: string): Promise<void> =>
+        rt.request<void>({ method: "POST", path: `/chats/${encodeURIComponent(id)}/disband` }),
+      /**
        * 读取内部聊天详情
        *
        * GET /chats/{id}
@@ -4232,8 +4253,8 @@ export function createClient(options: ClientOptions) {
        *
        * POST /chats/{id}/leave
        */
-      leave: (id: string): Promise<void> =>
-        rt.request<void>({ method: "POST", path: `/chats/${encodeURIComponent(id)}/leave` }),
+      leave: (id: string, body?: ConversationLeaveChatBody): Promise<void> =>
+        rt.request<void>({ method: "POST", path: `/chats/${encodeURIComponent(id)}/leave`, body }),
       /**
        * 内部聊天列表
        *
@@ -4262,6 +4283,13 @@ export function createClient(options: ClientOptions) {
        */
       participantsAdd: (id: string, body: ConversationAddChatParticipantsBody): Promise<ConversationChatDTO> =>
         rt.request<ConversationChatDTO>({ method: "POST", path: `/chats/${encodeURIComponent(id)}/participants`, body }),
+      /**
+       * 转让内部群聊群主
+       *
+       * POST /chats/{id}/transfer-owner
+       */
+      transferOwner: (id: string, body: ConversationTransferChatOwnerBody): Promise<ConversationChatDTO> =>
+        rt.request<ConversationChatDTO>({ method: "POST", path: `/chats/${encodeURIComponent(id)}/transfer-owner`, body }),
       /**
        * 内部聊天未读统计
        *

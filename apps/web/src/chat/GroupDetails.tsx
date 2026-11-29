@@ -7,14 +7,16 @@ import {
   Button,
   Group,
   Indicator,
+  Modal,
   MultiSelect,
+  Select,
   Stack,
   Text,
   TextInput,
   Tooltip,
 } from "@mantine/core"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { IconLogout, IconUserMinus, IconUserPlus, IconX } from "@tabler/icons-react"
+import { IconCrown, IconLogout, IconTrash, IconUserMinus, IconUserPlus, IconX } from "@tabler/icons-react"
 import { confirm, Inspector, InspectorSection, notifyError, notifySuccess, PaneBody, PaneHeader, useT } from "@go-tenon/ui"
 import { type FormEvent, type ReactNode, useEffect, useState } from "react"
 import { kit, tenantApi } from "../api"
@@ -29,7 +31,8 @@ interface GroupDetailsProps {
 }
 
 /**
- * GroupDetails 是群聊的右侧内联详情栏内容：支持修改群名称、查看成员列表、邀请新成员、移出成员以及退出群聊。
+ * GroupDetails 是内部群聊的右侧内联详情栏内容：支持修改群名称、查看成员列表、邀请新成员，
+ * 以及群主专属的移出成员、转让群主、解散群聊和带顺延交接的退出群聊流程。
  */
 export function GroupDetails({ chat, onClose, onLeft }: GroupDetailsProps): ReactNode {
   const t = useT()
@@ -40,10 +43,14 @@ export function GroupDetails({ chat, onClose, onLeft }: GroupDetailsProps): Reac
   const [name, setName] = useState(chat.name)
   const [toAdd, setToAdd] = useState<string[]>([])
   const [asideTab, setAsideTab] = useState<DetailsAsideTab>("details")
+  const [leaveModalOpened, setLeaveModalOpened] = useState(false)
+  const [nextOwnerId, setNextOwnerId] = useState<string | null>(null)
 
   useEffect(() => {
     setName(chat.name)
     setToAdd([])
+    setLeaveModalOpened(false)
+    setNextOwnerId(null)
   }, [chat.id, chat.name])
 
   const invalidate = () => {
@@ -79,9 +86,20 @@ export function GroupDetails({ chat, onClose, onLeft }: GroupDetailsProps): Reac
     onError: (err) => notifyError(err),
   })
 
-  const leave = useMutation({
-    mutationFn: () => tenantApi.chat.leave(chat.id),
+  const transferOwner = useMutation({
+    mutationFn: (ownerId: string) => tenantApi.chat.transferOwner(chat.id, { owner_id: ownerId }),
     onSuccess: () => {
+      notifySuccess(t("chat.owner_transferred"))
+      invalidate()
+    },
+    onError: (err) => notifyError(err),
+  })
+
+  const leave = useMutation({
+    mutationFn: (preferredOwnerId?: string) =>
+      tenantApi.chat.leave(chat.id, preferredOwnerId ? { next_owner_id: preferredOwnerId } : undefined),
+    onSuccess: () => {
+      setLeaveModalOpened(false)
       notifySuccess(t("chat.left_group"))
       void queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() })
       onClose()
@@ -90,11 +108,33 @@ export function GroupDetails({ chat, onClose, onLeft }: GroupDetailsProps): Reac
     onError: (err) => notifyError(err),
   })
 
+  const disband = useMutation({
+    mutationFn: () => tenantApi.chat.disband(chat.id),
+    onSuccess: () => {
+      notifySuccess(t("chat.disbanded"))
+      void queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() })
+      onClose()
+      onLeft()
+    },
+    onError: (err) => notifyError(err),
+  })
+
   const participants = chat.participants ?? []
+  const isOwner = Boolean(me.data?.id && chat.owner_id === me.data.id)
+  const otherMembers = participants.filter((p) => p.type === "member" && p.id !== me.data?.id)
+  const sortedParticipants = [...participants].sort((a, b) => {
+    const aOwner = a.type === "member" && a.id === chat.owner_id ? 0 : 1
+    const bOwner = b.type === "member" && b.id === chat.owner_id ? 0 : 1
+    return aOwner - bOwner
+  })
   const existingIds = new Set(participants.filter((p) => p.type === "member").map((p) => p.id))
   const addable = allMembers
     .filter((m) => !existingIds.has(m.id))
     .map((m) => ({ value: m.id, label: m.name }))
+  const nextOwnerOptions = otherMembers.map((p) => ({
+    value: p.id,
+    label: p.name || t("chat.unnamed_member"),
+  }))
 
   const onSaveName = (e: FormEvent) => {
     e.preventDefault()
@@ -112,14 +152,39 @@ export function GroupDetails({ chat, onClose, onLeft }: GroupDetailsProps): Reac
     if (ok) removeMember.mutate(memberId)
   }
 
-  const handleLeave = async () => {
+  const handleTransferOwner = async (memberId: string, memberName: string) => {
     const ok = await confirm({
-      title: t("chat.leave_confirm"),
-      message: t("chat.leave_message"),
+      title: t("chat.transfer_owner_confirm", { name: memberName }),
+      message: t("chat.transfer_owner_message"),
+      confirmLabel: t("chat.transfer_owner"),
+    })
+    if (ok) transferOwner.mutate(memberId)
+  }
+
+  const handleLeave = async () => {
+    if (isOwner && otherMembers.length > 0) {
+      setNextOwnerId(otherMembers[0].id)
+      setLeaveModalOpened(true)
+      return
+    }
+    const lastMember = otherMembers.length === 0
+    const ok = await confirm({
+      title: t(lastMember ? "chat.leave_last_member_confirm" : "chat.leave_confirm"),
+      message: t(lastMember ? "chat.leave_last_member_message" : "chat.leave_message"),
       danger: true,
       confirmLabel: t("chat.leave"),
     })
-    if (ok) leave.mutate()
+    if (ok) leave.mutate(undefined)
+  }
+
+  const handleDisband = async () => {
+    const ok = await confirm({
+      title: t("chat.disband_confirm"),
+      message: t("chat.disband_message"),
+      danger: true,
+      confirmLabel: t("chat.disband"),
+    })
+    if (ok) disband.mutate()
   }
 
   const aiEnabled = useAiWorkspaceEnabled()
@@ -193,9 +258,10 @@ export function GroupDetails({ chat, onClose, onLeft }: GroupDetailsProps): Reac
                 </Stack>
               )}
               <Stack gap={8}>
-                {participants.map((p) => {
+                {sortedParticipants.map((p) => {
                   const isMe = p.type === "member" && p.id === me.data?.id
-                  const name = p.name || t(p.type === "member" ? "chat.unnamed_member" : "inbox.visitor")
+                  const isMemberOwner = p.type === "member" && p.id === chat.owner_id
+                  const memberName = p.name || t(p.type === "member" ? "chat.unnamed_member" : "inbox.visitor")
                   return (
                     <Group key={`${p.type}:${p.id}`} gap="sm" wrap="nowrap">
                       <Indicator
@@ -206,29 +272,50 @@ export function GroupDetails({ chat, onClose, onLeft }: GroupDetailsProps): Reac
                         withBorder
                         disabled={p.type !== "member"}
                       >
-                        <Avatar size={28} radius="xl" name={name} color="initials" src={p.avatar_url || undefined} />
+                        <Avatar size={28} radius="xl" name={memberName} color="initials" src={p.avatar_url || undefined} />
                       </Indicator>
                       <Group gap={6} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
                         <Text size="sm" truncate>
-                          {name}
+                          {memberName}
                         </Text>
+                        {isMemberOwner && (
+                          <Badge size="xs" variant="light" color="brand" style={{ flex: "none" }}>
+                            {t("chat.owner_badge")}
+                          </Badge>
+                        )}
                         {isMe && (
                           <Badge size="xs" variant="light" color="gray" style={{ flex: "none" }}>
                             {t("inbox.you")}
                           </Badge>
                         )}
                       </Group>
-                      {!isMe && p.type === "member" && (
-                        <Tooltip label={t("chat.remove_member")} openDelay={250}>
-                          <ActionIcon
-                            size="sm"
-                            aria-label={t("chat.remove_member")}
-                            disabled={removeMember.isPending}
-                            onClick={() => void handleRemove(p.id, p.name)}
-                          >
-                            <IconUserMinus size={14} />
-                          </ActionIcon>
-                        </Tooltip>
+                      {isOwner && !isMe && p.type === "member" && (
+                        <Group gap={4} wrap="nowrap" style={{ flex: "none" }}>
+                          <Tooltip label={t("chat.transfer_owner")} openDelay={250}>
+                            <ActionIcon
+                              size="sm"
+                              variant="subtle"
+                              color="gray"
+                              aria-label={t("chat.transfer_owner")}
+                              disabled={transferOwner.isPending || removeMember.isPending}
+                              onClick={() => void handleTransferOwner(p.id, memberName)}
+                            >
+                              <IconCrown size={14} />
+                            </ActionIcon>
+                          </Tooltip>
+                          <Tooltip label={t("chat.remove_member")} openDelay={250}>
+                            <ActionIcon
+                              size="sm"
+                              variant="subtle"
+                              color="gray"
+                              aria-label={t("chat.remove_member")}
+                              disabled={removeMember.isPending || transferOwner.isPending}
+                              onClick={() => void handleRemove(p.id, memberName)}
+                            >
+                              <IconUserMinus size={14} />
+                            </ActionIcon>
+                          </Tooltip>
+                        </Group>
                       )}
                     </Group>
                   )
@@ -238,13 +325,49 @@ export function GroupDetails({ chat, onClose, onLeft }: GroupDetailsProps): Reac
           </InspectorSection>
 
           <Box px="var(--tn-pane-px)" py="md">
-            <Button fullWidth variant="light" color="red" leftSection={<IconLogout size={16} />} loading={leave.isPending} onClick={() => void handleLeave()}>
-              {t("chat.leave")}
-            </Button>
+            <Stack gap="xs">
+              <Button fullWidth variant="light" color="red" leftSection={<IconLogout size={16} />} loading={leave.isPending} onClick={() => void handleLeave()}>
+                {t("chat.leave")}
+              </Button>
+              {isOwner && (
+                <Button fullWidth variant="subtle" color="red" leftSection={<IconTrash size={16} />} loading={disband.isPending} onClick={() => void handleDisband()}>
+                  {t("chat.disband")}
+                </Button>
+              )}
+            </Stack>
           </Box>
         </Inspector>
         )}
       </PaneBody>
+
+      <Modal
+        opened={leaveModalOpened}
+        onClose={() => setLeaveModalOpened(false)}
+        title={t("chat.leave_confirm")}
+        centered
+        size="sm"
+      >
+        <Stack gap="md">
+          <Text size="sm" c="dimmed">
+            {t("chat.leave_owner_message")}
+          </Text>
+          <Select
+            label={t("chat.leave_next_owner_label")}
+            data={nextOwnerOptions}
+            value={nextOwnerId}
+            onChange={setNextOwnerId}
+            allowDeselect={false}
+          />
+          <Group justify="flex-end" gap="xs">
+            <Button variant="default" size="sm" onClick={() => setLeaveModalOpened(false)} disabled={leave.isPending}>
+              {t("inbox.cancel")}
+            </Button>
+            <Button color="red" size="sm" loading={leave.isPending} onClick={() => leave.mutate(nextOwnerId ?? undefined)}>
+              {t("chat.leave")}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Stack>
   )
 }
