@@ -1,41 +1,28 @@
 import type {
   TgaccountAccountDTO,
-  TgaccountDialogDTO,
   TgaccountLoginMode,
   TgaccountLoginSessionDTO,
-  TgaccountSyncedPeer,
 } from "@agents-desk/client/tenant"
 import {
-  ActionIcon,
   Alert,
-  Badge,
-  Box,
   Button,
   Center,
-  Checkbox,
-  Divider,
   Group,
   Loader,
   Modal,
   Paper,
   PasswordInput,
-  ScrollArea,
   SegmentedControl,
-  Select,
-  Skeleton,
   Stack,
   Text,
   TextInput,
-  ThemeIcon,
-  Tooltip,
 } from "@mantine/core"
 import type { ErrorInfo } from "@go-tenon/client"
 import { describeError } from "@go-tenon/client"
-import { useMutation, useQuery } from "@tanstack/react-query"
-import { IconRefresh, IconSearch, IconUser, IconUsersGroup } from "@tabler/icons-react"
-import { EmptyState, FormError, notifySuccess, useT } from "@go-tenon/ui"
-import { type ReactNode, useEffect, useMemo, useState } from "react"
-import { kit, tenantApi } from "../../api"
+import { useMutation } from "@tanstack/react-query"
+import { FormError, notifySuccess, useT } from "@go-tenon/ui"
+import { type ReactNode, useEffect, useState } from "react"
+import { tenantApi } from "../../api"
 
 /** TelegramLoginModal 是绑定或原地重新授权 Telegram 个人号的交互向导，同时支持扫码登录与手机号验证码 + 两步验证登录。 */
 export function TelegramLoginModal({
@@ -321,247 +308,6 @@ export function TelegramLoginModal({
           </Group>
         </Stack>
       )}
-    </Modal>
-  )
-}
-
-/** SyncedPeersModal 让成员从已绑定 Telegram 个人号中挑选需要同步到商务沟通的 1:1 单聊与群聊（支持搜索、类型筛选与历史回填条数）。 */
-export function SyncedPeersModal({
-  account,
-  onClose,
-  onSaved,
-}: {
-  account: TgaccountAccountDTO | null
-  onClose: () => void
-  onSaved: (updated: TgaccountAccountDTO) => void
-}): ReactNode {
-  const t = useT()
-  const [q, setQ] = useState("")
-  const [kindFilter, setKindFilter] = useState<"all" | "direct" | "group">("all")
-  const [selected, setSelected] = useState<Map<string, TgaccountSyncedPeer>>(new Map())
-  const [backfillLimit, setBackfillLimit] = useState<string>("20")
-  const [saveError, setSaveError] = useState<ErrorInfo>()
-
-  const dialogsQuery = useQuery({
-    ...kit.queries.tgaccount.dialogs(account?.id ?? ""),
-    enabled: Boolean(account),
-  })
-
-  useEffect(() => {
-    setSaveError(undefined)
-    if (!account) return
-    setQ("")
-    setKindFilter("all")
-    const defLimit = account.sync?.backfill_limit ?? 20
-    setBackfillLimit(defLimit === 0 ? "0" : defLimit >= 50 ? "50" : "20")
-    const next = new Map<string, TgaccountSyncedPeer>()
-    for (const p of account.synced_peers) {
-      next.set(p.external_chat_id, p)
-    }
-    setSelected(next)
-  }, [account])
-
-  const dialogs = dialogsQuery.data ?? []
-  const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase()
-    return dialogs.filter((d) => {
-      if (kindFilter === "direct" && d.is_group) return false
-      if (kindFilter === "group" && !d.is_group) return false
-      if (!needle) return true
-      return d.title.toLowerCase().includes(needle) || (d.username ?? "").toLowerCase().includes(needle)
-    })
-  }, [dialogs, kindFilter, q])
-
-  const toggleDialog = (d: TgaccountDialogDTO) => {
-    setSelected((prev) => {
-      const next = new Map(prev)
-      if (next.has(d.external_chat_id)) {
-        next.delete(d.external_chat_id)
-      } else {
-        next.set(d.external_chat_id, {
-          external_chat_id: d.external_chat_id,
-          peer_type: d.peer_type,
-          peer_id: d.peer_id,
-          access_hash: d.access_hash,
-          title: d.title,
-          username: d.username,
-          is_group: d.is_group,
-        })
-      }
-      return next
-    })
-  }
-
-  const save = useMutation({
-    mutationFn: () =>
-      tenantApi.tgaccount.syncedPeers(account!.id, {
-        peers: Array.from(selected.values()),
-        backfill_limit: Number(backfillLimit) || 0,
-      }),
-    onSuccess: (updated) => {
-      setSaveError(undefined)
-      notifySuccess(t("business_channels.tg_peers_saved"))
-      onSaved(updated)
-    },
-    onError: (err) => setSaveError(describeError(err)),
-  })
-
-  return (
-    <Modal
-      opened={account !== null}
-      onClose={onClose}
-      closeOnClickOutside={false}
-      title={account ? t("business_channels.tg_pick_dialogs_title", { name: account.name }) : ""}
-      size="lg"
-    >
-      <form
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault()
-          setSaveError(undefined)
-          save.mutate()
-        }}
-      >
-        <Stack gap="md">
-          <FormError error={saveError} />
-          <Text size="xs" c="dimmed">
-            {t("business_channels.tg_pick_dialogs_hint")}
-          </Text>
-
-          <Group gap="xs" wrap="wrap">
-            <TextInput
-              style={{ flex: 1, minWidth: 180 }}
-              size="sm"
-              placeholder={t("business_channels.tg_dialogs_search")}
-              leftSection={<IconSearch size={14} />}
-              value={q}
-              onChange={(e) => setQ(e.currentTarget.value)}
-            />
-            <SegmentedControl
-              value={kindFilter}
-              onChange={(v) => setKindFilter(v as "all" | "direct" | "group")}
-              data={[
-                { value: "all", label: t("chat.filter_all") },
-                { value: "direct", label: t("chat.filter_direct") },
-                { value: "group", label: t("chat.filter_group") },
-              ]}
-            />
-            <Tooltip label={t("business_channels.tg_refresh_dialogs")}>
-              <ActionIcon
-                variant="default"
-                size="input-sm"
-                aria-label={t("business_channels.tg_refresh_dialogs")}
-                loading={dialogsQuery.isFetching}
-                onClick={() => void dialogsQuery.refetch()}
-              >
-                <IconRefresh size={16} />
-              </ActionIcon>
-            </Tooltip>
-          </Group>
-
-          {dialogsQuery.isPending ? (
-            <Stack gap="xs" py="md">
-              <Skeleton h={40} radius="sm" />
-              <Skeleton h={40} radius="sm" />
-              <Skeleton h={40} radius="sm" />
-            </Stack>
-          ) : dialogsQuery.isError ? (
-            <Alert color="red" variant="light">
-              <Group justify="space-between" align="center">
-                <Text size="sm">{t("business_channels.tg_dialogs_failed")}</Text>
-                <Button size="xs" variant="light" color="red" onClick={() => void dialogsQuery.refetch()}>
-                  {t("business_channels.tg_retry")}
-                </Button>
-              </Group>
-            </Alert>
-          ) : filtered.length === 0 ? (
-            <EmptyState title={t("business_channels.tg_dialogs_empty")} />
-          ) : (
-            <ScrollArea.Autosize mah={340} type="auto">
-              <Stack gap={6}>
-                {filtered.map((d) => {
-                  const checked = selected.has(d.external_chat_id)
-                  return (
-                    <Paper
-                      key={d.external_chat_id}
-                      withBorder
-                      px="sm"
-                      py={8}
-                      radius="sm"
-                      role="checkbox"
-                      tabIndex={0}
-                      aria-checked={checked}
-                      style={{ cursor: "pointer" }}
-                      onClick={() => toggleDialog(d)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault()
-                          toggleDialog(d)
-                        }
-                      }}
-                    >
-                      <Group gap="sm" wrap="nowrap">
-                        <Checkbox checked={checked} onChange={() => {}} tabIndex={-1} style={{ pointerEvents: "none" }} />
-                        <ThemeIcon size={28} radius="xl" variant="light" color={d.is_group ? "brand" : "bright-blue"} style={{ flex: "none" }}>
-                          {d.is_group ? <IconUsersGroup size={14} /> : <IconUser size={14} />}
-                        </ThemeIcon>
-                        <Box style={{ flex: 1, minWidth: 0 }}>
-                          <Group gap={6} wrap="nowrap">
-                            <Text size="sm" fw={500} truncate>
-                              {d.title}
-                            </Text>
-                            <Badge size="xs" variant="light" color={d.is_group ? "brand" : "gray"} style={{ flex: "none" }}>
-                              {t(d.is_group ? "chat.mode_group" : "chat.mode_direct")}
-                            </Badge>
-                          </Group>
-                          {d.username && (
-                            <Text size="xs" c="dimmed" truncate>
-                              @{d.username}
-                            </Text>
-                          )}
-                        </Box>
-                      </Group>
-                    </Paper>
-                  )
-                })}
-              </Stack>
-            </ScrollArea.Autosize>
-          )}
-
-          <Divider />
-
-          <Group justify="space-between" align="center" wrap="wrap" gap="sm">
-            <Group gap="xs" align="center">
-              <Text size="xs" c="dimmed">
-                {t("tg_studio.modal_backfill_label")}
-              </Text>
-              <Select
-                size="xs"
-                w={136}
-                aria-label={t("tg_studio.modal_backfill_label")}
-                value={backfillLimit}
-                onChange={(v) => setBackfillLimit(v ?? "20")}
-                data={[
-                  { value: "0", label: t("tg_studio.backfill_0") },
-                  { value: "20", label: t("tg_studio.backfill_20") },
-                  { value: "50", label: t("tg_studio.backfill_50") },
-                ]}
-              />
-            </Group>
-            <Group gap="xs">
-              <Text size="xs" c="dimmed">
-                {t("business_channels.tg_selected_count", { n: selected.size })}
-              </Text>
-              <Button variant="default" onClick={onClose}>
-                {t("common.cancel")}
-              </Button>
-              <Button type="submit" loading={save.isPending}>
-                {t("common.save")}
-              </Button>
-            </Group>
-          </Group>
-        </Stack>
-      </form>
     </Modal>
   )
 }

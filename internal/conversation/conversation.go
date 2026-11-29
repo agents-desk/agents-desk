@@ -62,6 +62,8 @@ var (
 	ErrChatNotParticipant = errorx.Define(errorx.NotFound, "chat.not_participant")
 	// ErrChatNameRequired 是群聊名称不能为空。
 	ErrChatNameRequired = errorx.Define(errorx.InvalidArgument, "chat.name_required")
+	// ErrInvalidBefore 是时间线向前翻页的序号参数不是有效整数。
+	ErrInvalidBefore = errorx.Define(errorx.InvalidArgument, "conversation.invalid_before")
 	// ErrChatOwnerProtected 是不能移出商务渠道归属成员。
 	ErrChatOwnerProtected = errorx.Define(errorx.Conflict, "chat.owner_protected")
 	// ErrChatContactProtected 是不能移出外部联系人参与者。
@@ -500,6 +502,8 @@ type Downstream struct {
 	InboundRouter InboundRouter
 	// OnGenerationCanceled 可选：会话因接管、关闭或切回人工取消活跃生成后，在提交后通知底层 AI 运行时立即中断执行。
 	OnGenerationCanceled func(ctx context.Context, tenantID, conversationID string)
+	// HistoryLoader 可选：供外部商务聊天（如 Telegram 个人号）在点开或向上滚动时按需拉取更早的历史消息。
+	HistoryLoader ExternalHistoryLoader
 }
 
 // rolesWithDB 在事务 tx 上复用 Downstream.Roles 的缓存与凭据复查配置；测试未装配 Roles 时新建最小存储。
@@ -647,6 +651,40 @@ func commit(ctx context.Context, tx database.Tx, down Downstream, c *Conversatio
 			}
 			return errors.Join(errs...)
 		})
+	}
+	return nil
+}
+
+// commitBackfill 在事务 tx 中把外部历史回填项插入到会话 c 时间线的最前端（分配递减的非正序号 seq <= 0），
+// 不递增 conversations.last_seq、不触发翻译与未读推送，并保持全文搜索索引同步。
+func commitBackfill(ctx context.Context, tx database.Tx, c *Conversation, it *Item) error {
+	var minSeq int64
+	if err := tx.NewRaw(`SELECT COALESCE(MIN(seq), 1) FROM timeline_items WHERE conversation_id = ?`, c.ID).Scan(ctx, &minSeq); err != nil {
+		return errors.Wrap(err, "load min timeline seq for backfill")
+	}
+	nextSeq := minSeq - 1
+	if minSeq > 0 {
+		nextSeq = -1
+	}
+	at := database.Now()
+	itemAt := at
+	if !it.CreatedAt.IsZero() {
+		itemAt = it.CreatedAt.UTC().Truncate(time.Microsecond)
+	}
+	it.ID, it.Seq, it.CreatedAt, it.UpdatedAt, it.TenantID, it.ConversationID = database.NewID(), nextSeq, itemAt, at, c.TenantID, c.ID
+	if it.Derived == nil {
+		it.Derived = map[string]any{}
+	}
+	if _, err := tx.NewInsert().Model(it).Exec(ctx); err != nil {
+		return errors.Wrap(err, "insert backfilled timeline item")
+	}
+	if _, err := tx.NewUpdate().Model(c).Column("last_message_at", "updated_at").WherePK().Exec(ctx); err != nil {
+		return errors.Wrap(err, "save conversation after backfill")
+	}
+	if it.Searchable() {
+		if err := SearchIndex.Sync(ctx, tx, it.ID); err != nil {
+			return err
+		}
 	}
 	return nil
 }

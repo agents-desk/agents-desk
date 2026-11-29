@@ -45,7 +45,7 @@ type ChannelItemDTO struct {
 	Status            string                 `json:"status,omitempty" doc:"Telegram 个人号连接状态（connected/disconnected/auth_expired）"`
 	LastError         string                 `json:"last_error,omitempty" doc:"Telegram 个人号最近连接错误"`
 	IdentityLabel     string                 `json:"identity_label,omitempty" doc:"Telegram 个人号对外身份摘要（昵称/@username）"`
-	SyncedPeerCount   int                    `json:"synced_peer_count" doc:"Telegram 个人号已同步白名单会话数"`
+	SyncedPeerCount   int                    `json:"synced_peer_count" doc:"Telegram 个人号已同步外部商务会话数"`
 	ConversationCount int                    `json:"conversation_count" doc:"该商务渠道累计产生的外部商务会话数"`
 	Business          channel.BusinessPolicy `json:"business" doc:"渠道级通用商务策略（默认协作成员、自动标签、翻译覆写）"`
 	CreatedAt         time.Time              `json:"created_at"`
@@ -396,7 +396,6 @@ func (g *Governance) buildItems(ctx context.Context, tenantID string, rows []cha
 				LastError   string `json:"last_error"`
 				Username    string `json:"username"`
 				DisplayName string `json:"display_name"`
-				SyncedPeers []any  `json:"synced_peers"`
 			}
 			if raw, err := json.Marshal(ch.Settings); err == nil {
 				_ = json.Unmarshal(raw, &tgMeta)
@@ -406,7 +405,7 @@ func (g *Governance) buildItems(ctx context.Context, tenantID string, rows []cha
 				item.Status = "disconnected"
 			}
 			item.LastError = tgMeta.LastError
-			item.SyncedPeerCount = len(tgMeta.SyncedPeers)
+			item.SyncedPeerCount = countByCh[ch.ID]
 			parts := make([]string, 0, 2)
 			if tgMeta.DisplayName != "" {
 				parts = append(parts, tgMeta.DisplayName)

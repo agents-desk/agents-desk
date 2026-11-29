@@ -249,6 +249,9 @@ export function TranslationCaption({
   verifiedLang,
   showVerified,
   onToggleVerified,
+  canManualTranslate,
+  manualTranslating,
+  onManualTranslate,
 }: {
   translated?: string
   needFill?: boolean
@@ -261,6 +264,9 @@ export function TranslationCaption({
   verifiedLang?: string
   showVerified?: boolean
   onToggleVerified?: () => void
+  canManualTranslate?: boolean
+  manualTranslating?: boolean
+  onManualTranslate?: () => void
 }): ReactNode {
   const t = useT()
   const ui = useLanguage()
@@ -283,13 +289,21 @@ export function TranslationCaption({
       </>
     )
   }
-  if (needFill) {
+  if (needFill || manualTranslating) {
     return (
       <>
         <Loader size={10} />
         <Text size="xs" c="dimmed">
           {t("inbox.translating")}
         </Text>
+      </>
+    )
+  }
+  if (canManualTranslate && onManualTranslate) {
+    return (
+      <>
+        <IconLanguage size={12} className="inbox-caption-icon" />
+        <CaptionToggle label={t("chat.translate_message")} onClick={onManualTranslate} />
       </>
     )
   }

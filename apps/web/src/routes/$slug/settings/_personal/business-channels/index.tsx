@@ -27,13 +27,11 @@ import {
   IconPlugConnectedX,
   IconPlus,
   IconTrash,
-  IconUser,
-  IconUsersGroup,
 } from "@tabler/icons-react"
 import { AnchorLink, applyServerErrors, confirm, DataTable, FormError, notifyError, notifySuccess, Page, PageActions, preloadQueries, RowActions, StatusDot, useCan, useT } from "@go-tenon/ui"
 import { type ReactNode, useState } from "react"
 import { kit, tenantApi } from "../../../../../api"
-import { SyncedPeersModal, TelegramLoginModal } from "../../../../../features/business/telegram-modals"
+import { TelegramLoginModal } from "../../../../../features/business/telegram-modals"
 
 // 我的商务渠道列表：Page 页内标签 + 表格，
 // 分为「网页商务链接」与「Telegram 个人号」两个标签；点击链接或个人号进入各自的可视化配置工作台。
@@ -362,7 +360,6 @@ function TelegramAccountsTab({ slug }: { slug: string }): ReactNode {
 
   const [loginOpen, setLoginOpen] = useState(false)
   const [reconnectTarget, setReconnectTarget] = useState<TgaccountAccountDTO | null>(null)
-  const [peersTarget, setPeersTarget] = useState<TgaccountAccountDTO | null>(null)
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: kit.queries.tgaccount.key() })
@@ -514,45 +511,16 @@ function TelegramAccountsTab({ slug }: { slug: string }): ReactNode {
             },
           },
           {
-            accessor: "synced_peers",
+            accessor: "chat_count",
             title: t("business_channels.col_synced"),
-            render: (acc) => {
-              if (acc.synced_peers.length === 0) {
-                return (
-                  <Text size="xs" c="dimmed">
-                    {t("business_channels.tg_no_synced_peers")}
-                  </Text>
-                )
-              }
-              const directCount = acc.synced_peers.filter((p) => !p.is_group).length
-              const groupCount = acc.synced_peers.filter((p) => p.is_group).length
-              return (
-                <Stack gap={4}>
-                  <Text size="xs" c="dimmed">
-                    {t("business_channels.tg_synced_summary", { total: acc.synced_peers.length, direct: directCount, groups: groupCount })}
-                  </Text>
-                  <Group gap={4} wrap="wrap">
-                    {acc.synced_peers.slice(0, 4).map((p) => (
-                      <Badge
-                        key={p.external_chat_id}
-                        size="xs"
-                        variant="light"
-                        color={p.paused ? "yellow" : p.is_group ? "brand" : "gray"}
-                        leftSection={p.is_group ? <IconUsersGroup size={10} /> : <IconUser size={10} />}
-                        style={{ textTransform: "none", fontWeight: 500 }}
-                      >
-                        {p.title}
-                      </Badge>
-                    ))}
-                    {acc.synced_peers.length > 4 && (
-                      <Text size="xs" c="dimmed">
-                        +{acc.synced_peers.length - 4}
-                      </Text>
-                    )}
-                  </Group>
-                </Stack>
-              )
-            },
+            render: (acc) =>
+              acc.chat_count === 0 ? (
+                <Text size="xs" c="dimmed">
+                  {t("business_channels.tg_no_synced_peers")}
+                </Text>
+              ) : (
+                <Text size="sm">{t("business_channels.tg_synced_count", { n: acc.chat_count })}</Text>
+              ),
           },
           {
             accessor: "status",
@@ -592,13 +560,9 @@ function TelegramAccountsTab({ slug }: { slug: string }): ReactNode {
                   },
                 ]}
               >
-                {acc.status === "auth_expired" && configured ? (
+                {acc.status === "auth_expired" && configured && (
                   <Button size="xs" variant="subtle" color="deep-orange" onClick={() => openReauth(acc)}>
                     {t("business_channels.tg_relogin")}
-                  </Button>
-                ) : (
-                  <Button size="xs" variant="subtle" disabled={!acc.enabled || acc.status === "auth_expired"} onClick={() => setPeersTarget(acc)}>
-                    {t("business_channels.tg_pick_dialogs")}
                   </Button>
                 )}
               </RowActions>
@@ -622,15 +586,6 @@ function TelegramAccountsTab({ slug }: { slug: string }): ReactNode {
           if (!wasReconnect) {
             void navigate({ to: "/$slug/settings/business-channels/telegram/$id", params: { slug, id: account.id } })
           }
-        }}
-      />
-
-      <SyncedPeersModal
-        account={peersTarget}
-        onClose={() => setPeersTarget(null)}
-        onSaved={() => {
-          invalidate()
-          setPeersTarget(null)
         }}
       />
     </Stack>

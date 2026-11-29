@@ -45,6 +45,198 @@ type ReceiveParams struct {
 	ReplyToExternalID   string               // 可选：外部消息引用的同会话目标外部消息编号
 	ReplyContext        map[string]any       // 可选：入站事件携带的短期回复协议上下文（如企微长连接 req_id、钉钉 sessionWebhook）
 	TicketID            string               // 可选：客户从工单详情发起补充沟通时附带的工单 ID
+	Backfill            bool                 // 为 true 时按历史回填写入时间线最前端（分配 seq <= 0，不触发翻译与未读推送）
+	PeerMeta            map[string]any       // 可选：外部商务渠道的对端访问元数据（如 Telegram peer_type/peer_id/access_hash）
+}
+
+// EnsureExternalChatParams 是无正文初始化外部商务聊天的参数（用于 Telegram 个人号初始同步对话列表）。
+type EnsureExternalChatParams struct {
+	ChannelID      string
+	ExternalChatID string
+	IsGroup        bool
+	ChatTitle      string
+	From           string
+	FromName       string
+	LastMessageAt  *time.Time
+	PeerMeta       map[string]any
+}
+
+// EnsureExternalChat 在工作区中幂等创建或更新个人商务渠道下的外部商务聊天与对端元数据（不写入空消息）。
+func (a *Receive) EnsureExternalChat(ctx context.Context, sub identity.Subject, p EnsureExternalChatParams) (string, bool, error) {
+	if err := authorize(sub, ""); err != nil {
+		return "", false, err
+	}
+	extChatID := strings.TrimSpace(p.ExternalChatID)
+	if extChatID == "" {
+		return "", false, errors.New("conversation: external_chat_id is required to ensure external chat")
+	}
+	var convID string
+	var created bool
+	var err error
+	for attempt := range 2 {
+		err = database.RunInTx(ctx, a.db, nil, func(ctx context.Context, tx database.Tx) error {
+			ch, err := channel.Find(ctx, tx, sub.Tenant, p.ChannelID)
+			if err != nil {
+				return err
+			}
+			if !ch.Enabled || !ch.IsPersonal() {
+				return channel.ErrDisabled.New()
+			}
+			ownerID := *ch.OwnerMemberID
+			bp := channel.BusinessPolicyOf(ch.Settings)
+			var person *contact.Contact
+			var contactCreated bool
+			if !p.IsGroup && strings.TrimSpace(p.From) != "" {
+				person, contactCreated, err = contact.ResolveIdentityForAudience(ctx, tx, sub.Tenant, ch.ID, p.From, ch.EffectiveAudience(), contact.Profile{Name: p.FromName})
+				if err != nil {
+					return err
+				}
+			}
+			at := inboundTime(p.LastMessageAt)
+			cm := new(ChatMeta)
+			err = tx.NewSelect().Model(cm).
+				Where("tenant_id = ? AND channel_id = ? AND external_chat_id = ?", ch.TenantID, ch.ID, extChatID).
+				For("UPDATE").Scan(ctx)
+			if errors.Is(err, sql.ErrNoRows) {
+				cm = nil
+			} else if err != nil {
+				return errors.Wrap(err, "load external chat meta for ensure")
+			}
+			if cm == nil {
+				mode := ChatDirect
+				title := ""
+				var contactID *string
+				var lang string
+				if p.IsGroup {
+					mode = ChatGroup
+					title = strings.TrimSpace(p.ChatTitle)
+				} else if person != nil {
+					cid := person.ID
+					contactID = &cid
+					lang = person.Language
+				}
+				chID, replyChID := ch.ID, ch.ID
+				c := &Conversation{
+					ID:             database.NewID(),
+					TenantID:       ch.TenantID,
+					Kind:           Chat,
+					Audience:       ch.EffectiveAudience(),
+					ChannelID:      &chID,
+					ReplyChannelID: &replyChID,
+					ContactID:      contactID,
+					HandlingMode:   HandlingHuman,
+					Status:         Open,
+					Priority:       Normal,
+					Language:       lang,
+					OpenedAt:       at,
+					LastMessageAt:  at,
+					Attributes:     map[string]any{},
+				}
+				if _, err := tx.NewInsert().Model(c).Exec(ctx); err != nil {
+					return errors.Wrap(err, "insert ensured external chat conversation")
+				}
+				peerMeta := map[string]any{}
+				for k, v := range p.PeerMeta {
+					peerMeta[k] = v
+				}
+				cm = &ChatMeta{
+					ConversationID: c.ID,
+					TenantID:       ch.TenantID,
+					Mode:           mode,
+					Scope:          ChatExternal,
+					Name:           title,
+					ChannelID:      &chID,
+					ExternalChatID: extChatID,
+					CreatedBy:      &ownerID,
+					PeerMeta:       peerMeta,
+				}
+				if _, err := tx.NewInsert().Model(cm).Exec(ctx); err != nil {
+					return errors.Wrap(err, "insert ensured external chat meta")
+				}
+				if err := join(ctx, tx, c.ID, MemberActor, ownerID); err != nil {
+					return err
+				}
+				if !p.IsGroup && person != nil {
+					if err := join(ctx, tx, c.ID, ContactActor, person.ID); err != nil {
+						return err
+					}
+					if (contactCreated || true) && len(bp.DefaultTagIDs) > 0 {
+						for _, tagID := range bp.DefaultTagIDs {
+							if tagID == "" {
+								continue
+							}
+							if _, _, terr := contact.AddTag(ctx, tx, ch.TenantID, person.ID, tagID); terr != nil && !errors.Is(terr, tag.ErrNotFound) {
+								return terr
+							}
+						}
+					}
+				}
+				if len(bp.DefaultCollaboratorIDs) > 0 {
+					roles := a.down.rolesWithDB(tx)
+					for _, mid := range bp.DefaultCollaboratorIDs {
+						if mid == "" || mid == ownerID {
+							continue
+						}
+						if _, err := member.RoleOf(ctx, roles, identity.Ref{Type: member.Type, ID: mid}, ch.TenantID); err == nil {
+							if err := join(ctx, tx, c.ID, MemberActor, mid); err != nil {
+								return err
+							}
+						}
+					}
+				}
+				convID, created = c.ID, true
+				return nil
+			}
+			var cols []string
+			if p.IsGroup {
+				if title := strings.TrimSpace(p.ChatTitle); title != "" && cm.Name != title {
+					cm.Name = title
+					cols = append(cols, "name")
+				}
+			}
+			if mergePeerMeta(cm, p.PeerMeta) {
+				cols = append(cols, "peer_meta")
+			}
+			if len(cols) > 0 {
+				cm.UpdatedAt = database.Now()
+				if _, err := tx.NewUpdate().Model(cm).Column(append(cols, "updated_at")...).WherePK().Exec(ctx); err != nil {
+					return errors.Wrap(err, "update ensured external chat meta")
+				}
+			}
+			convID, created = cm.ConversationID, false
+			return nil
+		})
+		if attempt == 0 && (database.IsUniqueViolation(err, "chats_tenant_channel_external") ||
+			database.IsUniqueViolation(err, "conversations_external_chat_contact_unique")) {
+			continue
+		}
+		break
+	}
+	return convID, created, err
+}
+
+// mergePeerMeta 将非空元数据 patch 合并进 cm.PeerMeta，返回是否发生了实际变化。
+func mergePeerMeta(cm *ChatMeta, patch map[string]any) bool {
+	if len(patch) == 0 {
+		return false
+	}
+	if cm.PeerMeta == nil {
+		cm.PeerMeta = map[string]any{}
+	}
+	changed := false
+	for k, v := range patch {
+		if v == nil {
+			continue
+		}
+		if s, ok := v.(string); ok && s == "" {
+			continue
+		}
+		if cm.PeerMeta[k] != v {
+			cm.PeerMeta[k] = v
+			changed = true
+		}
+	}
+	return changed
 }
 
 // Received 是写入收到的消息的结果。
@@ -676,6 +868,10 @@ func (a *Receive) receiveExternalChat(ctx context.Context, tx database.Tx, sub i
 		if _, err := tx.NewInsert().Model(c).Exec(ctx); err != nil {
 			return nil, errors.Wrap(err, "insert external chat conversation")
 		}
+		peerMeta := map[string]any{}
+		for k, v := range p.PeerMeta {
+			peerMeta[k] = v
+		}
 		cm = &ChatMeta{
 			ConversationID: c.ID,
 			TenantID:       ch.TenantID,
@@ -685,6 +881,7 @@ func (a *Receive) receiveExternalChat(ctx context.Context, tx database.Tx, sub i
 			ChannelID:      &chID,
 			ExternalChatID: extChatID,
 			CreatedBy:      &ownerID,
+			PeerMeta:       peerMeta,
 		}
 		if _, err := tx.NewInsert().Model(cm).Exec(ctx); err != nil {
 			return nil, errors.Wrap(err, "insert external chat meta")
@@ -722,12 +919,20 @@ func (a *Receive) receiveExternalChat(ctx context.Context, tx database.Tx, sub i
 		if err := join(ctx, tx, c.ID, MemberActor, ownerID); err != nil {
 			return nil, err
 		}
+		var cmCols []string
 		if p.IsGroup {
 			if title := strings.TrimSpace(p.ChatTitle); title != "" && cm.Name != title {
 				cm.Name = title
-				if _, err := tx.NewUpdate().Model(cm).Column("name", "updated_at").WherePK().Exec(ctx); err != nil {
-					return nil, errors.Wrap(err, "update external group title")
-				}
+				cmCols = append(cmCols, "name")
+			}
+		}
+		if mergePeerMeta(cm, p.PeerMeta) {
+			cmCols = append(cmCols, "peer_meta")
+		}
+		if len(cmCols) > 0 {
+			cm.UpdatedAt = database.Now()
+			if _, err := tx.NewUpdate().Model(cm).Column(append(cmCols, "updated_at")...).WherePK().Exec(ctx); err != nil {
+				return nil, errors.Wrap(err, "update external chat meta")
 			}
 		}
 	}
@@ -776,20 +981,26 @@ func (a *Receive) receiveExternalChat(ctx context.Context, tx database.Tx, sub i
 	if at.After(c.LastMessageAt) || created {
 		c.LastMessageAt = at
 	}
-	if err := commit(ctx, tx, a.down, c, msg); err != nil {
-		return nil, err
+	if p.Backfill {
+		if err := commitBackfill(ctx, tx, c, msg); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := commit(ctx, tx, a.down, c, msg); err != nil {
+			return nil, err
+		}
 	}
 	if err := insertAttachments(ctx, tx, c.TenantID, msg.ID, allAttachments); err != nil {
 		return nil, err
 	}
-	if needsIngest {
+	if needsIngest && !p.Backfill {
 		if err := MediaIngestTopic.Publish(ctx, tx, MediaIngestJob{
 			TenantID: c.TenantID, ConversationID: c.ID, ItemID: msg.ID,
 		}); err != nil {
 			return nil, errors.Wrap(err, "publish media ingest job")
 		}
 	}
-	if p.FromOwner {
+	if p.FromOwner && !p.Backfill {
 		if _, err := tx.NewRaw(`INSERT INTO conversation_reads (member_id, conversation_id, last_read_seq, updated_at) VALUES (?, ?, ?, ?)
 			ON CONFLICT (member_id, conversation_id) DO UPDATE
 			SET last_read_seq = GREATEST(conversation_reads.last_read_seq, EXCLUDED.last_read_seq), updated_at = EXCLUDED.updated_at`,

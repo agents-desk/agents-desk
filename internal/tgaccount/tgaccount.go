@@ -1,6 +1,6 @@
 // Package tgaccount 实现基于纯 Go MTProto（github.com/gotd/td）的 Telegram 个人号商务渠道连接器：
 // 支持成员自助通过手机号验证码或扫码（含 2FA 两步验证）绑定一个或多个 Telegram 个人号，
-// 加密保存会话凭据，由成员按白名单勾选需要同步的 1:1 单聊与外部群聊，实现实时双向消息同步与出站投递。
+// 加密保存会话凭据，默认自动同步全部 1:1 单聊与群聊到商务沟通，并支持上滚按需分页拉取更早历史消息与出站投递。
 package tgaccount
 
 import (
@@ -40,11 +40,14 @@ var (
 	ErrNotConnected = errorx.Define(errorx.Conflict, "tgaccount.not_connected")
 	// ErrTemporarilyUnavailable 表示 Telegram 个人号长连接正在跨实例切换或重连中，队列任务应稍后重试。
 	ErrTemporarilyUnavailable = errorx.Define(errorx.Unavailable, "tgaccount.temporarily_unavailable")
-	// ErrPeerNotFound 是目标 Telegram 单聊或群聊不在已同步列表中或缺少访问凭据。
+	// ErrPeerNotFound 是目标 Telegram 单聊或群聊缺少访问凭据。
 	ErrPeerNotFound = errorx.Define(errorx.NotFound, "tgaccount.peer_not_found")
 	// ErrPhoneRequired 是选择手机号登录时未填写带国际区号的手机号。
 	ErrPhoneRequired = errorx.Define(errorx.InvalidArgument, "tgaccount.phone_required")
 )
+
+// telegramServiceUserID 是 Telegram 官方系统通知账号 ID，协议层自动忽略。
+const telegramServiceUserID int64 = 777000
 
 // AccountStatus 是 Telegram 个人号的连接状态。
 type AccountStatus string
@@ -96,78 +99,37 @@ var LoginSteps = enum.New("tgaccount.login_step",
 // Schema 让 OpenAPI 中的 LoginStep 只接受目录取值。
 func (LoginStep) Schema(r huma.Registry) *huma.Schema { return contract.EnumSchema(r, LoginSteps) }
 
-// SyncMode 是 Telegram 个人号的会话同步范围策略：whitelist（精细白名单）或 folders（按 Telegram 文件夹自动同步）。
-type SyncMode string
-
-const (
-	SyncModeWhitelist SyncMode = "whitelist" // 手动勾选同步的单聊与群聊白名单
-	SyncModeFolders   SyncMode = "folders"   // 按 Telegram 客户端文件夹自动纳入同步
-)
-
 // GroupSyncMode 是 Telegram 外部群聊的入站过滤策略。
 type GroupSyncMode string
 
 const (
-	GroupSyncAll          GroupSyncMode = "all"           // 同步选定群聊中的全部消息
+	GroupSyncAll          GroupSyncMode = "all"           // 同步群聊中的全部消息
 	GroupSyncMentionsOnly GroupSyncMode = "mentions_only" // 仅同步群聊中提及或回复自己的消息
 )
 
-// SyncConfig 是单个 Telegram 个人号的同步策略与行为偏好，保存在 channels.settings.sync 中。
+// SyncConfig 是单个 Telegram 个人号的同步行为偏好，保存在 channels.settings.sync 中。
 type SyncConfig struct {
-	Mode          SyncMode      `json:"mode" enum:"whitelist,folders" doc:"同步范围模式：whitelist（精细白名单）或 folders（按 Telegram 文件夹）"`
-	FolderIDs     []int         `json:"folder_ids,omitempty" maxItems:"20" doc:"文件夹模式下选中的 Telegram 文件夹 ID 列表"`
-	BackfillLimit int           `json:"backfill_limit" minimum:"0" maximum:"50" doc:"新加入同步的会话默认拉取的历史消息条数（0-50）"`
-	SyncOutgoing  bool          `json:"sync_outgoing" doc:"是否同步自己在手机/桌面 Telegram 客户端发出的消息"`
-	SyncMedia     bool          `json:"sync_media" doc:"是否同步对方发来的图片与文档附件"`
-	GroupMode     GroupSyncMode `json:"group_mode" enum:"all,mentions_only" doc:"群聊消息同步策略：all 或 mentions_only"`
+	SyncOutgoing bool          `json:"sync_outgoing" doc:"是否同步自己在手机/桌面 Telegram 客户端发出的消息"`
+	SyncMedia    bool          `json:"sync_media" doc:"是否同步对方发来的图片与文档附件"`
+	GroupMode    GroupSyncMode `json:"group_mode" enum:"all,mentions_only" doc:"群聊消息同步策略：all 或 mentions_only"`
 }
 
 // DefaultSyncConfig 返回 Telegram 个人号的默认同步策略。
 func DefaultSyncConfig() SyncConfig {
 	return SyncConfig{
-		Mode:          SyncModeWhitelist,
-		FolderIDs:     []int{},
-		BackfillLimit: 20,
-		SyncOutgoing:  true,
-		SyncMedia:     true,
-		GroupMode:     GroupSyncAll,
+		SyncOutgoing: true,
+		SyncMedia:    true,
+		GroupMode:    GroupSyncAll,
 	}
 }
 
 // NormalizeSyncConfig 规范化同步策略取值并填充缺省项。
 func NormalizeSyncConfig(in SyncConfig) SyncConfig {
 	out := in
-	if out.Mode != SyncModeFolders {
-		out.Mode = SyncModeWhitelist
-	}
-	if out.BackfillLimit < 0 {
-		out.BackfillLimit = 0
-	}
-	if out.BackfillLimit > 50 {
-		out.BackfillLimit = 50
-	}
 	if out.GroupMode != GroupSyncMentionsOnly {
 		out.GroupMode = GroupSyncAll
 	}
-	seen := map[int]bool{}
-	cleanFolders := make([]int, 0, len(out.FolderIDs))
-	for _, id := range out.FolderIDs {
-		if id > 0 && !seen[id] {
-			seen[id] = true
-			cleanFolders = append(cleanFolders, id)
-		}
-	}
-	out.FolderIDs = cleanFolders
 	return out
-}
-
-// FolderDTO 是从成员 Telegram 账号读取到的一个文件夹（Dialog Filter），供文件夹模式勾选同步。
-type FolderDTO struct {
-	ID        int          `json:"id" doc:"Telegram 文件夹 ID"`
-	Title     string       `json:"title" doc:"文件夹名称"`
-	PeerCount int          `json:"peer_count" doc:"当前匹配到的单聊/群聊数量"`
-	Peers     []SyncedPeer `json:"peers" nullable:"false" doc:"该文件夹包含的可同步单聊与群聊"`
-	Synced    bool         `json:"synced" doc:"当前是否已被勾选为同步文件夹"`
 }
 
 // AccessHash 是 MTProto 对端访问哈希（64 位有符号整数），在 JSON 与数据库 JSONB 中以十进制字符串保存，避免 53 位浮点截断。
@@ -219,16 +181,65 @@ func (h *AccessHash) UnmarshalJSON(data []byte) error {
 	return errors.Newf("invalid telegram access_hash: %s", s)
 }
 
-// SyncedPeer 是成员显式勾选同步的一个 Telegram 单聊或群聊白名单项。
-type SyncedPeer struct {
-	ExternalChatID string     `json:"external_chat_id" doc:"外部会话唯一标识（tg:user:<id>、tg:chat:<id> 或 tg:channel:<id>）"`
-	PeerType       string     `json:"peer_type" doc:"Telegram 对端类型：user、chat 或 channel"`
-	PeerID         int64      `json:"peer_id" doc:"Telegram 数字 ID"`
-	AccessHash     AccessHash `json:"access_hash,omitempty" doc:"MTProto 访问所需的 access_hash"`
-	Title          string     `json:"title" doc:"对方姓名或群聊标题"`
-	Username       string     `json:"username,omitempty" doc:"对方或群聊的 @username"`
-	IsGroup        bool       `json:"is_group" doc:"是否为 Telegram 群聊或超级群"`
-	Paused         bool       `json:"paused,omitempty" doc:"是否暂时暂停同步该会话（保留在列表中，恢复后继续同步）"`
+// Peer 表示一个 Telegram 1:1 单聊或群聊对端的 MTProto 访问元数据，保存在 chats.peer_meta 中。
+type Peer struct {
+	ExternalChatID string     `json:"external_chat_id,omitempty"`
+	PeerType       string     `json:"peer_type"`
+	PeerID         int64      `json:"peer_id"`
+	AccessHash     AccessHash `json:"access_hash,omitempty"`
+	Title          string     `json:"title,omitempty"`
+	Username       string     `json:"username,omitempty"`
+	IsGroup        bool       `json:"is_group"`
+}
+
+// toMetaMap 将 Peer 转换为写入 chats.peer_meta 的 JSONB map（AccessHash 以字符串保存，避免 64 位精度丢失）。
+func (p Peer) toMetaMap() map[string]any {
+	out := map[string]any{
+		"peer_type": p.PeerType,
+		"peer_id":   p.PeerID,
+		"is_group":  p.IsGroup,
+	}
+	if p.AccessHash != 0 {
+		out["access_hash"] = strconv.FormatInt(int64(p.AccessHash), 10)
+	}
+	if p.Title != "" {
+		out["title"] = p.Title
+	}
+	if p.Username != "" {
+		out["username"] = p.Username
+	}
+	return out
+}
+
+// peerFromMeta 从 chats.external_chat_id 与 chats.peer_meta 解析出 MTProto Peer。
+func peerFromMeta(externalChatID string, meta map[string]any) (Peer, bool) {
+	var p Peer
+	if len(meta) > 0 {
+		raw, err := json.Marshal(meta)
+		if err == nil {
+			_ = json.Unmarshal(raw, &p)
+		}
+	}
+	if p.ExternalChatID == "" {
+		p.ExternalChatID = externalChatID
+	}
+	if p.PeerType == "" || p.PeerID == 0 {
+		pt, pid, ok := parsePeerKey(externalChatID)
+		if !ok {
+			return Peer{}, false
+		}
+		p.PeerType = pt
+		p.PeerID = pid
+		p.IsGroup = pt == "chat" || pt == "channel"
+	}
+	return p, true
+}
+
+// DialogEntry 是从 MTProto MessagesGetDialogs 解析出的一个 Telegram 对话及其可选最近一条消息。
+type DialogEntry struct {
+	Peer          Peer
+	LastMessage   *IncomingMessage
+	LastMessageAt *time.Time
 }
 
 // Settings 是 Telegram 个人号渠道保存在 channels.settings 中的数据结构。
@@ -241,7 +252,6 @@ type Settings struct {
 	Status         AccountStatus          `json:"status"`
 	LastError      string                 `json:"last_error,omitempty"`
 	LastSyncedAt   *time.Time             `json:"last_synced_at,omitempty"`
-	SyncedPeers    []SyncedPeer           `json:"synced_peers,omitempty"`
 	Sync           *SyncConfig            `json:"sync,omitempty"`
 	Business       channel.BusinessPolicy `json:"business,omitempty"`
 }
@@ -258,116 +268,118 @@ func (s Settings) resolvedSync() SyncConfig {
 type AccountDTO struct {
 	ID             string                 `json:"id"`
 	Name           string                 `json:"name" doc:"账号显示名称，便于在商务沟通列表中区分多个个人号"`
-	Phone          string                 `json:"phone,omitempty" doc:"绑定的手机号（已脱敏展示）"`
-	TelegramUserID int64                  `json:"telegram_user_id,omitempty"`
-	Username       string                 `json:"username,omitempty" doc:"Telegram 用户名"`
-	DisplayName    string                 `json:"display_name,omitempty" doc:"Telegram 昵称"`
-	Status         AccountStatus          `json:"status" doc:"连接状态：connected、disconnected 或 auth_expired"`
-	LastError      string                 `json:"last_error,omitempty" doc:"最近一次连接错误信息"`
+	Phone          string                 `json:"phone,omitempty" doc:"绑定的手机号（如有）"`
+	TelegramUserID int64                  `json:"telegram_user_id,omitempty" doc:"Telegram 用户数字 ID"`
+	Username       string                 `json:"username,omitempty" doc:"Telegram @username"`
+	DisplayName    string                 `json:"display_name,omitempty" doc:"Telegram 账号昵称"`
+	Status         AccountStatus          `json:"status" doc:"连接状态：connected / disconnected / auth_expired"`
+	LastError      string                 `json:"last_error,omitempty" doc:"最近一次连接或授权失败的原因"`
 	LastSyncedAt   *time.Time             `json:"last_synced_at,omitempty" doc:"最近一次收到或同步消息的时间"`
-	SyncedPeers    []SyncedPeer           `json:"synced_peers" nullable:"false" doc:"已勾选同步的 1:1 单聊与群聊列表"`
-	Sync           SyncConfig             `json:"sync" doc:"同步策略与行为偏好"`
-	Business       channel.BusinessPolicy `json:"business" doc:"通用商务策略（默认协作成员、自动标签与翻译覆写）"`
 	Enabled        bool                   `json:"enabled"`
+	ChatCount      int                    `json:"chat_count" doc:"当前已同步到商务沟通的对话数量"`
+	Sync           SyncConfig             `json:"sync" doc:"账号同步偏好设置"`
+	Business       channel.BusinessPolicy `json:"business" doc:"商务沟通通用策略（默认协作者、默认标签、翻译语气）"`
 	CreatedAt      time.Time              `json:"created_at"`
 	UpdatedAt      time.Time              `json:"updated_at"`
 }
 
-// DialogDTO 是从已连接 Telegram 账号读取到的一个候选单聊或群聊，供成员勾选同步。
-type DialogDTO struct {
-	SyncedPeer
-	Synced bool `json:"synced" doc:"是否已在同步白名单中"`
-}
-
-// LoginSessionDTO 是交互式登录向导当前状态的响应视图。
+// LoginSessionDTO 是交互式登录向导返回给前端的当前状态。
 type LoginSessionDTO struct {
 	LoginID      string      `json:"login_id"`
 	Mode         LoginMode   `json:"mode"`
 	Step         LoginStep   `json:"step"`
-	QRDataURL    string      `json:"qr_data_url,omitempty" doc:"扫码登录的二维码图片（data:image/png;base64,...）"`
+	QRDataURL    string      `json:"qr_data_url,omitempty" doc:"扫码登录时展示的二维码 PNG Data URL"`
 	QRExpiresAt  *time.Time  `json:"qr_expires_at,omitempty" doc:"当前二维码过期时间"`
-	PasswordHint string      `json:"password_hint,omitempty" doc:"2FA 云密码提示"`
-	Error        string      `json:"error,omitempty" doc:"失败原因"`
-	Account      *AccountDTO `json:"account,omitempty" doc:"登录完成后生成的 Telegram 个人号渠道"`
+	PasswordHint string      `json:"password_hint,omitempty" doc:"2FA 两步验证密码提示（如有）"`
+	Error        string      `json:"error,omitempty" doc:"登录失败时的错误原因"`
+	Account      *AccountDTO `json:"account,omitempty" doc:"登录成功后创建的 Telegram 个人号渠道信息"`
 }
 
-// settingsOf 解析渠道 ch 中的 Telegram 个人号配置。
 func settingsOf(ch *channel.Channel) (Settings, error) {
 	var s Settings
-	if ch == nil || len(ch.Settings) == 0 {
-		s.Status = StatusDisconnected
+	if len(ch.Settings) == 0 {
 		return s, nil
 	}
 	raw, err := json.Marshal(ch.Settings)
 	if err != nil {
-		return s, errors.Wrap(err, "encode tgaccount settings")
+		return s, errors.Wrap(err, "marshal telegram account settings")
 	}
 	if err := json.Unmarshal(raw, &s); err != nil {
-		return s, errors.Wrap(err, "decode tgaccount settings")
-	}
-	if s.Status == "" {
-		s.Status = StatusDisconnected
+		return s, errors.Wrap(err, "unmarshal telegram account settings")
 	}
 	return s, nil
 }
 
-// toMap 将 Settings 序列化为 channels.settings 所需的 map。
 func (s Settings) toMap() (map[string]any, error) {
 	raw, err := json.Marshal(s)
 	if err != nil {
-		return nil, errors.Wrap(err, "encode tgaccount settings")
+		return nil, errors.Wrap(err, "encode telegram account settings")
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
 	var m map[string]any
-	return m, errors.Wrap(dec.Decode(&m), "decode tgaccount settings map")
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, errors.Wrap(err, "decode telegram account settings map")
+	}
+	return m, nil
 }
 
-// toAccountDTO 将渠道行转换为对成员安全的视图。
-func toAccountDTO(ch *channel.Channel) (AccountDTO, error) {
+func toAccountDTO(ch *channel.Channel, chatCount int) (AccountDTO, error) {
 	s, err := settingsOf(ch)
 	if err != nil {
 		return AccountDTO{}, err
 	}
-	peers := s.SyncedPeers
-	if peers == nil {
-		peers = []SyncedPeer{}
+	status := s.Status
+	if status == "" {
+		status = StatusDisconnected
+	}
+	bp := channel.BusinessPolicyOf(ch.Settings)
+	if bp.DefaultCollaboratorIDs == nil {
+		bp.DefaultCollaboratorIDs = []string{}
+	}
+	if bp.DefaultTagIDs == nil {
+		bp.DefaultTagIDs = []string{}
 	}
 	return AccountDTO{
 		ID:             ch.ID,
 		Name:           ch.Name,
-		Phone:          maskPhone(s.Phone),
+		Phone:          s.Phone,
 		TelegramUserID: s.TelegramUserID,
 		Username:       s.Username,
 		DisplayName:    s.DisplayName,
-		Status:         s.Status,
+		Status:         status,
 		LastError:      s.LastError,
 		LastSyncedAt:   s.LastSyncedAt,
-		SyncedPeers:    peers,
-		Sync:           s.resolvedSync(),
-		Business:       channel.BusinessPolicyOf(ch.Settings),
 		Enabled:        ch.Enabled,
+		ChatCount:      chatCount,
+		Sync:           s.resolvedSync(),
+		Business:       bp,
 		CreatedAt:      ch.CreatedAt,
 		UpdatedAt:      ch.UpdatedAt,
 	}, nil
 }
 
-// maskPhone 对手机号保留前后若干位并隐藏中间段，防止敏感明文暴露在列表中。
-func maskPhone(phone string) string {
-	p := strings.TrimSpace(phone)
-	if len(p) <= 6 {
-		return p
-	}
-	return p[:3] + "****" + p[len(p)-4:]
-}
-
-// formatPeerKey 生成确定性的外部会话键（tg:user:<id>、tg:chat:<id> 或 tg:channel:<id>）。
+// formatPeerKey 生成稳定的外部对话唯一标识（tg:user:<id> / tg:chat:<id> / tg:channel:<id>）。
 func formatPeerKey(peerType string, peerID int64) string {
 	return fmt.Sprintf("tg:%s:%d", peerType, peerID)
 }
 
-// peerKeyFromTG 将 tg.PeerClass 转换为外部会话键、类型与数字 ID。
-func peerKeyFromTG(p tg.PeerClass) (key, peerType string, id int64, ok bool) {
+// parsePeerKey 从 tg:<type>:<id> 还原对端类型与数字 ID。
+func parsePeerKey(extChatID string) (string, int64, bool) {
+	parts := strings.Split(strings.TrimSpace(extChatID), ":")
+	if len(parts) != 3 || parts[0] != "tg" {
+		return "", 0, false
+	}
+	if parts[1] != "user" && parts[1] != "chat" && parts[1] != "channel" {
+		return "", 0, false
+	}
+	id, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil || id == 0 {
+		return "", 0, false
+	}
+	return parts[1], id, true
+}
+
+// peerKeyFromTG 将 MTProto tg.PeerClass 转换为 (external_chat_id, peer_type, peer_id, ok)。
+func peerKeyFromTG(p tg.PeerClass) (string, string, int64, bool) {
 	switch v := p.(type) {
 	case *tg.PeerUser:
 		return formatPeerKey("user", v.UserID), "user", v.UserID, true
@@ -380,8 +392,8 @@ func peerKeyFromTG(p tg.PeerClass) (key, peerType string, id int64, ok bool) {
 	}
 }
 
-// toInputPeer 将 SyncedPeer 转换为 MTProto 请求使用的 tg.InputPeerClass。
-func (p SyncedPeer) toInputPeer() (tg.InputPeerClass, error) {
+// toInputPeer 将 Peer 转换为 MTProto 请求使用的 tg.InputPeerClass。
+func (p Peer) toInputPeer() (tg.InputPeerClass, error) {
 	switch p.PeerType {
 	case "user":
 		return &tg.InputPeerUser{UserID: p.PeerID, AccessHash: int64(p.AccessHash)}, nil
@@ -390,7 +402,7 @@ func (p SyncedPeer) toInputPeer() (tg.InputPeerClass, error) {
 	case "channel":
 		return &tg.InputPeerChannel{ChannelID: p.PeerID, AccessHash: int64(p.AccessHash)}, nil
 	default:
-		return nil, errors.Newf("tgaccount: unsupported peer type %q", p.PeerType)
+		return nil, errors.Newf("unsupported telegram peer type %q", p.PeerType)
 	}
 }
 
@@ -399,44 +411,49 @@ func formatExternalMessageID(extChatID string, msgID int) string {
 	return extChatID + ":" + strconv.Itoa(msgID)
 }
 
-// extractMessageID 从 MTProto 发送消息返回的 Updates 中提取真实消息编号。
-func extractMessageID(u tg.UpdatesClass) int {
-	switch v := u.(type) {
-	case *tg.UpdateShortSentMessage:
-		return v.ID
-	case *tg.Updates:
-		for _, upd := range v.Updates {
-			if id := extractFromUpdate(upd); id > 0 {
-				return id
-			}
-		}
-	case *tg.UpdatesCombined:
-		for _, upd := range v.Updates {
-			if id := extractFromUpdate(upd); id > 0 {
-				return id
-			}
-		}
+// parseExternalMessageID 从 "<extChatID>:<msgID>" 中解析出 Telegram 消息数字 ID。
+func parseExternalMessageID(extID string) (int, bool) {
+	idx := strings.LastIndex(strings.TrimSpace(extID), ":")
+	if idx < 0 || idx+1 >= len(extID) {
+		return 0, false
 	}
-	return 0
+	id, err := strconv.Atoi(strings.TrimSpace(extID[idx+1:]))
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
 }
 
-func extractFromUpdate(upd tg.UpdateClass) int {
-	switch u := upd.(type) {
-	case *tg.UpdateMessageID:
-		return u.ID
-	case *tg.UpdateNewMessage:
-		if m, ok := u.Message.(*tg.Message); ok {
-			return m.ID
-		}
-	case *tg.UpdateNewChannelMessage:
-		if m, ok := u.Message.(*tg.Message); ok {
-			return m.ID
-		}
+// encryptSessionBytes 使用应用密钥加密 gotd/td 序列化后的会话字节。
+func encryptSessionBytes(c *crypt.Crypt, raw []byte) string {
+	if len(raw) == 0 {
+		return ""
 	}
-	return 0
+	encoded := base64.StdEncoding.EncodeToString(raw)
+	if c == nil {
+		return encoded
+	}
+	return c.Encrypt(encoded)
 }
 
-// findOwnedAccount 读取工作区 tenant 中属于 memberID 的 Telegram 个人号渠道 id。
+// decryptSessionBytes 解密保存在 channels.settings.session_cipher 中的 gotd/td 会话字节。
+func decryptSessionBytes(c *crypt.Crypt, cipherText string) ([]byte, error) {
+	if cipherText == "" {
+		return nil, nil
+	}
+	encoded := cipherText
+	if c != nil {
+		var err error
+		encoded, err = c.Decrypt(cipherText)
+		if err != nil {
+			return nil, errors.Wrap(err, "decrypt telegram session")
+		}
+	}
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	return raw, errors.Wrap(err, "decode telegram session")
+}
+
+// findOwnedAccount 读取工作区 tenant 中属于成员 memberID 的个人 Telegram 账号渠道。
 func findOwnedAccount(ctx context.Context, db bun.IDB, tenant, memberID, id string, lock bool) (*channel.Channel, error) {
 	ch := new(channel.Channel)
 	q := db.NewSelect().Model(ch).
@@ -448,51 +465,22 @@ func findOwnedAccount(ctx context.Context, db bun.IDB, tenant, memberID, id stri
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, channel.ErrNotFound.New()
 	}
-	return ch, errors.Wrap(err, "load telegram account")
+	return ch, errors.Wrap(err, "load owned telegram account")
 }
 
-// memSessionStorage 在交互式登录阶段暂存 MTProto 会话字节，登录成功后由 Manager 加密落库。
-type memSessionStorage struct {
-	mu   sync.RWMutex
-	data []byte
-}
-
-func (s *memSessionStorage) LoadSession(_ context.Context) ([]byte, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if len(s.data) == 0 {
-		return nil, session.ErrNotFound
-	}
-	cp := make([]byte, len(s.data))
-	copy(cp, s.data)
-	return cp, nil
-}
-
-func (s *memSessionStorage) StoreSession(_ context.Context, data []byte) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.data = make([]byte, len(data))
-	copy(s.data, data)
-	return nil
-}
-
-func (s *memSessionStorage) Bytes() []byte {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	cp := make([]byte, len(s.data))
-	copy(cp, s.data)
-	return cp
-}
-
-// dbSessionStorage 将 gotd/td 的 MTProto Session 经 crypt.Crypt 加密保存在 channels.settings.session_cipher 中。
+// dbSessionStorage 实现 gotd/td session.Storage，将 MTProto 会话状态加密持久化在 channels.settings.session_cipher 中。
 type dbSessionStorage struct {
 	db        *bun.DB
 	crypt     *crypt.Crypt
 	tenantID  string
 	channelID string
+	mu        sync.Mutex
 }
 
+// LoadSession 从数据库解密加载 MTProto 会话。
 func (s *dbSessionStorage) LoadSession(ctx context.Context) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	ch, err := channel.Find(ctx, s.db, s.tenantID, s.channelID)
 	if err != nil {
 		return nil, err
@@ -504,28 +492,48 @@ func (s *dbSessionStorage) LoadSession(ctx context.Context) ([]byte, error) {
 	if cfg.SessionCipher == "" {
 		return nil, session.ErrNotFound
 	}
-	plain, err := s.crypt.Decrypt(cfg.SessionCipher)
-	if err != nil {
-		return nil, errors.Wrap(err, "decrypt telegram session")
-	}
-	raw, err := base64.StdEncoding.DecodeString(plain)
-	if err != nil {
-		return nil, errors.Wrap(err, "decode telegram session bytes")
-	}
-	return raw, nil
+	return decryptSessionBytes(s.crypt, cfg.SessionCipher)
 }
 
+// StoreSession 将更新后的 MTProto 会话加密写回 channels.settings.session_cipher（保留其余配置不变）。
 func (s *dbSessionStorage) StoreSession(ctx context.Context, data []byte) error {
-	cipher := encryptSessionBytes(s.crypt, data)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cipherText := encryptSessionBytes(s.crypt, data)
 	_, err := s.db.NewRaw(`UPDATE channels
-		SET settings = jsonb_set(settings, '{session_cipher}', to_jsonb(?::text), true),
-		    updated_at = ?
+		SET settings = jsonb_set(settings, '{session_cipher}', to_jsonb(?::text), true), updated_at = ?
 		WHERE id = ? AND tenant_id = ?`,
-		cipher, time.Now().UTC(), s.channelID, s.tenantID).Exec(ctx)
-	return errors.Wrap(err, "store encrypted telegram session")
+		cipherText, time.Now().UTC(), s.channelID, s.tenantID).Exec(ctx)
+	return errors.Wrap(err, "persist telegram session")
 }
 
-// encryptSessionBytes 将 MTProto 会话字节编码并用应用密钥加密为密文字符串。
-func encryptSessionBytes(c *crypt.Crypt, data []byte) string {
-	return c.Encrypt(base64.StdEncoding.EncodeToString(data))
+// memSessionStorage 在交互式登录流程中暂存 MTProto 会话字节，登录完成后再一次性加密写入数据库。
+type memSessionStorage struct {
+	mu   sync.Mutex
+	data []byte
+}
+
+// LoadSession 读取内存中的 MTProto 会话数据。
+func (m *memSessionStorage) LoadSession(_ context.Context) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.data) == 0 {
+		return nil, session.ErrNotFound
+	}
+	return bytes.Clone(m.data), nil
+}
+
+// StoreSession 保存内存中的 MTProto 会话数据。
+func (m *memSessionStorage) StoreSession(_ context.Context, data []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.data = bytes.Clone(data)
+	return nil
+}
+
+// Bytes 返回内存会话数据的副本。
+func (m *memSessionStorage) Bytes() []byte {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return bytes.Clone(m.data)
 }

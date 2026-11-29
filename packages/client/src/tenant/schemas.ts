@@ -137,6 +137,11 @@ export const schemas = {
     },
   },
   chat: {
+    autoTranslate: {
+      body: {
+        "$ref": "#/components/schemas/ConversationSetChatAutoTranslateBody"
+      },
+    },
     createDirect: {
       body: {
         "$ref": "#/components/schemas/ConversationCreateDirectChatParams"
@@ -145,6 +150,11 @@ export const schemas = {
     createGroup: {
       body: {
         "$ref": "#/components/schemas/ConversationCreateGroupChatParams"
+      },
+    },
+    historyLoad: {
+      body: {
+        "$ref": "#/components/schemas/ConversationLoadChatHistoryBody"
       },
     },
     list: {
@@ -353,6 +363,9 @@ export const schemas = {
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "before": {
+            "type": "string"
           },
           "limit": {
             "default": 100,
@@ -1323,16 +1336,6 @@ export const schemas = {
     loginStart: {
       body: {
         "$ref": "#/components/schemas/TgaccountStartLoginInputBody"
-      },
-    },
-    peerBackfill: {
-      body: {
-        "$ref": "#/components/schemas/TgaccountBackfillPeerInputBody"
-      },
-    },
-    syncedPeers: {
-      body: {
-        "$ref": "#/components/schemas/TgaccountUpdateSyncedPeersInputBody"
       },
     },
     update: {
@@ -2764,6 +2767,18 @@ export const components = {
     },
     "type": "object"
   },
+  ConversationLoadChatHistoryBody: {
+    "additionalProperties": false,
+    "properties": {
+      "limit": {
+        "format": "int64",
+        "maximum": 50,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "type": "object"
+  },
   ConversationMarkSpamBody: {
     "additionalProperties": false,
     "properties": {
@@ -2992,6 +3007,18 @@ export const components = {
         "$ref": "#/components/schemas/ConversationTranslation"
       }
     },
+    "type": "object"
+  },
+  ConversationSetChatAutoTranslateBody: {
+    "additionalProperties": false,
+    "properties": {
+      "auto_translate": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "auto_translate"
+    ],
     "type": "object"
   },
   ConversationSnoozeInputBody: {
@@ -3950,26 +3977,6 @@ export const components = {
     ],
     "type": "object"
   },
-  TgaccountBackfillPeerInputBody: {
-    "additionalProperties": false,
-    "properties": {
-      "external_chat_id": {
-        "maxLength": 64,
-        "minLength": 1,
-        "type": "string"
-      },
-      "limit": {
-        "format": "int64",
-        "maximum": 50,
-        "minimum": 1,
-        "type": "integer"
-      }
-    },
-    "required": [
-      "external_chat_id"
-    ],
-    "type": "object"
-  },
   TgaccountConnectionTestInputBody: {
     "additionalProperties": false,
     "properties": {
@@ -4065,31 +4072,10 @@ export const components = {
   TgaccountSyncConfig: {
     "additionalProperties": false,
     "properties": {
-      "backfill_limit": {
-        "format": "int64",
-        "maximum": 50,
-        "minimum": 0,
-        "type": "integer"
-      },
-      "folder_ids": {
-        "items": {
-          "format": "int64",
-          "type": "integer"
-        },
-        "maxItems": 20,
-        "type": "array"
-      },
       "group_mode": {
         "enum": [
           "all",
           "mentions_only"
-        ],
-        "type": "string"
-      },
-      "mode": {
-        "enum": [
-          "whitelist",
-          "folders"
         ],
         "type": "string"
       },
@@ -4101,49 +4087,9 @@ export const components = {
       }
     },
     "required": [
-      "mode",
-      "backfill_limit",
       "sync_outgoing",
       "sync_media",
       "group_mode"
-    ],
-    "type": "object"
-  },
-  TgaccountSyncedPeer: {
-    "additionalProperties": false,
-    "properties": {
-      "access_hash": {
-        "type": "string"
-      },
-      "external_chat_id": {
-        "type": "string"
-      },
-      "is_group": {
-        "type": "boolean"
-      },
-      "paused": {
-        "type": "boolean"
-      },
-      "peer_id": {
-        "format": "int64",
-        "type": "integer"
-      },
-      "peer_type": {
-        "type": "string"
-      },
-      "title": {
-        "type": "string"
-      },
-      "username": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "external_chat_id",
-      "peer_type",
-      "peer_id",
-      "title",
-      "is_group"
     ],
     "type": "object"
   },
@@ -4168,28 +4114,6 @@ export const components = {
     "required": [
       "name",
       "enabled"
-    ],
-    "type": "object"
-  },
-  TgaccountUpdateSyncedPeersInputBody: {
-    "additionalProperties": false,
-    "properties": {
-      "backfill_limit": {
-        "format": "int64",
-        "maximum": 50,
-        "minimum": 0,
-        "type": "integer"
-      },
-      "peers": {
-        "items": {
-          "$ref": "#/components/schemas/TgaccountSyncedPeer"
-        },
-        "maxItems": 200,
-        "type": "array"
-      }
-    },
-    "required": [
-      "peers"
     ],
     "type": "object"
   },

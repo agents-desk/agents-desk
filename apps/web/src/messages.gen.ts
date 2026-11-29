@@ -296,10 +296,7 @@ export const messages = {
     "business_channels.tg_connect": "Connect Telegram account",
     "business_channels.tg_connect_title": "Connect Telegram personal account",
     "business_channels.tg_connected": "Telegram personal account connected",
-    "business_channels.tg_desc": "Connect one or more Telegram personal accounts and sync only the business DMs or groups you check.",
-    "business_channels.tg_dialogs_empty": "No matching Telegram DMs or groups found",
-    "business_channels.tg_dialogs_failed": "Failed to load Telegram dialogs. Make sure the account is connected and retry.",
-    "business_channels.tg_dialogs_search": "Search contact name, group title, or @username…",
+    "business_channels.tg_desc": "Connect one or more Telegram personal accounts. All direct chats and groups sync automatically into Chat → Business chats, with on-demand history loading as you scroll up.",
     "business_channels.tg_disable_confirm": "Disable Telegram personal account “{{.name}}”?",
     "business_channels.tg_disable_message": "The account disconnects and stops sending and receiving messages. Chat history is kept, and syncing resumes when you enable it again.",
     "business_channels.tg_disabled_desc": "Telegram personal accounts are turned off for the platform or workspace. Contact an administrator.",
@@ -314,29 +311,23 @@ export const messages = {
     "business_channels.tg_login_failed": "Login failed",
     "business_channels.tg_mode_phone": "Phone \u0026 code",
     "business_channels.tg_mode_qr": "QR code",
-    "business_channels.tg_no_synced_peers": "No synced chats selected yet — click “Select synced chats” to pick business DMs or groups",
+    "business_channels.tg_no_synced_peers": "All direct chats and groups sync automatically once connected",
     "business_channels.tg_not_configured_desc": "Ask a workspace admin to configure this workspace's own Telegram API ID and API Hash under Settings → Business channels → Telegram API before connecting accounts.",
     "business_channels.tg_not_configured_short": "Ask a workspace admin to configure Telegram API credentials first",
     "business_channels.tg_not_configured_title": "Workspace Telegram API credentials not configured",
     "business_channels.tg_password": "2FA Cloud Password",
     "business_channels.tg_password_hint": "Two-step verification is enabled on this account. Enter your cloud password.",
     "business_channels.tg_password_hint_with_tip": "Two-step verification is enabled (hint: {{.hint}}). Enter your cloud password.",
-    "business_channels.tg_peers_saved": "Synced chats updated",
     "business_channels.tg_phone": "Phone number",
     "business_channels.tg_phone_hint": "Include international code, e.g. +14155550100",
-    "business_channels.tg_pick_dialogs": "Select synced chats",
-    "business_channels.tg_pick_dialogs_hint": "Only checked 1:1 DMs and groups are synced into Business chats. Unchecked personal chats are ignored.",
-    "business_channels.tg_pick_dialogs_title": "Select synced chats: {{.name}}",
     "business_channels.tg_qr_instructions": "Open Telegram on your phone → Settings → Devices → Link Desktop Device, then scan this QR code.",
-    "business_channels.tg_refresh_dialogs": "Refresh dialogs",
     "business_channels.tg_relogin": "Sign in again",
     "business_channels.tg_retry": "Retry",
-    "business_channels.tg_selected_count": "{{.n}} selected",
     "business_channels.tg_send_code": "Send login code",
     "business_channels.tg_status_connected": "Connected",
     "business_channels.tg_status_disconnected": "Disconnected",
     "business_channels.tg_status_expired": "Session expired",
-    "business_channels.tg_synced_summary": "{{.total}} synced ({{.direct}} DMs · {{.groups}} groups)",
+    "business_channels.tg_synced_count": "{{.n}} synced chat(s)",
     "business_channels.tg_title": "Telegram personal accounts",
     "business_channels.tg_verify": "Verify",
     "business_channels.tg_waiting_scan": "Waiting for scan confirmation…",
@@ -435,6 +426,10 @@ export const messages = {
     "channels.upcoming_whatsapp": "WhatsApp",
     "chat.add_members": "Add members",
     "chat.add_members_submit": "Add to group",
+    "chat.auto_translate_disabled": "Auto-translate turned off for this chat",
+    "chat.auto_translate_enabled": "Auto-translate enabled for this chat",
+    "chat.auto_translate_off": "Turn on auto-translate for this chat",
+    "chat.auto_translate_on": "Auto-translate is on (click to turn off)",
     "chat.business_all": "All business chats",
     "chat.business_colleagues": "Collaborators",
     "chat.business_colleagues_hint": "Invited teammates can view history, leave internal notes, or reply on this thread.",
@@ -466,12 +461,15 @@ export const messages = {
     "chat.group_name_placeholder": "e.g. Support Ops Team",
     "chat.group_name_required": "Enter a group name",
     "chat.group_settings": "Group settings \u0026 members",
+    "chat.history_exhausted": "Beginning of chat history",
     "chat.internal_section": "Internal chat",
     "chat.invite_colleagues_submit": "Invite teammates",
     "chat.leave": "Leave group",
     "chat.leave_confirm": "Leave this group chat?",
     "chat.leave_message": "You will no longer see this group unless another member invites you back.",
     "chat.left_group": "Left the group",
+    "chat.load_older_history": "Load earlier messages",
+    "chat.loading_history": "Loading earlier messages…",
     "chat.member_removed": "Member removed",
     "chat.members_added": "Members added",
     "chat.members_count": "{{.n}} members",
@@ -500,6 +498,7 @@ export const messages = {
     "chat.start_hint": "Send the first message to start chatting",
     "chat.status_away": "Away",
     "chat.status_online": "Online",
+    "chat.translate_message": "Translate",
     "chat.unknown_peer": "Teammate",
     "chat.unnamed_member": "Unnamed member",
     "chat.untitled_group": "Untitled group",
@@ -1678,58 +1677,30 @@ export const messages = {
     "test_account.role_agent": "Agent",
     "test_account.role_manager": "Manager",
     "test_account.role_owner": "Owner",
-    "tg_studio.backfill_0": "0 (new messages only)",
-    "tg_studio.backfill_20": "Latest 20",
-    "tg_studio.backfill_50": "Latest 50",
-    "tg_studio.backfill_limit": "History to fetch for new chats",
     "tg_studio.enabled": "Enable this Telegram account",
     "tg_studio.enabled_hint": "Disabling disconnects the account and pauses syncing; enable it again to resume",
-    "tg_studio.folder_peers_count": "{{.count}} chat(s)",
-    "tg_studio.folders_empty": "No custom Telegram folders found. Create folders in Telegram first or switch to whitelist mode.",
-    "tg_studio.folders_failed": "Failed to load Telegram folders. Make sure the account is online and retry.",
-    "tg_studio.folders_hint": "Pick folders you created in Telegram; saving automatically syncs their direct chats and groups.",
-    "tg_studio.folders_refresh": "Refresh folders",
     "tg_studio.group_all": "All messages",
     "tg_studio.group_mentions": "Mentions \u0026 replies only",
     "tg_studio.group_mode": "Group messages to sync",
     "tg_studio.health_desc": "See the connection status, last sync time, and errors. Reconnect or sign in again here.",
     "tg_studio.health_title": "Connection status",
     "tg_studio.last_synced": "Last synced: {{.time}}",
-    "tg_studio.modal_backfill_label": "History to fetch for new chats",
-    "tg_studio.mode_folders": "Telegram folders",
-    "tg_studio.mode_whitelist": "Whitelist",
     "tg_studio.never_synced": "No messages synced yet",
-    "tg_studio.peer_backfill": "Fetch last 20",
-    "tg_studio.peer_backfill_none": "History is up to date",
-    "tg_studio.peer_backfilled": "Fetched {{.count}} historic message(s)",
-    "tg_studio.peer_pause": "Pause sync",
-    "tg_studio.peer_paused_ok": "Sync paused",
-    "tg_studio.peer_remove": "Remove",
-    "tg_studio.peer_remove_confirm": "Remove “{{.name}}” from synced chats?",
-    "tg_studio.peer_remove_message": "New messages for this chat stop syncing. Existing history is kept.",
-    "tg_studio.peer_removed": "Removed from synced chats",
-    "tg_studio.peer_resume": "Resume sync",
-    "tg_studio.peer_resumed_ok": "Sync resumed",
-    "tg_studio.peer_status_active": "Syncing",
-    "tg_studio.peer_status_paused": "Paused",
-    "tg_studio.peers_desc": "Synced direct chats and groups. Pause a chat, fetch recent history, or remove it from sync.",
-    "tg_studio.peers_empty": "No synced chats yet. Click “Select synced chats” to pick some.",
     "tg_studio.reauth": "Sign in again",
-    "tg_studio.reauth_hint": "Signing in again refreshes the encrypted session; synced chats, history, and business policy stay as they are.",
+    "tg_studio.reauth_hint": "Signing in again refreshes the encrypted session; existing chats, history, and business policy stay as they are.",
     "tg_studio.reauth_title": "Sign in again to “{{.name}}”",
     "tg_studio.reconnect": "Reconnect",
     "tg_studio.reconnected": "Reconnect triggered",
     "tg_studio.section_basic": "Basic settings",
     "tg_studio.section_basic_desc": "How this account appears in the workspace and whether it is enabled.",
     "tg_studio.section_sync": "Sync settings",
-    "tg_studio.section_sync_desc": "Choose which chats to sync, how much history to fetch, whether to sync attachments, and which group messages to sync. You send every message yourself.",
+    "tg_studio.section_sync_desc": "All direct chats and groups sync automatically (broadcast channels, bots, Saved Messages, and Telegram service alerts are filtered out). Scroll up inside any chat to load earlier history; translation is manual by default and can be toggled per chat.",
     "tg_studio.sync_media": "Sync incoming photos and document attachments",
     "tg_studio.sync_media_hint": "Turn off to ingest text-only messages and save storage",
-    "tg_studio.sync_mode": "Sync scope",
     "tg_studio.sync_outgoing": "Sync messages sent from your phone/desktop Telegram",
     "tg_studio.sync_outgoing_hint": "Keep workspace timelines complete when you reply directly inside the official Telegram app",
+    "tg_studio.synced_chats_count": "{{.n}} chat(s) synced automatically",
     "tg_studio.tab_config": "General \u0026 sync",
-    "tg_studio.tab_peers": "Synced chats",
     "tg_studio.title": "Telegram personal account",
     "ticket_types.add": "New ticket type",
     "ticket_types.add_field": "Add field",
@@ -2369,10 +2340,7 @@ export const messages = {
     "business_channels.tg_connect": "绑定 Telegram 个人号",
     "business_channels.tg_connect_title": "绑定 Telegram 个人号",
     "business_channels.tg_connected": "已绑定 Telegram 个人号",
-    "business_channels.tg_desc": "绑定一个或多个 Telegram 个人号，只同步白名单中勾选的商务单聊或群组。",
-    "business_channels.tg_dialogs_empty": "没有找到匹配的 Telegram 单聊或群组",
-    "business_channels.tg_dialogs_failed": "读取 Telegram 对话列表失败，请确认账号在线后重试。",
-    "business_channels.tg_dialogs_search": "搜索联系人姓名、群聊标题或 @username…",
+    "business_channels.tg_desc": "绑定一个或多个 Telegram 个人号，连接后自动同步全部私聊和群组到“聊天 → 商务沟通”，打开会话可随时向上翻页查看历史。",
     "business_channels.tg_disable_confirm": "停用 Telegram 个人号“{{.name}}”？",
     "business_channels.tg_disable_message": "停用后断开连接、暂停收发消息；历史对话保留，重新启用后恢复同步。",
     "business_channels.tg_disabled_desc": "平台或工作区已关闭 Telegram 个人号绑定，请联系管理员开启。",
@@ -2387,29 +2355,23 @@ export const messages = {
     "business_channels.tg_login_failed": "登录失败",
     "business_channels.tg_mode_phone": "手机号验证码",
     "business_channels.tg_mode_qr": "扫码登录",
-    "business_channels.tg_no_synced_peers": "还没有同步对话，点击右侧“选择同步对话”开始挑选",
+    "business_channels.tg_no_synced_peers": "连接后将自动同步全部私聊和群组",
     "business_channels.tg_not_configured_desc": "请联系工作区管理员在“设置 → 商务渠道 → Telegram 接入”中填写本工作区的 API ID 与 API Hash，之后可以在这里扫码或用手机号绑定个人号。",
     "business_channels.tg_not_configured_short": "需工作区管理员先配置 Telegram API 凭据",
     "business_channels.tg_not_configured_title": "工作区还没有配置 Telegram API 凭据",
     "business_channels.tg_password": "两步验证云密码",
     "business_channels.tg_password_hint": "该账号开启了两步验证，请输入云密码完成登录。",
     "business_channels.tg_password_hint_with_tip": "该账号开启了两步验证（密码提示：{{.hint}}），请输入云密码完成登录。",
-    "business_channels.tg_peers_saved": "已更新同步对话",
     "business_channels.tg_phone": "手机号",
     "business_channels.tg_phone_hint": "需带国际区号，例如 +8613800138000",
-    "business_channels.tg_pick_dialogs": "选择同步对话",
-    "business_channels.tg_pick_dialogs_hint": "勾选需要在工作台处理的单聊或群组，只有勾选的对话会同步。",
-    "business_channels.tg_pick_dialogs_title": "选择同步对话：{{.name}}",
     "business_channels.tg_qr_instructions": "打开手机 Telegram → 设置 → 设备 → 连接桌面设备，扫描上方二维码完成绑定。",
-    "business_channels.tg_refresh_dialogs": "刷新对话列表",
     "business_channels.tg_relogin": "重新登录",
     "business_channels.tg_retry": "重试",
-    "business_channels.tg_selected_count": "已选 {{.n}} 个对话",
     "business_channels.tg_send_code": "发送验证码",
     "business_channels.tg_status_connected": "已连接",
     "business_channels.tg_status_disconnected": "未连接",
     "business_channels.tg_status_expired": "登录已过期",
-    "business_channels.tg_synced_summary": "已同步 {{.total}} 个对话（{{.direct}} 个单聊 · {{.groups}} 个群聊）",
+    "business_channels.tg_synced_count": "已同步 {{.n}} 个聊天",
     "business_channels.tg_title": "Telegram 个人号",
     "business_channels.tg_verify": "验证",
     "business_channels.tg_waiting_scan": "正在等待扫码确认…",
@@ -2508,6 +2470,10 @@ export const messages = {
     "channels.upcoming_whatsapp": "WhatsApp",
     "chat.add_members": "邀请成员",
     "chat.add_members_submit": "添加到群聊",
+    "chat.auto_translate_disabled": "已关闭此会话的自动翻译",
+    "chat.auto_translate_enabled": "已为此会话开启自动翻译",
+    "chat.auto_translate_off": "开启此会话自动翻译",
+    "chat.auto_translate_on": "自动翻译已开启（点击关闭）",
     "chat.business_all": "全部商务沟通",
     "chat.business_colleagues": "协作成员",
     "chat.business_colleagues_hint": "同事加入后可以查看历史记录、写内部备注和回复。",
@@ -2539,12 +2505,15 @@ export const messages = {
     "chat.group_name_placeholder": "例如：中印客服协作群",
     "chat.group_name_required": "请填写群名称",
     "chat.group_settings": "群设置与成员",
+    "chat.history_exhausted": "已加载全部历史消息",
     "chat.internal_section": "内部聊天",
     "chat.invite_colleagues_submit": "邀请加入协作",
     "chat.leave": "退出群聊",
     "chat.leave_confirm": "退出这个群聊？",
     "chat.leave_message": "退出后该群聊从你的列表中移除，群内成员可以重新邀请你加入。",
     "chat.left_group": "已退出群聊",
+    "chat.load_older_history": "加载更早的消息",
+    "chat.loading_history": "正在加载更早的消息…",
     "chat.member_removed": "已移出成员",
     "chat.members_added": "已添加群成员",
     "chat.members_count": "{{.n}} 位成员",
@@ -2573,6 +2542,7 @@ export const messages = {
     "chat.start_hint": "发送第一条消息开始聊天",
     "chat.status_away": "离开",
     "chat.status_online": "在线",
+    "chat.translate_message": "翻译",
     "chat.unknown_peer": "同事",
     "chat.unnamed_member": "未命名成员",
     "chat.untitled_group": "未命名群聊",
@@ -3751,58 +3721,30 @@ export const messages = {
     "test_account.role_agent": "坐席",
     "test_account.role_manager": "管理员",
     "test_account.role_owner": "主管理员",
-    "tg_studio.backfill_0": "0 条（只同步新消息）",
-    "tg_studio.backfill_20": "最近 20 条",
-    "tg_studio.backfill_50": "最近 50 条",
-    "tg_studio.backfill_limit": "新对话拉取的历史消息",
     "tg_studio.enabled": "启用这个个人号",
     "tg_studio.enabled_hint": "停用后断开连接、暂停收发消息，重新启用后恢复同步",
-    "tg_studio.folder_peers_count": "{{.count}} 个对话",
-    "tg_studio.folders_empty": "Telegram 中还没有自定义文件夹，请先在 Telegram 中创建文件夹，或改用白名单。",
-    "tg_studio.folders_failed": "读取 Telegram 文件夹失败，请确认账号在线后重试。",
-    "tg_studio.folders_hint": "勾选你在 Telegram 中整理的商务文件夹，保存后其中的单聊和群聊自动加入同步。",
-    "tg_studio.folders_refresh": "刷新文件夹",
     "tg_studio.group_all": "全部消息",
     "tg_studio.group_mentions": "只同步 @我 或回复我的消息",
     "tg_studio.group_mode": "群消息同步范围",
     "tg_studio.health_desc": "查看长连接状态、最近同步时间和错误信息，可以手动重连或重新登录。",
     "tg_studio.health_title": "连接状态",
     "tg_studio.last_synced": "最近同步：{{.time}}",
-    "tg_studio.modal_backfill_label": "新增对话拉取的历史消息",
-    "tg_studio.mode_folders": "按 Telegram 文件夹",
-    "tg_studio.mode_whitelist": "白名单",
     "tg_studio.never_synced": "还没有同步过消息",
-    "tg_studio.peer_backfill": "拉取最近 20 条",
-    "tg_studio.peer_backfill_none": "历史消息已是最新",
-    "tg_studio.peer_backfilled": "已拉取 {{.count}} 条历史消息",
-    "tg_studio.peer_pause": "暂停同步",
-    "tg_studio.peer_paused_ok": "已暂停同步",
-    "tg_studio.peer_remove": "移出同步",
-    "tg_studio.peer_remove_confirm": "将“{{.name}}”移出同步列表？",
-    "tg_studio.peer_remove_message": "移出后停止收发这个对话的新消息，已有的历史记录保留。",
-    "tg_studio.peer_removed": "已从同步列表移出",
-    "tg_studio.peer_resume": "恢复同步",
-    "tg_studio.peer_resumed_ok": "已恢复同步",
-    "tg_studio.peer_status_active": "同步中",
-    "tg_studio.peer_status_paused": "已暂停",
-    "tg_studio.peers_desc": "已同步的单聊和群聊。可以暂停单个对话、拉取最近的历史消息，或移出同步。",
-    "tg_studio.peers_empty": "还没有同步对话，点击右上角“选择同步对话”开始挑选。",
     "tg_studio.reauth": "重新登录",
-    "tg_studio.reauth_hint": "重新登录只刷新加密会话凭据，同步列表、历史聊天和商务策略保持原样。",
+    "tg_studio.reauth_hint": "重新登录只刷新加密会话凭据，已有聊天记录和商务策略保持原样。",
     "tg_studio.reauth_title": "重新登录“{{.name}}”",
     "tg_studio.reconnect": "重连",
     "tg_studio.reconnected": "已发起重连，请稍后查看连接状态",
     "tg_studio.section_basic": "基本信息",
     "tg_studio.section_basic_desc": "这个个人号在工作区中的显示名称和启用状态。",
     "tg_studio.section_sync": "同步设置",
-    "tg_studio.section_sync_desc": "设置同步哪些对话、拉取多少历史消息、是否同步附件和群消息的范围。消息都由你手动发出。",
+    "tg_studio.section_sync_desc": "连接后自动同步全部私聊和群组（自动过滤广播频道、Bot、Saved Messages 和系统通知）。进入任意聊天向上滚动即可加载更早的历史消息；翻译默认按需手动触发，也可在单个聊天顶部开启自动翻译。",
     "tg_studio.sync_media": "同步对方发来的图片和文档",
     "tg_studio.sync_media_hint": "关闭后只同步文字消息，节省存储空间和流量",
-    "tg_studio.sync_mode": "同步范围",
     "tg_studio.sync_outgoing": "同步我在手机或电脑上发出的消息",
     "tg_studio.sync_outgoing_hint": "开启后，你在 Telegram 客户端发出的回复也同步到工作台，上下文保持完整",
+    "tg_studio.synced_chats_count": "已自动同步 {{.n}} 个聊天",
     "tg_studio.tab_config": "基本设置与同步",
-    "tg_studio.tab_peers": "同步对话",
     "tg_studio.title": "Telegram 个人号",
     "ticket_types.add": "新建工单类型",
     "ticket_types.add_field": "新建字段",
@@ -4446,9 +4388,6 @@ export type MessageId =
   | "business_channels.tg_connect_title"
   | "business_channels.tg_connected"
   | "business_channels.tg_desc"
-  | "business_channels.tg_dialogs_empty"
-  | "business_channels.tg_dialogs_failed"
-  | "business_channels.tg_dialogs_search"
   | "business_channels.tg_disable_confirm"
   | "business_channels.tg_disable_message"
   | "business_channels.tg_disabled_desc"
@@ -4470,22 +4409,16 @@ export type MessageId =
   | "business_channels.tg_password"
   | "business_channels.tg_password_hint"
   | "business_channels.tg_password_hint_with_tip"
-  | "business_channels.tg_peers_saved"
   | "business_channels.tg_phone"
   | "business_channels.tg_phone_hint"
-  | "business_channels.tg_pick_dialogs"
-  | "business_channels.tg_pick_dialogs_hint"
-  | "business_channels.tg_pick_dialogs_title"
   | "business_channels.tg_qr_instructions"
-  | "business_channels.tg_refresh_dialogs"
   | "business_channels.tg_relogin"
   | "business_channels.tg_retry"
-  | "business_channels.tg_selected_count"
   | "business_channels.tg_send_code"
   | "business_channels.tg_status_connected"
   | "business_channels.tg_status_disconnected"
   | "business_channels.tg_status_expired"
-  | "business_channels.tg_synced_summary"
+  | "business_channels.tg_synced_count"
   | "business_channels.tg_title"
   | "business_channels.tg_verify"
   | "business_channels.tg_waiting_scan"
@@ -4584,6 +4517,10 @@ export type MessageId =
   | "channels.upcoming_whatsapp"
   | "chat.add_members"
   | "chat.add_members_submit"
+  | "chat.auto_translate_disabled"
+  | "chat.auto_translate_enabled"
+  | "chat.auto_translate_off"
+  | "chat.auto_translate_on"
   | "chat.business_all"
   | "chat.business_colleagues"
   | "chat.business_colleagues_hint"
@@ -4615,12 +4552,15 @@ export type MessageId =
   | "chat.group_name_placeholder"
   | "chat.group_name_required"
   | "chat.group_settings"
+  | "chat.history_exhausted"
   | "chat.internal_section"
   | "chat.invite_colleagues_submit"
   | "chat.leave"
   | "chat.leave_confirm"
   | "chat.leave_message"
   | "chat.left_group"
+  | "chat.load_older_history"
+  | "chat.loading_history"
   | "chat.member_removed"
   | "chat.members_added"
   | "chat.members_count"
@@ -4649,6 +4589,7 @@ export type MessageId =
   | "chat.start_hint"
   | "chat.status_away"
   | "chat.status_online"
+  | "chat.translate_message"
   | "chat.unknown_peer"
   | "chat.unnamed_member"
   | "chat.untitled_group"
@@ -5827,42 +5768,15 @@ export type MessageId =
   | "test_account.role_agent"
   | "test_account.role_manager"
   | "test_account.role_owner"
-  | "tg_studio.backfill_0"
-  | "tg_studio.backfill_20"
-  | "tg_studio.backfill_50"
-  | "tg_studio.backfill_limit"
   | "tg_studio.enabled"
   | "tg_studio.enabled_hint"
-  | "tg_studio.folder_peers_count"
-  | "tg_studio.folders_empty"
-  | "tg_studio.folders_failed"
-  | "tg_studio.folders_hint"
-  | "tg_studio.folders_refresh"
   | "tg_studio.group_all"
   | "tg_studio.group_mentions"
   | "tg_studio.group_mode"
   | "tg_studio.health_desc"
   | "tg_studio.health_title"
   | "tg_studio.last_synced"
-  | "tg_studio.modal_backfill_label"
-  | "tg_studio.mode_folders"
-  | "tg_studio.mode_whitelist"
   | "tg_studio.never_synced"
-  | "tg_studio.peer_backfill"
-  | "tg_studio.peer_backfill_none"
-  | "tg_studio.peer_backfilled"
-  | "tg_studio.peer_pause"
-  | "tg_studio.peer_paused_ok"
-  | "tg_studio.peer_remove"
-  | "tg_studio.peer_remove_confirm"
-  | "tg_studio.peer_remove_message"
-  | "tg_studio.peer_removed"
-  | "tg_studio.peer_resume"
-  | "tg_studio.peer_resumed_ok"
-  | "tg_studio.peer_status_active"
-  | "tg_studio.peer_status_paused"
-  | "tg_studio.peers_desc"
-  | "tg_studio.peers_empty"
   | "tg_studio.reauth"
   | "tg_studio.reauth_hint"
   | "tg_studio.reauth_title"
@@ -5874,11 +5788,10 @@ export type MessageId =
   | "tg_studio.section_sync_desc"
   | "tg_studio.sync_media"
   | "tg_studio.sync_media_hint"
-  | "tg_studio.sync_mode"
   | "tg_studio.sync_outgoing"
   | "tg_studio.sync_outgoing_hint"
+  | "tg_studio.synced_chats_count"
   | "tg_studio.tab_config"
-  | "tg_studio.tab_peers"
   | "tg_studio.title"
   | "ticket_types.add"
   | "ticket_types.add_field"

@@ -119,4 +119,6 @@ func RegisterRoutes(api *rest.API, require func(...auth.Permission) func(*huma.O
 	rest.Register(api, chatRemovePartOp, NewRemoveChatParticipant(db, down).HTTP)
 	rest.Register(api, chatLeaveOp, NewLeaveChat(db, down).HTTP)
 	rest.Register(api, chatMsgOp, NewSendChatMessage(db, down).HTTP)
+	rest.Register(api, route(read, "chat-history-load", http.MethodPost, "/chats/{id}/history", "按需拉取外部商务聊天的更早历史消息"), NewLoadChatHistory(db, down).HTTP)
+	rest.Register(api, route(read, "chat-auto-translate", http.MethodPut, "/chats/{id}/auto-translate", "切换外部商务聊天的自动翻译开关"), NewSetChatAutoTranslate(db, down).HTTP)
 }

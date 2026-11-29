@@ -245,7 +245,7 @@ export interface BusinessChannelItemDTO {
   public_code?: string
   /** Telegram 个人号连接状态（connected/disconnected/auth_expired） */
   status?: string
-  /** Telegram 个人号已同步白名单会话数 */
+  /** Telegram 个人号已同步外部商务会话数 */
   synced_peer_count: number
   updated_at: string
 }
@@ -845,6 +845,8 @@ export interface ConversationBulkResult {
 }
 
 export interface ConversationChatDTO {
+  /** 外部商务聊天是否开启自动翻译（Telegram 个人号默认关闭） */
+  auto_translate: boolean
   /** 外部商务聊天所属的个人商务渠道 */
   channel?: ChannelSummary
   /** 外部 1:1 商务聊天的对方联系人概要 */
@@ -853,6 +855,8 @@ export interface ConversationChatDTO {
   created_by?: string
   /** 外部渠道中的会话或群聊唯一标识 */
   external_chat_id?: string
+  /** 外部渠道更早历史消息是否已全部同步完毕 */
+  history_exhausted?: boolean
   id: string
   /** 外部商务聊天识别或手动设置的对方语言（BCP 47） */
   language?: string
@@ -1215,6 +1219,20 @@ export interface ConversationLinkedGroupDTO {
   preview: string
 }
 
+export interface ConversationLoadChatHistoryBody {
+  /** 本次拉取的更早历史消息条数（1-50，默认 30） */
+  limit?: number
+}
+
+export interface ConversationLoadChatHistoryDTO {
+  /** 外部渠道更早历史消息是否已全部同步完毕 */
+  exhausted: boolean
+  /** 本次新增同步的历史消息条数 */
+  imported: number
+  /** 本次新同步进来的更早时间线项（按序号从小到大） */
+  items: ConversationItemDTO[]
+}
+
 export interface ConversationMarkSpamBody {
   /** 是否同时拉黑会话所属联系人 */
   block_contact?: boolean
@@ -1386,6 +1404,11 @@ export interface ConversationSendChatMessageBody {
   text?: string
   /** 发送译文：外部商务聊天对外回复时替换发出并保留原文；内部聊天与内部备注时写入派生译文供该语言成员查看 */
   translation?: ConversationTranslation
+}
+
+export interface ConversationSetChatAutoTranslateBody {
+  /** 是否开启该外部商务聊天的自动翻译 */
+  auto_translate: boolean
 }
 
 export interface ConversationSnoozeInputBody {
@@ -2893,43 +2916,32 @@ export interface TenantGeneralSettings {
 }
 
 export interface TgaccountAccountDTO {
-  /** 通用商务策略（默认协作成员、自动标签与翻译覆写） */
+  /** 商务沟通通用策略（默认协作者、默认标签、翻译语气） */
   business: ChannelBusinessPolicy
+  /** 当前已同步到商务沟通的对话数量 */
+  chat_count: number
   created_at: string
-  /** Telegram 昵称 */
+  /** Telegram 账号昵称 */
   display_name?: string
   enabled: boolean
   id: string
-  /** 最近一次连接错误信息 */
+  /** 最近一次连接或授权失败的原因 */
   last_error?: string
   /** 最近一次收到或同步消息的时间 */
   last_synced_at?: string
   /** 账号显示名称，便于在商务沟通列表中区分多个个人号 */
   name: string
-  /** 绑定的手机号（已脱敏展示） */
+  /** 绑定的手机号（如有） */
   phone?: string
-  /** 连接状态：connected、disconnected 或 auth_expired */
+  /** 连接状态：connected / disconnected / auth_expired */
   status: TgaccountStatus
-  /** 同步策略与行为偏好 */
+  /** 账号同步偏好设置 */
   sync: TgaccountSyncConfig
-  /** 已勾选同步的 1:1 单聊与群聊列表 */
-  synced_peers: TgaccountSyncedPeer[]
+  /** Telegram 用户数字 ID */
   telegram_user_id?: number
   updated_at: string
-  /** Telegram 用户名 */
+  /** Telegram @username */
   username?: string
-}
-
-export interface TgaccountBackfillPeerInputBody {
-  /** 已同步会话的外部标识 */
-  external_chat_id: string
-  /** 拉取最近历史消息条数（1-50，默认 20） */
-  limit?: number
-}
-
-export interface TgaccountBackfillPeerOutputBody {
-  /** 本次实际新增导入的消息条数 */
-  imported: number
 }
 
 export interface TgaccountConnectionTestInputBody {
@@ -2952,40 +2964,6 @@ export interface TgaccountCredentials {
   proxy_url: string
 }
 
-export interface TgaccountDialogDTO {
-  /** MTProto 访问所需的 access_hash */
-  access_hash?: string
-  /** 外部会话唯一标识（tg:user:<id>、tg:chat:<id> 或 tg:channel:<id>） */
-  external_chat_id: string
-  /** 是否为 Telegram 群聊或超级群 */
-  is_group: boolean
-  /** 是否暂时暂停同步该会话（保留在列表中，恢复后继续同步） */
-  paused?: boolean
-  /** Telegram 数字 ID */
-  peer_id: number
-  /** Telegram 对端类型：user、chat 或 channel */
-  peer_type: string
-  /** 是否已在同步白名单中 */
-  synced: boolean
-  /** 对方姓名或群聊标题 */
-  title: string
-  /** 对方或群聊的 @username */
-  username?: string
-}
-
-export interface TgaccountFolderDTO {
-  /** Telegram 文件夹 ID */
-  id: number
-  /** 当前匹配到的单聊/群聊数量 */
-  peer_count: number
-  /** 该文件夹包含的可同步单聊与群聊 */
-  peers: TgaccountSyncedPeer[]
-  /** 当前是否已被勾选为同步文件夹 */
-  synced: boolean
-  /** 文件夹名称 */
-  title: string
-}
-
 export interface TgaccountListAccountsOutputBody {
   accounts: TgaccountAccountDTO[]
   /** 当前工作区管理员是否已配置 Telegram API ID 与 API Hash */
@@ -2995,15 +2973,15 @@ export interface TgaccountListAccountsOutputBody {
 export type TgaccountLoginMode = "qr" | "phone"
 
 export interface TgaccountLoginSessionDTO {
-  /** 登录完成后生成的 Telegram 个人号渠道 */
+  /** 登录成功后创建的 Telegram 个人号渠道信息 */
   account?: TgaccountAccountDTO
-  /** 失败原因 */
+  /** 登录失败时的错误原因 */
   error?: string
   login_id: string
   mode: TgaccountLoginMode
-  /** 2FA 云密码提示 */
+  /** 2FA 两步验证密码提示（如有） */
   password_hint?: string
-  /** 扫码登录的二维码图片（data:image/png;base64,...） */
+  /** 扫码登录时展示的二维码 PNG Data URL */
   qr_data_url?: string
   /** 当前二维码过期时间 */
   qr_expires_at?: string
@@ -3036,37 +3014,12 @@ export interface TgaccountSubmitPasswordInputBody {
 }
 
 export interface TgaccountSyncConfig {
-  /** 新加入同步的会话默认拉取的历史消息条数（0-50） */
-  backfill_limit: number
-  /** 文件夹模式下选中的 Telegram 文件夹 ID 列表 */
-  folder_ids?: number[]
   /** 群聊消息同步策略：all 或 mentions_only */
   group_mode: "all" | "mentions_only"
-  /** 同步范围模式：whitelist（精细白名单）或 folders（按 Telegram 文件夹） */
-  mode: "whitelist" | "folders"
   /** 是否同步对方发来的图片与文档附件 */
   sync_media: boolean
   /** 是否同步自己在手机/桌面 Telegram 客户端发出的消息 */
   sync_outgoing: boolean
-}
-
-export interface TgaccountSyncedPeer {
-  /** MTProto 访问所需的 access_hash */
-  access_hash?: string
-  /** 外部会话唯一标识（tg:user:<id>、tg:chat:<id> 或 tg:channel:<id>） */
-  external_chat_id: string
-  /** 是否为 Telegram 群聊或超级群 */
-  is_group: boolean
-  /** 是否暂时暂停同步该会话（保留在列表中，恢复后继续同步） */
-  paused?: boolean
-  /** Telegram 数字 ID */
-  peer_id: number
-  /** Telegram 对端类型：user、chat 或 channel */
-  peer_type: string
-  /** 对方姓名或群聊标题 */
-  title: string
-  /** 对方或群聊的 @username */
-  username?: string
 }
 
 export interface TgaccountUpdateAccountInputBody {
@@ -3074,13 +3027,6 @@ export interface TgaccountUpdateAccountInputBody {
   enabled: boolean
   name: string
   sync?: TgaccountSyncConfig
-}
-
-export interface TgaccountUpdateSyncedPeersInputBody {
-  /** 可选：为新增同步的会话拉取最近 N 条历史消息（默认 0 不拉取） */
-  backfill_limit?: number
-  /** 需要同步到商务沟通的 1:1 单聊与群聊列表 */
-  peers: TgaccountSyncedPeer[]
 }
 
 export type TicketStatus = "submitted" | "in_progress" | "waiting_on_customer" | "resolved"
@@ -3537,6 +3483,8 @@ export type ConversationExportProgressEvent =
 export interface ConversationItemsInput {
   /** 只读取序号大于它的项；收到推送后用它增量读取 */
   after?: number
+  /** 只读取序号小于它的更早历史项（支持 0 和负数回填序号） */
+  before?: string
   /** 以这个序号为中心读取前后一段，用于从搜索结果定位较早的消息 */
   around?: number
   limit?: number
@@ -4169,6 +4117,13 @@ export function createClient(options: ClientOptions) {
     /** operationId 以 chat- 开头的接口。 */
     chat: {
       /**
+       * 切换外部商务聊天的自动翻译开关
+       *
+       * PUT /chats/{id}/auto-translate
+       */
+      autoTranslate: (id: string, body: ConversationSetChatAutoTranslateBody): Promise<ConversationChatDTO> =>
+        rt.request<ConversationChatDTO>({ method: "PUT", path: `/chats/${encodeURIComponent(id)}/auto-translate`, body }),
+      /**
        * 发起或打开单聊
        *
        * POST /chats/direct
@@ -4189,6 +4144,13 @@ export function createClient(options: ClientOptions) {
        */
       get: (id: string): Promise<ConversationChatDTO> =>
         rt.request<ConversationChatDTO>({ method: "GET", path: `/chats/${encodeURIComponent(id)}` }),
+      /**
+       * 按需拉取外部商务聊天的更早历史消息
+       *
+       * POST /chats/{id}/history
+       */
+      historyLoad: (id: string, body: ConversationLoadChatHistoryBody): Promise<ConversationLoadChatHistoryDTO> =>
+        rt.request<ConversationLoadChatHistoryDTO>({ method: "POST", path: `/chats/${encodeURIComponent(id)}/history`, body }),
       /**
        * 退出群聊
        *
@@ -4474,7 +4436,7 @@ export function createClient(options: ClientOptions) {
        * GET /conversations/{id}/items
        */
       items: (id: string, input: ConversationItemsInput = {}): Promise<ConversationItemDTO[]> =>
-        rt.request<ConversationItemDTO[]>({ method: "GET", path: `/conversations/${encodeURIComponent(id)}/items`, query: { "after": input["after"], "around": input["around"], "limit": input["limit"] } }),
+        rt.request<ConversationItemDTO[]>({ method: "GET", path: `/conversations/${encodeURIComponent(id)}/items`, query: { "after": input["after"], "around": input["around"], "before": input["before"], "limit": input["limit"] } }),
       /**
        * 设置对方的语言
        *
@@ -5141,26 +5103,12 @@ export function createClient(options: ClientOptions) {
       credentialsUpdate: (body: TgaccountCredentials): Promise<TgaccountCredentials> =>
         rt.request<TgaccountCredentials>({ method: "PUT", path: `/settings/telegram-api`, body }),
       /**
-       * 读取 Telegram 可同步的单聊与群聊
-       *
-       * GET /my/telegram-accounts/{id}/dialogs
-       */
-      dialogs: (id: string): Promise<TgaccountDialogDTO[]> =>
-        rt.request<TgaccountDialogDTO[]>({ method: "GET", path: `/my/telegram-accounts/${encodeURIComponent(id)}/dialogs` }),
-      /**
        * 解绑并断开 Telegram 个人号
        *
        * DELETE /my/telegram-accounts/{id}
        */
       disconnect: (id: string): Promise<void> =>
         rt.request<void>({ method: "DELETE", path: `/my/telegram-accounts/${encodeURIComponent(id)}` }),
-      /**
-       * 读取 Telegram 客户端文件夹列表
-       *
-       * GET /my/telegram-accounts/{id}/folders
-       */
-      folders: (id: string): Promise<TgaccountFolderDTO[]> =>
-        rt.request<TgaccountFolderDTO[]>({ method: "GET", path: `/my/telegram-accounts/${encodeURIComponent(id)}/folders` }),
       /**
        * 读取单个 Telegram 个人号详情
        *
@@ -5204,26 +5152,12 @@ export function createClient(options: ClientOptions) {
       loginStart: (body: TgaccountStartLoginInputBody): Promise<TgaccountLoginSessionDTO> =>
         rt.request<TgaccountLoginSessionDTO>({ method: "POST", path: `/my/telegram-accounts/login/start`, body }),
       /**
-       * 手动回填单个会话的最近历史消息
-       *
-       * POST /my/telegram-accounts/{id}/peers/backfill
-       */
-      peerBackfill: (id: string, body: TgaccountBackfillPeerInputBody): Promise<TgaccountBackfillPeerOutputBody> =>
-        rt.request<TgaccountBackfillPeerOutputBody>({ method: "POST", path: `/my/telegram-accounts/${encodeURIComponent(id)}/peers/backfill`, body }),
-      /**
        * 手动重连 Telegram 个人号
        *
        * POST /my/telegram-accounts/{id}/reconnect
        */
       reconnect: (id: string): Promise<TgaccountAccountDTO> =>
         rt.request<TgaccountAccountDTO>({ method: "POST", path: `/my/telegram-accounts/${encodeURIComponent(id)}/reconnect` }),
-      /**
-       * 更新同步的 Telegram 单聊与群聊白名单
-       *
-       * PUT /my/telegram-accounts/{id}/synced-peers
-       */
-      syncedPeers: (id: string, body: TgaccountUpdateSyncedPeersInputBody): Promise<TgaccountAccountDTO> =>
-        rt.request<TgaccountAccountDTO>({ method: "PUT", path: `/my/telegram-accounts/${encodeURIComponent(id)}/synced-peers`, body }),
       /**
        * 修改 Telegram 个人号设置
        *

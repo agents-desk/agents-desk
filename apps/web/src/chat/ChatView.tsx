@@ -15,6 +15,7 @@ import {
   FileButton,
   Group,
   Indicator,
+  Loader,
   Menu,
   Modal,
   Paper,
@@ -28,13 +29,14 @@ import {
 import { useOs } from "@mantine/hooks"
 import { notifications } from "@mantine/notifications"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { IconArrowBackUp, IconLayoutSidebarRight, IconLock, IconPaperclip, IconPencil, IconUsersGroup, IconX } from "@tabler/icons-react"
+import { IconArrowBackUp, IconLanguage, IconLayoutSidebarRight, IconLock, IconPaperclip, IconPencil, IconUsersGroup, IconX } from "@tabler/icons-react"
 import {
   AsidePane,
   EmptyState,
   ImageLightbox,
   InspectorSkeleton,
   notifyError,
+  notifySuccess,
   PaneHeader,
   TriggerMenu,
   textTriggerRule,
@@ -68,7 +70,7 @@ import {
   useComposerTranslation,
   verifiedTranslationOf,
 } from "../inbox/ComposerTranslation"
-import { useMe, useMembers, useTeams, useTimeline } from "../inbox/data"
+import { prependTimelineItems, useMe, useMembers, useTeams, useTimeline } from "../inbox/data"
 import { describeEvent } from "../inbox/events"
 import { type FillWatcher, useFillVisible } from "../inbox/fill"
 import { clock, dayLabel, fullDateTime, sameDay } from "../inbox/format"
@@ -118,10 +120,22 @@ export function ChatView({
   const me = useMe()
   const chatQuery = useChat(id)
   const timeline = useTimeline(id)
+  const translation = useQuery(kit.queries.translation.settings())
+  const translating = translation.data?.enabled ?? false
   const { typing, notifyTyping, clearTyping } = useConversationChannel(tenantId, id, me.data?.id)
 
   const details = useAsidePaneState("chat-details", { compactQuery: NARROW_QUERY })
   const [correctingItem, setCorrectingItem] = useState<ConversationItemDTO | null>(null)
+
+  const toggleAutoTranslate = useMutation({
+    mutationFn: (enabled: boolean) => tenantApi.chat.autoTranslate(id, { auto_translate: enabled }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(kit.queries.chat.get(id).queryKey, updated)
+      void queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() })
+      notifySuccess(t(updated.auto_translate ? "chat.auto_translate_enabled" : "chat.auto_translate_disabled"))
+    },
+    onError: (err) => notifyError(err),
+  })
 
   useEffect(() => {
     setCorrectingItem(null)
@@ -190,6 +204,7 @@ export function ChatView({
   }
 
   const isExternal = chat.scope === "external"
+  const isTelegramAccount = chat.channel?.kind === "telegram_account"
   const title = chatDisplayName(chat, t)
   const chColor = chat.channel ? channelColor(chat.channel.kind) : "brand"
 
@@ -251,6 +266,20 @@ export function ChatView({
           </Group>
 
           <Group gap={6} wrap="nowrap" style={{ flex: "none" }} data-tn-density="dense">
+            {isTelegramAccount && translating && (
+              <Tooltip label={t(chat.auto_translate ? "chat.auto_translate_on" : "chat.auto_translate_off")}>
+                <ActionIcon
+                  variant={chat.auto_translate ? "light" : "subtle"}
+                  color={chat.auto_translate ? "bright-blue" : "gray"}
+                  size="input-sm"
+                  loading={toggleAutoTranslate.isPending}
+                  aria-label={t(chat.auto_translate ? "chat.auto_translate_on" : "chat.auto_translate_off")}
+                  onClick={() => toggleAutoTranslate.mutate(!chat.auto_translate)}
+                >
+                  <IconLanguage size={16} />
+                </ActionIcon>
+              </Tooltip>
+            )}
             <Tooltip label={detailsLabel}>
               <ActionIcon
                 variant={details.opened ? "light" : "subtle"}
@@ -314,18 +343,100 @@ function ChatTimeline({
   const t = useT()
   const ui = useLanguage()
   const zone = useTimeZone()
+  const queryClient = useQueryClient()
   const me = useMe()
   const { byId } = useMembers()
   const teams = useTeams()
   const items = useTimeline(chat.id)
   const translation = useQuery(kit.queries.translation.settings())
   const translating = translation.data?.enabled ?? false
-  const watch = useFillVisible(translating, me.data?.language)
+  const isTelegramAccount = chat.channel?.kind === "telegram_account"
+  const autoTranslating = translating && (!isTelegramAccount || chat.auto_translate)
+  const watch = useFillVisible(autoTranslating, me.data?.language)
   const [lightbox, setLightbox] = useState<LightboxImage | null>(null)
   const [pulseSeq, setPulseSeq] = useState<number | undefined>(undefined)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const [localExhausted, setLocalExhausted] = useState(false)
+  const [remoteExhausted, setRemoteExhausted] = useState(!isTelegramAccount || chat.history_exhausted)
+  const loadingOlderRef = useRef(false)
+  const initialFetchedRef = useRef<Set<string>>(new Set())
   const list = items.data ?? []
   const isExternal = chat.scope === "external"
   const stick = useStickToBottom({ ready: !items.isPending, list, myId: me.data?.id, typingCount: typingNames.length })
+
+  useEffect(() => {
+    setLocalExhausted(false)
+    setRemoteExhausted(!isTelegramAccount || chat.history_exhausted)
+    loadingOlderRef.current = false
+    setLoadingOlder(false)
+  }, [chat.id, isTelegramAccount])
+
+  useEffect(() => {
+    if (chat.history_exhausted) setRemoteExhausted(true)
+  }, [chat.history_exhausted])
+
+  const loadOlder = useCallback(async () => {
+    if (loadingOlderRef.current) return
+    if (localExhausted && remoteExhausted) return
+    loadingOlderRef.current = true
+    setLoadingOlder(true)
+    const scroller = stick.scroller.current
+    const prevHeight = scroller?.scrollHeight ?? 0
+    const prevTop = scroller?.scrollTop ?? 0
+    const restoreScroll = () => {
+      if (!scroller) return
+      requestAnimationFrame(() => {
+        const delta = scroller.scrollHeight - prevHeight
+        if (delta > 0) scroller.scrollTop = prevTop + delta
+      })
+    }
+    try {
+      if (!localExhausted && list.length > 0) {
+        const oldestSeq = list[0].seq
+        const localPage = await tenantApi.conversation.items(chat.id, { before: String(oldestSeq), limit: 50 })
+        if (localPage.length > 0) {
+          prependTimelineItems(queryClient, chat.id, localPage)
+          if (localPage.length < 50) setLocalExhausted(true)
+          restoreScroll()
+          return
+        }
+        setLocalExhausted(true)
+      }
+      if (isTelegramAccount && !remoteExhausted) {
+        const res = await tenantApi.chat.historyLoad(chat.id, { limit: 30 })
+        if (res.items.length > 0) {
+          prependTimelineItems(queryClient, chat.id, res.items)
+          restoreScroll()
+        }
+        if (res.exhausted) {
+          setRemoteExhausted(true)
+          void queryClient.invalidateQueries({ queryKey: kit.queries.chat.get(chat.id).queryKey })
+        }
+      }
+    } catch (err) {
+      notifyError(err)
+    } finally {
+      loadingOlderRef.current = false
+      setLoadingOlder(false)
+    }
+  }, [chat.id, isTelegramAccount, list, localExhausted, queryClient, remoteExhausted, stick.scroller])
+
+  // 打开 Telegram 个人号聊天且本地仅有同步预览（<= 1 条）时，自动拉取最近一页历史消息
+  useEffect(() => {
+    if (!isTelegramAccount || items.isPending || chat.history_exhausted) return
+    if (list.length > 1 || initialFetchedRef.current.has(chat.id)) return
+    initialFetchedRef.current.add(chat.id)
+    void loadOlder()
+  }, [chat.history_exhausted, chat.id, isTelegramAccount, items.isPending, list.length, loadOlder])
+
+  const handleScroll = useCallback(() => {
+    stick.onScroll()
+    const el = stick.scroller.current
+    if (!el || loadingOlderRef.current || (localExhausted && remoteExhausted)) return
+    if (el.scrollTop <= 80 && list.length > 0) {
+      void loadOlder()
+    }
+  }, [list.length, loadOlder, localExhausted, remoteExhausted, stick])
 
   const names = {
     member: (id: string) => (id === me.data?.id ? t("inbox.you") : (byId.get(id)?.name ?? t("event.someone"))),
@@ -374,9 +485,31 @@ function ChatTimeline({
 
   return (
     <Box className="inbox-timeline-wrap">
-      <Box ref={stick.scroller} className="inbox-timeline" onScroll={stick.onScroll}>
+      <Box ref={stick.scroller} className="inbox-timeline" onScroll={handleScroll}>
         <Stack gap={0} px="var(--tn-pane-px)" py="md">
-          {list.length === 0 && (
+          {loadingOlder ? (
+            <Center py="xs">
+              <Group gap="xs">
+                <Loader size={12} />
+                <Text size="xs" c="dimmed">
+                  {t("chat.loading_history")}
+                </Text>
+              </Group>
+            </Center>
+          ) : isTelegramAccount && list.length > 0 && localExhausted && remoteExhausted ? (
+            <Center py="xs">
+              <Text size="xs" c="dimmed">
+                {t("chat.history_exhausted")}
+              </Text>
+            </Center>
+          ) : isTelegramAccount && list.length > 0 && !(localExhausted && remoteExhausted) ? (
+            <Center pb="xs">
+              <Button size="compact-xs" variant="subtle" color="gray" onClick={() => void loadOlder()}>
+                {t("chat.load_older_history")}
+              </Button>
+            </Center>
+          ) : null}
+          {list.length === 0 && !loadingOlder && (
             <Center py="xl">
               <Text size="sm" c="dimmed">
                 {t("chat.start_hint")}
@@ -421,7 +554,7 @@ function ChatTimeline({
                     time={clock(it.created_at, ui, zone)}
                     fullTime={fullDateTime(it.created_at, ui, zone)}
                     lang={me.data?.language}
-                    translating={translating}
+                    translating={autoTranslating}
                     watch={watch}
                     mt={gapTop}
                     onPreview={setLightbox}
@@ -448,6 +581,7 @@ function ChatTimeline({
                     last={!groupedWithNext}
                     lang={me.data?.language}
                     translating={translating}
+                    autoTranslating={autoTranslating}
                     watch={watch}
                     mt={gapTop}
                     focused={pulseSeq === it.seq}
@@ -483,6 +617,7 @@ function ChatBubble({
   last,
   lang,
   translating,
+  autoTranslating,
   watch,
   mt,
   focused,
@@ -503,6 +638,7 @@ function ChatBubble({
   last: boolean
   lang: string | undefined
   translating: boolean
+  autoTranslating: boolean
   watch: FillWatcher
   mt: number
   focused?: boolean
@@ -516,6 +652,16 @@ function ChatBubble({
   const [showOriginal, setShowOriginal] = useState(false)
   const [showSentTranslation, setShowSentTranslation] = useState(false)
   const [showVerified, setShowVerified] = useState(false)
+  const [manualPending, setManualPending] = useState(false)
+
+  const manualTranslate = useMutation({
+    mutationFn: () => tenantApi.translation.fill({ item_ids: [it.id] }),
+    onMutate: () => setManualPending(true),
+    onError: (err) => {
+      setManualPending(false)
+      notifyError(err)
+    },
+  })
 
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState("")
@@ -573,9 +719,18 @@ function ChatBubble({
         ? (it.content.original ?? "")
         : raw
   const fromLang = it.derived.language as string | undefined
-  const needFill = translatableForViewer && translating && it.untranslated
+  const sameAsViewer = Boolean(fromLang && lang && sameLanguage(fromLang, lang))
+  const needFill = translatableForViewer && autoTranslating && it.untranslated
+  const canManualTranslate =
+    translatableForViewer && translating && !autoTranslating && !translated && !sameAsViewer && !recalled && Boolean(raw.trim())
 
-  const hasCaption = Boolean(translated || needFill || sentAs || verified)
+  useEffect(() => {
+    if (manualPending && (Boolean(translated) || sameAsViewer)) {
+      setManualPending(false)
+    }
+  }, [manualPending, sameAsViewer, translated])
+
+  const hasCaption = Boolean(translated || needFill || manualPending || canManualTranslate || sentAs || verified)
   const caption = hasCaption ? (
     <TranslationCaption
       translated={translated}
@@ -589,6 +744,9 @@ function ChatBubble({
       verifiedLang={verified?.language}
       showVerified={showVerified}
       onToggleVerified={() => setShowVerified((v) => !v)}
+      canManualTranslate={canManualTranslate}
+      manualTranslating={manualPending}
+      onManualTranslate={() => manualTranslate.mutate()}
     />
   ) : undefined
 
@@ -798,9 +956,13 @@ function ChatComposer({
     return allMembers.filter((m) => participantMemberIds.has(m.id))
   }, [allMembers, isExternal, me.data?.id, note, participantMemberIds])
 
-  // 外部商务对外回复走客户/外部群语言；内部聊天和商务备注走统一的内部接收者推导（@ 提及同事 → 会话直接参与成员）
+  // 外部商务对外回复走客户/外部群语言（Telegram 个人号未开启会话自动翻译时默认直接发原文）；
+  // 内部聊天和商务备注走统一的内部接收者推导（@ 提及同事 → 会话直接参与成员）。
   const defaultTarget = useMemo(() => {
     if (isExternal && !note) {
+      if (chat.channel?.kind === "telegram_account" && !chat.auto_translate) {
+        return ""
+      }
       return chat.language ?? ""
     }
     const directLanguages: (string | undefined)[] = []

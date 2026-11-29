@@ -55,14 +55,17 @@ type ChatMeta struct {
 
 	ConversationID string `bun:"conversation_id,pk"`
 	database.Timestamps
-	TenantID       string    `bun:"tenant_id,notnull"`
-	Mode           ChatMode  `bun:"mode,notnull"`
-	Scope          ChatScope `bun:"scope,notnull"`
-	Name           string    `bun:"name,notnull"`
-	DMKey          *string   `bun:"dm_key"`
-	ChannelID      *string   `bun:"channel_id"`
-	ExternalChatID string    `bun:"external_chat_id,notnull"`
-	CreatedBy      *string   `bun:"created_by"`
+	TenantID         string         `bun:"tenant_id,notnull"`
+	Mode             ChatMode       `bun:"mode,notnull"`
+	Scope            ChatScope      `bun:"scope,notnull"`
+	Name             string         `bun:"name,notnull"`
+	DMKey            *string        `bun:"dm_key"`
+	ChannelID        *string        `bun:"channel_id"`
+	ExternalChatID   string         `bun:"external_chat_id,notnull"`
+	CreatedBy        *string        `bun:"created_by"`
+	AutoTranslate    bool           `bun:"auto_translate,notnull"`
+	PeerMeta         map[string]any `bun:"peer_meta,type:jsonb,notnull"`
+	HistoryExhausted bool           `bun:"history_exhausted,notnull"`
 }
 
 // ChatParticipantDTO 是聊天参与者视图（支持工作区成员、外部联系人及未来机器人/AI Agent）。
@@ -85,6 +88,8 @@ type ChatDTO struct {
 	Channel             *channel.Summary     `json:"channel,omitempty" doc:"外部商务聊天所属的个人商务渠道"`
 	Contact             *contact.Summary     `json:"contact,omitempty" doc:"外部 1:1 商务聊天的对方联系人概要"`
 	Language            string               `json:"language,omitempty" doc:"外部商务聊天识别或手动设置的对方语言（BCP 47）"`
+	AutoTranslate       bool                 `json:"auto_translate" doc:"外部商务聊天是否开启自动翻译（Telegram 个人号默认关闭）"`
+	HistoryExhausted    bool                 `json:"history_exhausted,omitempty" doc:"外部渠道更早历史消息是否已全部同步完毕"`
 	ExternalChatID      string               `json:"external_chat_id,omitempty" doc:"外部渠道中的会话或群聊唯一标识"`
 	Peer                *ChatParticipantDTO  `json:"peer,omitempty" doc:"单聊时的对方参与者资料"`
 	ParticipantCount    int                  `json:"participant_count" doc:"当前聊天参与者总数"`
@@ -394,6 +399,8 @@ func toChatDTOs(ctx context.Context, db bun.IDB, files *filesystem.Service, sub 
 			Scope:            scope,
 			Name:             m.Name,
 			Language:         c.Language,
+			AutoTranslate:    m.AutoTranslate,
+			HistoryExhausted: m.HistoryExhausted,
 			ExternalChatID:   m.ExternalChatID,
 			ParticipantCount: len(convParts),
 			LastMessageAt:    c.LastMessageAt,

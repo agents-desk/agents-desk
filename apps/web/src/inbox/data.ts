@@ -209,6 +209,20 @@ export function useTimeline(id: string, focusSeq?: number) {
   return useQuery(timelineQuery(queryClient, id, focusSeq))
 }
 
+/** prependTimelineItems 将向上翻页加载出的更早历史消息合并进会话 id 的时间线缓存并按序号升序去重。 */
+export function prependTimelineItems(queryClient: QueryClient, id: string, older: ConversationItemDTO[]): void {
+  if (older.length === 0) return
+  const baseKey = [...kit.queries.conversation.key(), "timeline", id]
+  const merge = (cur: ConversationItemDTO[] | undefined): ConversationItemDTO[] => {
+    const map = new Map<string, ConversationItemDTO>()
+    for (const it of older) map.set(it.id, it)
+    for (const it of cur ?? []) map.set(it.id, it)
+    return [...map.values()].sort((a, b) => a.seq - b.seq)
+  }
+  queryClient.setQueryData<ConversationItemDTO[]>(baseKey, merge)
+  queryClient.setQueryData<ConversationItemDTO[]>([...baseKey, 0], merge)
+}
+
 /** timelineQuery 是会话 id 时间线的查询（useTimeline 与路由 loader、悬停预取共用），见 useTimeline。 */
 export function timelineQuery(queryClient: QueryClient, id: string, focusSeq?: number) {
   const key = [...kit.queries.conversation.key(), "timeline", id]
@@ -228,16 +242,25 @@ export function timelineQuery(queryClient: QueryClient, id: string, focusSeq?: n
         ])
         updates = [...around, ...recent]
       } else if (from !== undefined && before.length > 0 && from <= tailAfter) {
-        const start = Math.max(0, from - 1)
-        if (last - start <= 500) {
-          updates = await tenantApi.conversation.items(id, { after: start, limit: 500 })
-        } else {
-          // 会话超过 500 条时分段拉：一段覆盖历史补译窗口，一段覆盖尾部新消息和送达状态
+        if (from < 0) {
+          // 负序号回填历史消息更新了派生内容（如手动翻译完成）：覆盖该负序号附近窗口并同步尾部最新消息
           const [older, recent] = await Promise.all([
-            tenantApi.conversation.items(id, { after: start, limit: 100 }),
+            tenantApi.conversation.items(id, { before: String(from + 1), limit: 50 }),
             tenantApi.conversation.items(id, { after: tailAfter, limit: 500 }),
           ])
           updates = [...older, ...recent]
+        } else {
+          const start = Math.max(0, from - 1)
+          if (last - start <= 500) {
+            updates = await tenantApi.conversation.items(id, { after: start, limit: 500 })
+          } else {
+            // 会话超过 500 条时分段拉：一段覆盖历史补译窗口，一段覆盖尾部新消息和送达状态
+            const [older, recent] = await Promise.all([
+              tenantApi.conversation.items(id, { after: start, limit: 100 }),
+              tenantApi.conversation.items(id, { after: tailAfter, limit: 500 }),
+            ])
+            updates = [...older, ...recent]
+          }
         }
       } else {
         updates = await tenantApi.conversation.items(id, { after: tailAfter, limit: 500 })
