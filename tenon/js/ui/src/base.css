@@ -112,6 +112,11 @@ body {
   border-radius: 50%;
 }
 
+/* 弹出层和下拉菜单宽度以视口宽度减 16px 为上限，与 Popover 的 8px shift 边距匹配。 */
+:is(.mantine-Popover-dropdown, .mantine-Menu-dropdown) {
+  max-width: calc(100vw - 16px);
+}
+
 /* ———————————————— 品牌标识 ———————————————— */
 
 .tn-brand {

@@ -220,8 +220,23 @@ function base(m: LayoutMetrics): MantineThemeOverride {
       Card: { defaultProps: { withBorder: true, shadow: "none", padding: m.contentPadding } },
       Paper: { defaultProps: { withBorder: true, shadow: "none" } },
       Menu: { defaultProps: { shadow: "md", position: "bottom-end", offset: 6, transitionProps: { duration: 120 } } },
-      Popover: { defaultProps: { shadow: "md", offset: 8, transitionProps: { duration: 120 } } },
-      Tooltip: { defaultProps: { openDelay: 300, withArrow: false, color: "dark", fz: "xs" } },
+      // 弹出层以视口 fixed 定位并留出 8px 边距，覆盖 Menu 与 Combobox 内部浮层。
+      Popover: {
+        defaultProps: {
+          shadow: "md",
+          offset: 8,
+          floatingStrategy: "fixed",
+          middlewares: { flip: true, shift: { padding: 8 } },
+          transitionProps: { duration: 120 },
+        },
+      },
+      // 下拉选择框左对齐输入框边缘，与默认 width="target" 一致。
+      Combobox: { defaultProps: { position: "bottom-start" } },
+      Tooltip: {
+        defaultProps: { openDelay: 300, withArrow: false, color: "dark", fz: "xs", floatingStrategy: "fixed" },
+      },
+      // 状态点层级仅高于自身包裹的元素，位于抽屉与模态框之下。
+      Indicator: { defaultProps: { zIndex: 1 } },
       Badge: { defaultProps: { variant: "light", radius: "sm", tt: "none", fw: 500 } },
       Modal: {
         defaultProps: { centered: true, overlayProps: { backgroundOpacity: 0.4, blur: 2 } },
