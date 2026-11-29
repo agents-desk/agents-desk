@@ -192,6 +192,7 @@ function base(m: LayoutMetrics): MantineThemeOverride {
     primaryShade: { light: 6, dark: 5 },
     colors: { ...presetColors, brand: presetColors["blue-gray"], gray: slate, dark },
     cursorType: "pointer",
+    activeClassName: "tn-active",
     focusRing: "auto",
     autoContrast: true,
     defaultGradient: { from: "brand.5", to: "brand.7", deg: 135 },

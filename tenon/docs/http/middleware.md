@@ -280,7 +280,7 @@ if err != nil {
 <a id="trusted-proxies"></a>
 ### 可信代理
 
-`ClientIP` 只在直连地址属于 `http.client_ip.trusted_proxies` 时读取 `X-Forwarded-For`：从右向左跳过可信代理，第一个不可信的地址写入 `r.RemoteAddr` 并存入请求 context（可用 `httpx.ClientIPFromContext(ctx)` 取出；非 HTTP 入口或测试中可用 `httpx.WithClientIP` 写入）。没有配置时日志中的客户端地址都是代理的地址。
+`ClientIP` 只在直连地址属于 `http.client_ip.trusted_proxies` 时读取 `X-Forwarded-For`：从右向左跳过可信代理，第一个不可信的地址写入 `r.RemoteAddr`，并连同 `User-Agent` 一起写入请求 context（可用 `identity.ClientFromContext(ctx)` 或 `httpx.ClientIPFromContext(ctx)` 取出；非 HTTP 入口或测试中可用 `identity.WithClient` / `httpx.WithClientIP` 写入）。没有配置时日志中的客户端地址都是代理的地址。
 
 ```yaml
 http:

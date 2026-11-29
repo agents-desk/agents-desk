@@ -105,6 +105,15 @@ body {
   cursor: not-allowed;
 }
 
+/* 按钮按下时通过独立 translate 属性下沉 1px，与定位或动效中的 transform 叠加。 */
+.tn-active:active:not(:disabled, [data-disabled], [data-loading]) {
+  translate: 0 calc(0.0625rem * var(--mantine-scale));
+}
+
+fieldset:disabled .tn-active:active {
+  translate: none;
+}
+
 .tn-status-dot-mark {
   display: inline-block;
   width: 8px;
