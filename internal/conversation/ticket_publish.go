@@ -79,7 +79,7 @@ func (a *PublishTicketUpdate) Handle(ctx context.Context, sub identity.Subject, 
 		if err := commit(ctx, tx, a.down, c, &item); err != nil {
 			return err
 		}
-		return insertAttachments(ctx, tx, c.TenantID, item.ID, confirmed)
+		return insertAttachments(ctx, tx, c.TenantID, c.ID, item.ID, confirmed)
 	})
 	if err != nil {
 		return nil, err

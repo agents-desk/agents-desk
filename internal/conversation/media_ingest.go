@@ -72,6 +72,7 @@ func (m *MediaIngestor) Job(ctx context.Context, job MediaIngestJob) error {
 	accept := limits.Accept()
 
 	changed := false
+	needsVideoThumb := false
 	var retryErr error
 	for i := range rows {
 		att := &rows[i]
@@ -114,6 +115,7 @@ func (m *MediaIngestor) Job(ctx context.Context, job MediaIngestJob) error {
 					Where("id = ? AND thumb_file_id IS NULL", att.ID).Exec(ctx); uerr != nil {
 					return errors.Wrap(uerr, "save attachment thumb")
 				}
+				att.ThumbFileID = &tid
 				changed = true
 			}
 		}
@@ -138,11 +140,21 @@ func (m *MediaIngestor) Job(ctx context.Context, job MediaIngestJob) error {
 		if err := completeAttachmentFile(ctx, m.db, att, f); err != nil {
 			return err
 		}
+		if att.Kind == AttachmentVideo && att.FileID != nil && att.ThumbFileID == nil {
+			needsVideoThumb = true
+		}
 		changed = true
 	}
 
 	if changed {
 		if err := database.RunInTx(ctx, m.db, nil, func(ctx context.Context, tx database.Tx) error {
+			if needsVideoThumb {
+				if err := VideoThumbTopic.Publish(ctx, tx, VideoThumbJob{
+					TenantID: job.TenantID, ConversationID: job.ConversationID, ItemID: job.ItemID,
+				}); err != nil {
+					return errors.Wrap(err, "publish video thumbnail job after ingest")
+				}
+			}
 			return NotifyUpdated(ctx, tx, m.down, job.TenantID, []string{job.ConversationID})
 		}); err != nil {
 			return err
@@ -280,6 +292,13 @@ func (a *FetchAttachment) Handle(ctx context.Context, sub identity.Subject, conv
 	}
 
 	if err := database.RunInTx(ctx, a.db, nil, func(ctx context.Context, tx database.Tx) error {
+		if att.Kind == AttachmentVideo && att.FileID != nil && att.ThumbFileID == nil {
+			if err := VideoThumbTopic.Publish(ctx, tx, VideoThumbJob{
+				TenantID: sub.Tenant, ConversationID: convID, ItemID: att.ItemID,
+			}); err != nil {
+				return errors.Wrap(err, "publish video thumbnail job after fetch")
+			}
+		}
 		return NotifyUpdated(ctx, tx, a.down, sub.Tenant, []string{convID})
 	}); err != nil {
 		slog.WarnContext(ctx, "notify after attachment fetch failed", "conversation_id", convID, "attachment_id", att.ID, "error", err)

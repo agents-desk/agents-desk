@@ -699,5 +699,6 @@ func (a *App) doctor() []doctor.Group {
 	if opsDB != nil {
 		groups = append(groups, opsmcp.Doctor(opsDB))
 	}
+	groups = append(groups, conversation.VideoThumbDoctor())
 	return groups
 }

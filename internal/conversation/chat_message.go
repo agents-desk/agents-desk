@@ -162,7 +162,7 @@ func (a *SendChatMessage) Handle(ctx context.Context, sub identity.Subject, id s
 				return err
 			}
 		}
-		if err := insertAttachments(ctx, tx, c.TenantID, item.ID, confirmed); err != nil {
+		if err := insertAttachments(ctx, tx, c.TenantID, c.ID, item.ID, confirmed); err != nil {
 			return err
 		}
 		if isExternalReply && targetChannelID != nil {

@@ -311,6 +311,7 @@ func (a *App) routes(pages http.Handler) chi.Router {
 			Topics: []queue.TopicMeta{
 				conversation.DeliverTopic.Meta("queue.topic.conversation.deliver.label", "queue.topic.conversation.deliver.description"),
 				conversation.MediaIngestTopic.Meta("queue.topic.conversation.media_ingest.label", "queue.topic.conversation.media_ingest.description"),
+				conversation.VideoThumbTopic.Meta("queue.topic.conversation.video_thumb.label", "queue.topic.conversation.video_thumb.description"),
 				translation.Topic.Meta("queue.topic.conversation.translate.label", "queue.topic.conversation.translate.description"),
 				translation.FillTopic.Meta("queue.topic.translation.fill.label", "queue.topic.translation.fill.description"),
 				translation.TicketBroadcastTopic.Meta("queue.topic.ticket.broadcast.label", "queue.topic.ticket.broadcast.description"),

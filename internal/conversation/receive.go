@@ -534,7 +534,7 @@ func (a *Receive) finalizeServiceInbound(
 	if err := commit(ctx, tx, a.down, c, items...); err != nil {
 		return nil, err
 	}
-	if err := insertAttachments(ctx, tx, c.TenantID, msg.ID, allAttachments); err != nil {
+	if err := insertAttachments(ctx, tx, c.TenantID, c.ID, msg.ID, allAttachments); err != nil {
 		return nil, err
 	}
 	if needsIngest {
@@ -1020,7 +1020,7 @@ func (a *Receive) receiveExternalChat(ctx context.Context, tx database.Tx, sub i
 			return nil, err
 		}
 	}
-	if err := insertAttachments(ctx, tx, c.TenantID, msg.ID, allAttachments); err != nil {
+	if err := insertAttachments(ctx, tx, c.TenantID, c.ID, msg.ID, allAttachments); err != nil {
 		return nil, err
 	}
 	if needsIngest && !p.Backfill {

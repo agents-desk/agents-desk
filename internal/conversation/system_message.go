@@ -70,7 +70,7 @@ func (a *SendSystemMessage) HandleTranslated(ctx context.Context, sub identity.S
 					FetchStatus: src.FetchStatus,
 				})
 			}
-			if err := insertAttachments(ctx, tx, c.TenantID, item.ID, clones); err != nil {
+			if err := insertAttachments(ctx, tx, c.TenantID, c.ID, item.ID, clones); err != nil {
 				return err
 			}
 		}
