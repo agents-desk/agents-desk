@@ -218,27 +218,27 @@ func channelMeta(ctx context.Context, db bun.IDB, tenant, channelID string) (aud
 }
 
 // ResolveIdentity 在事务 tx 中按渠道 channelID 和外部编号 externalID 找到联系人；还没有时按渠道所属关系域新建联系人和渠道身份。
-// 联系人已存在时把渠道关系域并入 audiences、按 p 补全缺失资料并刷新最近活跃时间；属于个人商务渠道时同步建立归属关系；新建时 created 为 true。
+// 联系人已存在时把渠道关系域并入 audiences、按 p 补全缺失资料并刷新最近活跃时间；新建个人商务渠道身份时同步建立归属关系；新建时 created 为 true。
 func ResolveIdentity(ctx context.Context, tx bun.IDB, tenant, channelID, externalID string, p Profile) (c *Contact, created bool, err error) {
 	aud, ownerID, err := channelMeta(ctx, tx, tenant, channelID)
 	if err != nil {
 		return nil, false, err
 	}
-	c, created, err = ResolveIdentityForAudience(ctx, tx, tenant, channelID, externalID, aud, p)
-	if err != nil {
-		return nil, false, err
-	}
-	if ownerID != "" {
-		if err := EnsureChannelOwner(ctx, tx, tenant, c.ID, ownerID, database.Now()); err != nil {
-			return nil, false, err
-		}
-	}
-	return c, created, nil
+	return resolveIdentity(ctx, tx, tenant, channelID, externalID, aud, ownerID, p)
 }
 
-// ResolveIdentityForAudience 在事务 tx 中按渠道 channelID 和外部编号 externalID 找到联系人；
-// 还没有时按关系域 audience 新建未认证联系人和渠道身份，已存在时确保 audience 并入其关系域集合。
-func ResolveIdentityForAudience(ctx context.Context, tx bun.IDB, tenant, channelID, externalID string, audience channel.Audience, p Profile) (c *Contact, created bool, err error) {
+// ResolveChannelIdentity 在事务 tx 中使用调用方已加载的渠道 ch 解析或新建联系人与渠道身份，复用其关系域与个人归属成员信息。
+func ResolveChannelIdentity(ctx context.Context, tx bun.IDB, ch *channel.Channel, externalID string, p Profile) (c *Contact, created bool, err error) {
+	ownerID := ""
+	if ch.OwnerMemberID != nil {
+		ownerID = *ch.OwnerMemberID
+	}
+	return resolveIdentity(ctx, tx, ch.TenantID, ch.ID, externalID, ch.EffectiveAudience(), ownerID, p)
+}
+
+// resolveIdentity 在事务 tx 中按渠道 channelID 和外部编号 externalID 查找或新建联系人与渠道身份；
+// 仅在新建个人商务渠道身份时自动建立归属关系，后续消息与重连同步尊重已调整或已交接的归属状态。
+func resolveIdentity(ctx context.Context, tx bun.IDB, tenant, channelID, externalID string, audience channel.Audience, ownerMemberID string, p Profile) (c *Contact, created bool, err error) {
 	auds := normalizeAudiences(audience)
 	at := database.Now()
 	var id Identity
@@ -274,6 +274,11 @@ func ResolveIdentityForAudience(ctx context.Context, tx bun.IDB, tenant, channel
 	if _, err := tx.NewInsert().Model(&id).Exec(ctx); err != nil {
 		return nil, false, errors.Wrap(err, "insert contact identity")
 	}
+	if ownerMemberID != "" {
+		if err := ensureChannelOwner(ctx, tx, tenant, c.ID, ownerMemberID, at); err != nil {
+			return nil, false, err
+		}
+	}
 	return c, true, nil
 }
 
@@ -289,6 +294,7 @@ func ResolveUser(ctx context.Context, tx bun.IDB, tenant, channelID, externalID,
 	var id Identity
 	err = tx.NewSelect().Model(&id).Where("channel_id = ? AND external_id = ?", channelID, externalID).Scan(ctx)
 	var c *Contact
+	var identityCreated bool
 	switch {
 	case err == nil:
 		if c, err = Find(ctx, tx, tenant, id.ContactID); err != nil {
@@ -304,6 +310,7 @@ func ResolveUser(ctx context.Context, tx bun.IDB, tenant, channelID, externalID,
 	case !errors.Is(err, sql.ErrNoRows):
 		return nil, errors.Wrap(err, "load contact identity")
 	default:
+		identityCreated = true
 		c = new(Contact)
 		err = tx.NewSelect().Model(c).Where("tenant_id = ? AND external_user_id = ?", tenant, userID).Scan(ctx)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -356,8 +363,8 @@ func ResolveUser(ctx context.Context, tx bun.IDB, tenant, channelID, externalID,
 	if _, err := tx.NewUpdate().Model(c).Column(append(changed, "updated_at")...).WherePK().Exec(ctx); err != nil {
 		return nil, errors.Wrap(err, "update user profile")
 	}
-	if ownerID != "" {
-		if err := EnsureChannelOwner(ctx, tx, tenant, c.ID, ownerID, at); err != nil {
+	if identityCreated && ownerID != "" {
+		if err := ensureChannelOwner(ctx, tx, tenant, c.ID, ownerID, at); err != nil {
 			return nil, err
 		}
 	}
@@ -389,7 +396,7 @@ func LinkUser(ctx context.Context, tx database.Tx, tenant, channelID, externalID
 		c, err := ResolveUser(ctx, tx, tenant, channelID, externalID, userID, p)
 		return c, nil, err
 	}
-	aud, ownerID, err := channelMeta(ctx, tx, tenant, channelID)
+	aud, _, err := channelMeta(ctx, tx, tenant, channelID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -451,11 +458,6 @@ func LinkUser(ctx context.Context, tx database.Tx, tenant, channelID, externalID
 		Set("verified = ?", true).
 		Where("channel_id = ? AND external_id = ?", channelID, externalID).Exec(ctx); err != nil {
 		return nil, nil, errors.Wrap(err, "mark linked contact identity verified")
-	}
-	if ownerID != "" {
-		if err := EnsureChannelOwner(ctx, tx, tenant, merged.ID, ownerID, at); err != nil {
-			return nil, nil, err
-		}
 	}
 	return merged, convIDs, nil
 }

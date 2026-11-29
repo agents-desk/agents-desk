@@ -15,6 +15,7 @@ import (
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/auth"
 	"agents-desk/internal/channel"
+	"agents-desk/internal/contact"
 	"agents-desk/internal/conversation"
 	"agents-desk/internal/member"
 	"agents-desk/internal/tag"
@@ -387,5 +388,44 @@ func TestBusinessPolicyEnforcementOnInbound(t *testing.T) {
 	if err := env.DB.NewRaw(`SELECT EXISTS (SELECT 1 FROM contact_owners WHERE tenant_id = ? AND contact_id = ? AND member_id = ? AND is_primary = true AND source = 'channel')`,
 		alpha.ID, ensuredContactID, alice.ID).Scan(ctx, &ensuredOwned); err != nil || !ensuredOwned {
 		t.Fatalf("EnsureExternalChat 同步的联系人应自动建立主归属：owned=%v err=%v", ensuredOwned, err)
+	}
+
+	// 手动将归属转给 Bob 并移除 Alice 后，后续重连同步（EnsureExternalChat）与新消息入站（Receive）不得把 Alice 复活写回归属表
+	subAlice := identity.Subject{
+		Type:        member.Type,
+		ID:          alice.ID,
+		Tenant:      alpha.ID,
+		Permissions: auth.WithBase(auth.RolePermissions(auth.ScopeAssigned, []auth.TenantPermission{auth.TenantPermission(auth.ContactsUpdate)})),
+	}
+	if _, err := contact.NewSetOwners(env.DB, env.Roles).Handle(ctx, subAlice, ensuredContactID, contact.SetOwnersBody{
+		MemberIDs: []string{bob.ID},
+	}); err != nil {
+		t.Fatalf("手动转移联系人归属给 Bob 失败：%v", err)
+	}
+	if _, _, err := conversation.NewReceive(env.DB, reg, down).EnsureExternalChat(ctx, sysAlpha, conversation.EnsureExternalChatParams{
+		ChannelID:      bizLink.ID,
+		ExternalChatID: "tg:user:998877",
+		From:           "tg:user:998877",
+		FromName:       "Synced Partner",
+	}); err != nil {
+		t.Fatalf("重连再次同步 EnsureExternalChat 失败：%v", err)
+	}
+	if _, err := conversation.NewReceive(env.DB, reg, down).Handle(ctx, sysAlpha, conversation.ReceiveParams{
+		ChannelID:      bizLink.ID,
+		ExternalChatID: "tg:user:998877",
+		From:           "tg:user:998877",
+		FromName:       "Synced Partner",
+		ExternalID:     "msg-after-reassign-1",
+		Text:           "Follow-up message after owner reassignment",
+	}); err != nil {
+		t.Fatalf("归属改派后再收新消息失败：%v", err)
+	}
+	var ownerIDs []string
+	if err := env.DB.NewRaw(`SELECT member_id FROM contact_owners WHERE tenant_id = ? AND contact_id = ? ORDER BY is_primary DESC`,
+		alpha.ID, ensuredContactID).Scan(ctx, &ownerIDs); err != nil {
+		t.Fatal(err)
+	}
+	if len(ownerIDs) != 1 || ownerIDs[0] != bob.ID {
+		t.Fatalf("重连同步与新消息不应复活已移除的原渠道拥有者，期望仅 [bob]，实际 %v", ownerIDs)
 	}
 }

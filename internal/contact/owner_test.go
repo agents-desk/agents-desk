@@ -253,4 +253,35 @@ func TestContactOwnersLifecycleAndIsolation(t *testing.T) {
 	if err != nil || len(afterLeave.Owners) != 1 || afterLeave.Owners[0].ID != bd1.ID || !afterLeave.Owners[0].IsPrimary {
 		t.Fatalf("主负责人离职清理后应自动晋升小张为主负责人：%+v err=%v", afterLeave, err)
 	}
+
+	// 6. 匿名化存在历史外部商务聊天的私域商务联系人：清空 contact_owners、从 my_partners 扣除且不泄露给 ScopeAll 管理员
+	chatConvID := database.NewID()
+	if _, err := env.DB.NewRaw(
+		`INSERT INTO conversations (id, created_at, updated_at, tenant_id, kind, audience, channel_id, contact_id, handling_mode, status, priority, language, opened_at, last_message_at, attributes)
+		 VALUES (?, ?, ?, ?, 'chat', 'partner', ?, ?, 'human', 'open', 'normal', '', ?, ?, '{}'::jsonb)`,
+		chatConvID, now, now, alpha.tenant, chBD1.ID, merged.ID, now, now,
+	).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.DB.NewRaw(
+		`INSERT INTO conversation_participants (id, created_at, updated_at, conversation_id, participant_type, participant_id)
+		 VALUES (?, ?, ?, ?, 'member', ?)`,
+		database.NewID(), now, now, chatConvID, bd1.ID,
+	).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	delRes, err := contact.NewDelete(env.DB, nil).Handle(ctx, bd1Sub, merged.ID)
+	if err != nil || delRes.Mode != "anonymized" {
+		t.Fatalf("有历史商务聊天的联系人应执行匿名化：%+v err=%v", delRes, err)
+	}
+	var remainingOwners int
+	if err := env.DB.NewRaw(`SELECT count(*) FROM contact_owners WHERE tenant_id = ? AND contact_id = ?`, alpha.tenant, merged.ID).Scan(ctx, &remainingOwners); err != nil {
+		t.Fatal(err)
+	}
+	if remainingOwners != 0 {
+		t.Fatalf("匿名化后应清空 contact_owners，实际残留 %d", remainingOwners)
+	}
+	if _, err := getAct.Handle(ctx, adminSub, merged.ID); !errors.Is(err, contact.ErrNotFound) {
+		t.Fatalf("已匿名化的他人私域商务联系人不应泄露给 ScopeAll 管理员，实际 err=%v", err)
+	}
 }
