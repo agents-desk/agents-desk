@@ -30,7 +30,7 @@ type LoginInput struct {
 
 // SessionOutput 写入或清除成员的会话 cookie。
 type SessionOutput struct {
-	SetCookie *http.Cookie `header:"Set-Cookie"`
+	SetCookie []*http.Cookie `header:"Set-Cookie"`
 }
 
 // ImpersonationInfo 描述当前会话的代为登录状态。
@@ -73,8 +73,8 @@ func NewSession(db *bun.DB, logins *login.Realm, tokens *apitoken.Store, files *
 	return &Session{db: db, logins: logins, tokens: tokens, files: files, lifetime: lifetime}
 }
 
-// Login 校验邮箱和密码，签发登录 token 写进会话 cookie。密码错误返回 401，同一个邮箱错太多次返回 429，
-// 账号停用时返回 401（ErrAccountDisabled）。登录 token 不绑定工作区，同一次登录可以进入成员所属的每个工作区。
+// Login 校验邮箱和密码，签发登录 token 写进会话 cookie，并清除可能残留的独立代登 cookie。密码错误返回 401，
+// 同一个邮箱错太多次返回 429，账号停用时返回 401（ErrAccountDisabled）。登录 token 不绑定工作区，同一次登录可以进入成员所属的每个工作区。
 func (s *Session) Login(ctx context.Context, in *LoginInput) (*SessionOutput, error) {
 	out, err := s.logins.Password(ctx, login.Email(in.Body.Email), in.Body.Password)
 	if err != nil {
@@ -87,7 +87,7 @@ func (s *Session) Login(ctx context.Context, in *LoginInput) (*SessionOutput, er
 	if err != nil {
 		return nil, err
 	}
-	return &SessionOutput{SetCookie: SessionCookie.Set(token, s.lifetime)}, nil
+	return &SessionOutput{SetCookie: SessionCookie.SetForLogin(token, s.lifetime)}, nil
 }
 
 // Logout 撤销这次登录的 token，并清除对应的会话 cookie；凭据撤销后由 tokens 的 Credentials 联动通知长连接复查。
@@ -98,9 +98,9 @@ func (s *Session) Logout(ctx context.Context, _ *struct{}) (*SessionOutput, erro
 		return nil, err
 	}
 	if sub.Impersonated() {
-		return &SessionOutput{SetCookie: SessionCookie.ImpersonationCookie().Clear()}, nil
+		return &SessionOutput{SetCookie: []*http.Cookie{SessionCookie.ImpersonationCookie().Clear()}}, nil
 	}
-	return &SessionOutput{SetCookie: SessionCookie.Clear()}, nil
+	return &SessionOutput{SetCookie: []*http.Cookie{SessionCookie.Clear()}}, nil
 }
 
 // Me 返回当前登录的成员：名字、登录邮箱、头像及代为登录信息。

@@ -1,6 +1,6 @@
 import { Anchor, Box, Group, Stack, Text, ThemeIcon, Title } from "@mantine/core"
 import { useQuery } from "@tanstack/react-query"
-import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createFileRoute } from "@tanstack/react-router"
 import { IconArrowLeft, IconInbox, IconLanguage, IconLayersSubtract } from "@tabler/icons-react"
 import { host } from "@go-tenon/host"
 import {
@@ -9,33 +9,28 @@ import {
   ForgotPasswordForm,
   LanguageMenu,
   LoginForm,
-  safeRedirect,
+  loginSearch,
+  redirectIfSignedIn,
   SplitAuthLayout,
+  SwitchAccountNotice,
   useFavicon,
   useLanguage,
+  useSignedIn,
   useT,
 } from "@go-tenon/ui"
 import { useState } from "react"
 import { api, apiKit } from "../api"
-import { login } from "../auth"
+import { login, me } from "../auth"
 import { brandLogo } from "../brand-logo"
 import { i18n } from "../i18n"
 import { TestAccountSignIn } from "../test-account"
 import { UI_LANGUAGES } from "../workspace"
 
 // 工作台登录页 /app/login：
-// 已登录访问时自动按 ?redirect= 或默认工作台入口重定向，不再重复展示登录表单。
+// 已登录访问时自动按 ?redirect= 或默认工作台入口重定向；带 ?switch=1 时留在登录页以切换账号。
 export const Route = createFileRoute("/login")({
-  validateSearch: (search: Record<string, unknown>): { redirect?: string } => ({
-    redirect: typeof search.redirect === "string" ? search.redirect : undefined,
-  }),
-  beforeLoad: async ({ context, search }) => {
-    await context.app.ready()
-    if (context.app.signedIn()) {
-      const target = safeRedirect(search.redirect, "/")
-      throw redirect({ href: target.startsWith(context.app.loginPath) ? "/" : target })
-    }
-  },
+  validateSearch: loginSearch,
+  beforeLoad: redirectIfSignedIn,
   component: Login,
 })
 
@@ -43,7 +38,9 @@ function Login() {
   const { redirect: redirectTarget } = Route.useSearch()
   const t = useT()
   const language = useLanguage()
+  const signedIn = useSignedIn()
   const site = useQuery(apiKit.queries.site.get()) // 平台名称与 Logo 来自系统设置，免登录读取
+  const user = useQuery({ queryKey: ["me"], queryFn: me, enabled: signedIn })
   const brandName = site.data?.site_name || t("app.web")
   useFavicon(site.data?.logo_url || undefined)
   const desktop = host()
@@ -120,7 +117,13 @@ function Login() {
             onBack={() => setForgot(false)}
           />
         ) : (
-          <>
+          <Stack gap="md">
+            <SwitchAccountNotice
+              name={user.data?.name}
+              email={user.data?.email}
+              continueTo="/workspaces"
+              continueLabel={t("choose_tenant.title")}
+            />
             <LoginForm
               login={(values) => login({ email: values.email.trim().toLowerCase(), password: values.password })}
               redirect={redirectTarget}
@@ -145,7 +148,7 @@ function Login() {
                 ]}
               />
             )}
-          </>
+          </Stack>
         )}
       </SplitAuthLayout>
     </div>

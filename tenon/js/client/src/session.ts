@@ -26,6 +26,8 @@ export interface SessionOptions {
 export interface Session {
   /** 打开页面时调用：读取一次身份，返回是否已经登录。并发的调用共用同一次读取；已经有身份时不再读取。 */
   restore(): Promise<boolean>
+  /** 重新读取当前身份（例如退出代为登录或外部会话变化后）：已登录时更新身份并返回 true，返回 null 或 401 时清除身份并返回 false。 */
+  refresh(): Promise<boolean>
   /** 登录接口成功后调用（cookie 已由服务端写入）：设置身份；不传时用 load 读取。 */
   signIn(identity?: Identity): Promise<void>
   /** 退出：清除身份。退出接口由应用自己调用，cookie 由它清除。 */
@@ -110,14 +112,32 @@ export function createSession(options: SessionOptions): Session {
       )
       return s.restoring
     },
+    async refresh() {
+      const s = state()
+      const started = s.gen
+      s.restoring = null
+      try {
+        const identity = await options.load()
+        if (s.gen === started) set(identity)
+        return s.current !== null
+      } catch (err) {
+        if (isApiErrorLike(err) && err.status === 401) {
+          if (s.gen === started) set(null)
+          return false
+        }
+        throw err
+      }
+    },
     async signIn(identity) {
       set(identity ?? (await options.load()))
     },
     signOut() {
+      state().restoring = null
       set(null)
     },
     expired() {
       const s = state()
+      s.restoring = null
       if (s.current === null) return
       set(null)
       options.onSignedOut?.()

@@ -206,11 +206,12 @@ export const Route = createFileRoute("/_app")({ beforeLoad: requireAuth, compone
 
 ```tsx title="src/routes/login.tsx"
 import { createFileRoute } from "@tanstack/react-router"
-import { AnchorLink, CenteredAuthLayout, LoginForm } from "@go-tenon/ui"
+import { AnchorLink, CenteredAuthLayout, LoginForm, loginSearch, redirectIfSignedIn } from "@go-tenon/ui"
 import { login } from "../auth"
 
 export const Route = createFileRoute("/login")({
-  validateSearch: (s: Record<string, unknown>) => ({ redirect: typeof s.redirect === "string" ? s.redirect : undefined }),
+  validateSearch: loginSearch,
+  beforeLoad: redirectIfSignedIn,
   component: Login,
 })
 
@@ -225,6 +226,7 @@ function Login() {
 ```
 
 - `login` 调用应用的登录接口，服务端把凭据写进会话 cookie。成功后表单调用 `session.signIn()` 读取当前用户，再回到 `redirect`。
+- `loginSearch` 和 `redirectIfSignedIn` 处理 `?redirect=` 与 `?switch=1`：已登录用户访问登录页自动跳离，带上 `?switch=1` 时留在登录页切换账号；配合 `SwitchAccountNotice` 提示当前已登录身份。
 - 字段错误显示在输入框下，其他错误显示在表单上方。
 - 浏览器标题是“登录 - Acme”（`title`、`brand` 是文字时）；显示图片标志时传 `logo` 属性，`brand` 保持文字即可保留完整标题。
 - 桌面端中用 `BrowserSignIn` 代替 `LoginForm`，在系统浏览器中登录，见[客户端](../clients/overview.md)。
@@ -267,6 +269,7 @@ return can("articles:write") && <Button>写文章</Button>
 ## 错误页 `RouteError`、`NotFoundPage`
 
 - `RouteError` 是 `router.defaultErrorComponent`：`ForbiddenError` 和 `403` 显示 403，`404` 显示 404 和服务端的说明，断网显示网络错误，其他错误显示可以重试的错误页和请求 ID。它同时把错误报告给 `onError`，见[前端观测](observability.md#route-errors)。
+- `TenantRouteError` 用作租户布局路由的 `errorComponent`：在已登录用户因无权访问目标租户或处于其他租户代为登录会话而收到 404/403 时，展示当前身份并提供切换账号登录、前往工作区列表或退出代为登录并重试的操作；其余错误委托给 `RouteError`。
 - `NotFoundPage` 是 `router.defaultNotFoundComponent`。
 - `ErrorPage` 可以直接使用，`kind` 是 `forbidden`、`not_found`、`server` 或 `network`。
 

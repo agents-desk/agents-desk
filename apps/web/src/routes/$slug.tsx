@@ -1,7 +1,7 @@
 import { Alert, Button, Group, Stack, Text } from "@mantine/core"
 import { useDisclosure } from "@mantine/hooks"
 import { useQuery } from "@tanstack/react-query"
-import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { createFileRoute, type ErrorComponentProps, useNavigate } from "@tanstack/react-router"
 import { IconAlertTriangle, IconBell, IconSettings, IconWifiOff } from "@tabler/icons-react"
 import {
   enterTenant,
@@ -10,12 +10,14 @@ import {
   OperationsMenu,
   RailLayout,
   requireAuth,
+  TenantRouteError,
   TimeZoneProvider,
   UserMenu,
   useApp,
   useCan,
   useFavicon,
   useMenuBadge,
+  useSignedIn,
   useT,
 } from "@go-tenon/ui"
 import { useEffect, useState } from "react"
@@ -31,15 +33,34 @@ import { writeLastWorkspace } from "../workspace"
 import { WorkspaceSwitcher } from "../workspace-switcher"
 
 // 工作区的布局路由：地址 /app/{slug}/ 中的 slug 就是当前工作区。进入时会话身份切换到这个工作区，
-// 再读取工作区和成员的权限：不是成员（含 slug 不存在）时是 404，工作区停用时是 403，由 RouteError 显示。
+// 再读取工作区和成员的权限：不是成员（含 slug 不存在）时是 404，工作区停用时是 403，由 TenantError 显示当前身份与切换账号入口。
 export const Route = createFileRoute("/$slug")({
   beforeLoad: async (ctx) => {
     await requireAuth(ctx)
     enterTenant(ctx.context.app, ctx.params.slug)
   },
   loader: () => tenantApi.tenant.current(),
+  errorComponent: TenantError,
   component: TenantLayout,
 })
+
+// 工作区入口错误处理：404/403 时展示当前登录账号、切换账号登录、前往我的工作区或退出代为登录并重试。
+function TenantError(props: ErrorComponentProps) {
+  const signedIn = useSignedIn()
+  const user = useQuery({ queryKey: ["me"], queryFn: me, enabled: signedIn })
+  return (
+    <TenantRouteError
+      {...props}
+      account={
+        user.data
+          ? { name: user.data.name, email: user.data.email, impersonation: Boolean(user.data.impersonation) }
+          : undefined
+      }
+      workspacesTo="/workspaces"
+      onExitImpersonation={logout}
+    />
+  )
+}
 
 function TenantLayout() {
   const tenant = Route.useLoaderData()
