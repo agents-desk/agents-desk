@@ -573,6 +573,8 @@ func authIPRateLimit(limiter ratelimit.Limiter) func(http.Handler) http.Handler 
 }
 
 // serveAttachmentFile 按 variant=thumb 与 download=1 查询参数安全输出附件主文件或封面缩略图。
+// 强制下载采用同源流式透传并附带 Content-Disposition: attachment，支持浏览器下载与 Web Share 读取；
+// 在线预览与音视频流式播放使用短期预签名重定向直连存储。
 func (a *App) serveAttachmentFile(w http.ResponseWriter, r *http.Request, meta *conversation.AttachmentMeta) {
 	isThumb := r.URL.Query().Get("variant") == "thumb"
 	fid := meta.FileID
@@ -583,9 +585,12 @@ func (a *App) serveAttachmentFile(w http.ResponseWriter, r *http.Request, meta *
 		httpx.WriteError(w, r, conversation.ErrAttachmentNotFound.New())
 		return
 	}
-	opts := []filesystem.ServeOption{filesystem.ServeRedirectSigned(15 * time.Minute)}
-	if r.URL.Query().Get("download") == "1" || (!isThumb && meta.Kind == conversation.AttachmentFile) {
+	forceDownload := r.URL.Query().Get("download") == "1" || (!isThumb && meta.Kind == conversation.AttachmentFile)
+	var opts []filesystem.ServeOption
+	if forceDownload {
 		opts = append(opts, filesystem.ServeAttachment())
+	} else {
+		opts = append(opts, filesystem.ServeRedirectSigned(15*time.Minute))
 	}
 	if err := filesystem.Serve(w, r, a.files, *fid, opts...); err != nil {
 		httpx.WriteError(w, r, err)

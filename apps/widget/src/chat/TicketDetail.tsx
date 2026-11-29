@@ -1,12 +1,13 @@
 import type { ConversationContactTicketDTO } from "@agents-desk/client/widget"
 import { Alert, Badge, Box, Button, Center, Group, Loader, Paper, Stack, Text, ThemeIcon, UnstyledButton } from "@mantine/core"
 import { IconAlertCircle, IconChevronRight, IconMessageCircle, IconTicket } from "@tabler/icons-react"
-import { ImageLightbox, useLanguage, useT } from "@go-tenon/ui/core"
-import { type ReactNode, useState } from "react"
-import { delegatesOpenLink, openLink } from "../host"
-import { type LightboxImage, WidgetMessageAttachments } from "./Attachments"
+import { useLanguage, useT } from "@go-tenon/ui/core"
+import { type ReactNode, useCallback, useMemo, useState } from "react"
+import { type MediaGalleryItem, WidgetMessageAttachments } from "./Attachments"
 import { ago, clock, dayLabel } from "./format"
 import { Linkify } from "./linkify"
+import { collectMediaGallery, openMediaInNativeViewer } from "./media"
+import { MediaViewer } from "./MediaViewer"
 import { useTicket } from "./queries"
 
 type T = ReturnType<typeof useT>
@@ -107,7 +108,23 @@ export function TicketDetailView({
   const t = useT()
   const language = useLanguage()
   const ticket = useTicket(id)
-  const [lightbox, setLightbox] = useState<LightboxImage | null>(null)
+  const [viewerItemId, setViewerItemId] = useState<string | null>(null)
+  const gallery = useMemo(
+    () => collectMediaGallery((ticket.data?.updates ?? []).map((u) => u.attachments)),
+    [ticket.data?.updates],
+  )
+  const viewerIndex = viewerItemId ? gallery.findIndex((it) => it.id === viewerItemId) : -1
+
+  const handlePreview = useCallback(
+    (item: MediaGalleryItem) => {
+      const idx = gallery.findIndex((g) => g.id === item.id)
+      const targetItems = idx >= 0 ? gallery : [item]
+      const targetIndex = idx >= 0 ? idx : 0
+      if (openMediaInNativeViewer(targetItems, targetIndex)) return
+      setViewerItemId(item.id)
+    },
+    [gallery],
+  )
 
   if (ticket.isPending) {
     return (
@@ -193,7 +210,7 @@ export function TicketDetailView({
                         <Linkify text={u.text} />
                       </Text>
                     )}
-                    <WidgetMessageAttachments attachments={u.attachments} hasText={Boolean(u.text)} mine={false} onPreview={setLightbox} />
+                    <WidgetMessageAttachments attachments={u.attachments} hasText={Boolean(u.text)} mine={false} onPreview={handlePreview} />
                   </Paper>
                 )
               })}
@@ -214,11 +231,14 @@ export function TicketDetailView({
           {t(waiting ? "tickets.reply_action" : "tickets.open_chat")}
         </Button>
       </Box>
-      <ImageLightbox
-        src={lightbox?.src ?? null}
-        filename={lightbox?.filename}
-        onOpenUrl={delegatesOpenLink() ? openLink : undefined}
-        onClose={() => setLightbox(null)}
+      <MediaViewer
+        items={gallery}
+        index={viewerIndex >= 0 ? viewerIndex : null}
+        onIndexChange={(nextIdx) => {
+          const next = gallery[nextIdx]
+          if (next) setViewerItemId(next.id)
+        }}
+        onClose={() => setViewerItemId(null)}
       />
     </>
   )

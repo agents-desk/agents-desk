@@ -472,11 +472,12 @@ func TestAttachmentsHTTP(t *testing.T) {
 	if r := call(h, "GET", "/t/alpha/api/conversations/"+sent.ConversationID+"/items", "", owner); r.status != http.StatusOK || json.Unmarshal([]byte(r.body), &memberItems) != nil {
 		t.Fatalf("读取成员侧会话时间线失败：%d %s", r.status, r.body)
 	}
-	var memberImgURL, memberCSVURL string
+	var memberImgURL, memberImgDownloadURL, memberCSVURL string
 	for _, it := range memberItems {
 		for _, att := range it.Attachments {
 			if att.Filename == "shot.png" {
 				memberImgURL = att.URL
+				memberImgDownloadURL = att.DownloadURL
 			}
 			if att.Filename == "report.csv" {
 				memberCSVURL = att.URL
@@ -485,6 +486,9 @@ func TestAttachmentsHTTP(t *testing.T) {
 	}
 	if !strings.HasPrefix(memberImgURL, "/api/attachments/") || !strings.HasPrefix(memberCSVURL, "/api/attachments/") {
 		t.Fatalf("成员私有附件下载地址异常：img=%q csv=%q", memberImgURL, memberCSVURL)
+	}
+	if !strings.HasPrefix(memberImgDownloadURL, "/api/attachments/") || !strings.Contains(memberImgDownloadURL, "download=1") {
+		t.Fatalf("成员附件强制下载地址应包含 download=1：%q", memberImgDownloadURL)
 	}
 	if r := call(h, "GET", memberImgURL, "", nil); r.status != http.StatusUnauthorized {
 		t.Fatalf("未登录下载成员附件应返回 401，实际 %d", r.status)
@@ -512,11 +516,24 @@ func TestAttachmentsHTTP(t *testing.T) {
 		t.Fatalf("访客时间线附件：%+v", cStream.Items)
 	}
 	signedURL := cStream.Items[0].Attachments[0].URL
+	signedDownloadURL := cStream.Items[0].Attachments[0].DownloadURL
 	if !strings.HasPrefix(signedURL, base+"/attachments/") || !strings.Contains(signedURL, "signature=") {
 		t.Fatalf("访客附件地址应带签名：%q", signedURL)
 	}
+	if !strings.HasPrefix(signedDownloadURL, base+"/attachments/") || !strings.Contains(signedDownloadURL, "download=1") || !strings.Contains(signedDownloadURL, "signature=") {
+		t.Fatalf("访客附件强制下载地址应带 download=1 与独立签名：%q", signedDownloadURL)
+	}
 	if r := callBearer(h, "GET", signedURL, "", ""); r.status != http.StatusOK {
-		t.Fatalf("合法签名附件下载应返回 200，实际 %d %s", r.status, r.body)
+		t.Fatalf("合法签名附件预览应返回 200，实际 %d %s", r.status, r.body)
+	}
+	dlReq := httptest.NewRequest(http.MethodGet, signedDownloadURL, nil)
+	dlRec := httptest.NewRecorder()
+	h.ServeHTTP(dlRec, dlReq)
+	if dlRec.Code != http.StatusOK || !strings.Contains(dlRec.Header().Get("Content-Disposition"), "attachment") || !strings.Contains(dlRec.Header().Get("Content-Disposition"), "shot.png") {
+		t.Fatalf("合法签名强制下载应同源返回 200 与 attachment 头，实际 %d headers=%v", dlRec.Code, dlRec.Header())
+	}
+	if r := callBearer(h, "GET", signedDownloadURL+"tampered", "", ""); r.status != http.StatusForbidden {
+		t.Fatalf("篡改强制下载签名应返回 403，实际 %d", r.status)
 	}
 	if r := callBearer(h, "GET", strings.Split(signedURL, "?")[0], "", ""); r.status != http.StatusForbidden {
 		t.Fatalf("无签名下载应返回 403，实际 %d", r.status)
@@ -524,7 +541,7 @@ func TestAttachmentsHTTP(t *testing.T) {
 	if r := callBearer(h, "GET", signedURL+"tampered", "", ""); r.status != http.StatusForbidden {
 		t.Fatalf("篡改签名下载应返回 403，实际 %d", r.status)
 	}
-	// 内部备注附件即使拿到了合法签名的访客路径也必须被 LoadAttachmentForContact 拒绝（404）
+	// 内部备注附件即使拿到了合法签名的访客路径（含 download=1）也必须被 LoadAttachmentForContact 拒绝（404）
 	var noteFile filesystem.File
 	nUp := uploadMultipart(t, h, "/t/alpha/api/files", "internal.csv", "text/csv", []byte("secret\n"), owner, "")
 	if nUp.status != http.StatusCreated || json.Unmarshal([]byte(nUp.body), &noteFile) != nil {
@@ -535,7 +552,7 @@ func TestAttachmentsHTTP(t *testing.T) {
 	if nRes.status != http.StatusCreated || json.Unmarshal([]byte(nRes.body), &noteItem) != nil || len(noteItem.Attachments) != 1 {
 		t.Fatalf("创建带附件内部备注失败：%d %s", nRes.status, nRes.body)
 	}
-	noteSignedURL := env.Crypt.SignURL(base+"/attachments/"+noteItem.Attachments[0].ID+"/file", 15*time.Minute)
+	noteSignedURL := env.Crypt.SignURL(base+"/attachments/"+noteItem.Attachments[0].ID+"/file?download=1", 15*time.Minute)
 	if r := callBearer(h, "GET", noteSignedURL, "", ""); r.status != http.StatusNotFound {
 		t.Fatalf("访客通道不应能读取内部备注附件，实际 %d %s", r.status, r.body)
 	}
