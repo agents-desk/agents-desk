@@ -153,6 +153,7 @@ export function useRealtime(
           if (ev.id) pending.conversations.add(ev.id)
           break
         case "chat":
+          pending.inbox = true
           pending.chats = true
           if (ev.id) pending.conversations.add(ev.id)
           break

@@ -1107,6 +1107,8 @@ export interface ConversationInboxDTO {
   tickets: ConversationTicketInboxSummary
   /** 未指派 */
   unassigned: ConversationSummary
+  /** 与当前成员相关的未读会话总数（含指派给我的打开会话、未读 @我、指派给我的未解决工单与我参与的聊天） */
+  unread: number
   /** 已保存视图：共享在前、个人在后，各带实时会话数量与积压情况 */
   views: ConversationViewSummary[]
   /** 当前等待人工审批 AI 工具调用的打开会话数 */

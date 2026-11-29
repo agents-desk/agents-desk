@@ -12,6 +12,7 @@ import (
 
 	"agents-desk/internal/attribute"
 	"agents-desk/internal/auth"
+	"agents-desk/internal/member"
 )
 
 // Summary 是收件箱中一个列表的数量和积压情况。
@@ -46,6 +47,7 @@ type InboxDTO struct {
 	Tickets         TicketInboxSummary `json:"tickets" doc:"工单分组的未解决数量"`
 	Spam            int                `json:"spam" doc:"垃圾会话数量（排除在常规统计之外）"`
 	WaitingApproval int                `json:"waiting_approval" doc:"当前等待人工审批 AI 工具调用的打开会话数"`
+	Unread          int                `json:"unread" doc:"与当前成员相关的未读会话总数（含指派给我的打开会话、未读 @我、指派给我的未解决工单与我参与的聊天）"`
 }
 
 // InboxOutput 是收件箱列表的响应。
@@ -310,6 +312,47 @@ func (a *GetInbox) Handle(ctx context.Context, sub identity.Subject) (*InboxDTO,
 	approvalQ = visible(approvalQ, sub)
 	if err := approvalQ.Scan(ctx, &out.WaitingApproval); err != nil {
 		return nil, errors.Wrap(err, "count waiting approval inbox")
+	}
+
+	// 与当前成员相关的未读会话总数（去重）：指派给我的打开客服会话、非垃圾客服会话或工单中的未读 @我、
+	// 指派给我的未解决工单，以及我仍在参与的聊天（内部聊天与商务沟通）。
+	if sub.Type == member.Type {
+		err = a.db.NewRaw(`SELECT count(*)
+			FROM conversations c
+			LEFT JOIN conversation_reads r ON r.conversation_id = c.id AND r.member_id = ?
+			WHERE c.tenant_id = ?
+				AND c.last_seq > coalesce(r.last_read_seq, 0)
+				AND (
+					(c.kind = ? AND c.status = ? AND c.spam_at IS NULL AND c.assignee_type = ? AND c.assignee_id = ?)
+					OR (c.kind IN (?, ?) AND c.spam_at IS NULL AND EXISTS (
+						SELECT 1 FROM conversation_mentions m
+						WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id AND m.member_id = ?
+							AND m.seq > coalesce(r.last_read_seq, 0)
+					))
+					OR (c.kind = ? AND c.status <> ? AND c.assignee_type = ? AND c.assignee_id = ?)
+					OR (c.kind = ? AND EXISTS (
+						SELECT 1 FROM conversation_participants cp
+						WHERE cp.conversation_id = c.id AND cp.participant_type = ? AND cp.participant_id = ? AND cp.left_at IS NULL
+					))
+				)
+				AND EXISTS (
+					SELECT 1 FROM timeline_items t
+					WHERE t.conversation_id = c.id
+						AND t.seq > coalesce(r.last_read_seq, 0)
+						AND t.kind IN (?, ?)
+						AND t.actor_type <> ?
+						AND NOT (t.actor_type = ? AND t.actor_id = ?)
+				)`,
+			sub.ID, sub.Tenant,
+			Service, Open, MemberActor, sub.ID,
+			Service, Ticket, sub.ID,
+			Ticket, TicketResolved, MemberActor, sub.ID,
+			Chat, MemberActor, sub.ID,
+			Message, Note, SystemActor, MemberActor, sub.ID,
+		).Scan(ctx, &out.Unread)
+		if err != nil {
+			return nil, errors.Wrap(err, "count inbox unread")
+		}
 	}
 	return &out, nil
 }
