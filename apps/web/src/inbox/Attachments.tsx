@@ -1,3 +1,4 @@
+import type { FileAttachmentLimits } from "@agents-desk/client/api"
 import type {
   ConversationAttachmentDTO,
   ConversationAttachmentInput,
@@ -19,29 +20,37 @@ import {
   IconRefresh,
   IconX,
 } from "@tabler/icons-react"
-import { useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { formatFileSize, notifyError, type UploadQueueItem, useT } from "@go-tenon/ui"
-import { type ReactNode, useState } from "react"
-import { kit, tenantApi } from "../api"
+import { type ReactNode, useCallback, useState } from "react"
+import { apiKit, kit, tenantApi } from "../api"
 
 /** ATTACHMENT_ACCEPT 是回复框和内部备注允许选择的图片、视频、音频和常用文件类型，与服务端白名单保持一致。 */
 export const ATTACHMENT_ACCEPT =
   "image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov,audio/ogg,audio/mpeg,audio/mp4,audio/webm,audio/wav,audio/aac,audio/flac,.m4a,.opus,.pdf,.docx,.xlsx,.pptx,.doc,.xls,.ppt,.txt,.csv,.md,.log,.json,.zip"
 
-/** MAX_ATTACHMENTS 是单条消息或内部备注最多附带的附件数量。 */
-export const MAX_ATTACHMENTS = 10
+const FALLBACK_ATTACHMENT_LIMITS: FileAttachmentLimits = {
+  max_attachments: 10,
+  max_image_bytes: 10 * 1024 * 1024,
+  max_audio_bytes: 15 * 1024 * 1024,
+  max_file_bytes: 20 * 1024 * 1024,
+  max_video_bytes: 50 * 1024 * 1024,
+}
 
-const MAX_IMAGE_SIZE = 10 * 1024 * 1024
-const MAX_AUDIO_SIZE = 15 * 1024 * 1024
-const MAX_FILE_SIZE = 20 * 1024 * 1024
-const MAX_VIDEO_SIZE = 50 * 1024 * 1024
+/** attachmentMaxSizeFor 根据平台附件限制返回单个文件允许的最大字节数。 */
+export function attachmentMaxSizeFor(limits: FileAttachmentLimits, file: File): number {
+  if (file.type.startsWith("image/")) return limits.max_image_bytes
+  if (file.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(file.name)) return limits.max_video_bytes
+  if (file.type.startsWith("audio/") || /\.(ogg|oga|opus|mp3|m4a|wav|aac|flac)$/i.test(file.name)) return limits.max_audio_bytes
+  return limits.max_file_bytes
+}
 
-/** attachmentMaxSize 返回文件允许的最大字节数：图片 10 MiB、音频 15 MiB、文件 20 MiB、视频 50 MiB。 */
-export function attachmentMaxSize(file: File): number {
-  if (file.type.startsWith("image/")) return MAX_IMAGE_SIZE
-  if (file.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(file.name)) return MAX_VIDEO_SIZE
-  if (file.type.startsWith("audio/") || /\.(ogg|oga|opus|mp3|m4a|wav|aac|flac)$/i.test(file.name)) return MAX_AUDIO_SIZE
-  return MAX_FILE_SIZE
+/** useAttachmentLimits 读取平台管理后台配置的工作区生效附件限制，供各输入框的上传队列实时使用。 */
+export function useAttachmentLimits(): { maxFiles: number; maxSize: (file: File) => number } {
+  const site = useQuery(apiKit.queries.site.get())
+  const limits = site.data?.attachments ?? FALLBACK_ATTACHMENT_LIMITS
+  const maxSize = useCallback((file: File) => attachmentMaxSizeFor(limits, file), [limits])
+  return { maxFiles: limits.max_attachments, maxSize }
 }
 
 /** UploadedMedia 是前端上传完一个媒体附件后的完整信息（包含可选视频封面与音视频元数据）。 */

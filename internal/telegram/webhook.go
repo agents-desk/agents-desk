@@ -24,6 +24,7 @@ import (
 	"agents-desk/internal/contact"
 	"agents-desk/internal/conversation"
 	"agents-desk/internal/extgroup"
+	"agents-desk/internal/file"
 )
 
 // Webhook 处理 POST /webhooks/telegram/{channel}：接收 Telegram 官方直连或外部业务网关转发的 Update，
@@ -304,8 +305,14 @@ func (h *Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	limits, err := h.down.Media.MemberLimits(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "load attachment limits for telegram webhook failed", "channel_id", id, "error", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
 	text := strings.TrimSpace(rawText)
-	incoming, fallbackText := extractIncomingAttachments(msg)
+	incoming, fallbackText := extractIncomingAttachments(msg, limits)
 	if text == "" && len(incoming) == 0 {
 		text = fallbackText
 	}
@@ -419,7 +426,7 @@ func stripBotMention(text, botUsername string) string {
 // extractIncomingAttachments 将 Telegram 消息体中的各类媒体转换为会话层的 IncomingAttachment 元数据。
 // 图片、语音与小文件设置 AutoFetch=true 由后台异步落盘；视频和大文件设置 AutoFetch=false 仅异步拉取封面，
 // 主文件等待成员点击按需拉取；超过 Telegram 20 MiB 下载上限的直接标明 channel.media_too_large。
-func extractIncomingAttachments(msg *incomingMsg) ([]conversation.IncomingAttachment, string) {
+func extractIncomingAttachments(msg *incomingMsg, limits file.AttachmentLimits) ([]conversation.IncomingAttachment, string) {
 	thumbID := func(p *photoSize) string {
 		if p == nil {
 			return ""
@@ -442,7 +449,7 @@ func extractIncomingAttachments(msg *incomingMsg) ([]conversation.IncomingAttach
 			Width:       best.Width,
 			Height:      best.Height,
 			SourceRef:   best.FileID,
-			AutoFetch:   best.FileSize <= int64(conversation.MaxImageSize),
+			AutoFetch:   best.FileSize <= limits.MaxImageBytes,
 			Unavailable: tooLarge(best.FileSize),
 		}}, ""
 
@@ -510,7 +517,7 @@ func extractIncomingAttachments(msg *incomingMsg) ([]conversation.IncomingAttach
 			DurationMs:  v.Duration * 1000,
 			IsVoice:     true,
 			SourceRef:   v.FileID,
-			AutoFetch:   v.FileSize <= int64(conversation.MaxAudioSize),
+			AutoFetch:   v.FileSize <= limits.MaxAudioBytes,
 			Unavailable: tooLarge(v.FileSize),
 		}}, ""
 
@@ -572,7 +579,7 @@ func extractIncomingAttachments(msg *incomingMsg) ([]conversation.IncomingAttach
 			Width:       st.Width,
 			Height:      st.Height,
 			SourceRef:   st.FileID,
-			AutoFetch:   st.FileSize <= int64(conversation.MaxImageSize),
+			AutoFetch:   st.FileSize <= limits.MaxImageBytes,
 			Unavailable: tooLarge(st.FileSize),
 		}}, ""
 

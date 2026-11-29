@@ -69,6 +69,19 @@ export interface File {
   url: string
 }
 
+export interface FileAttachmentLimits {
+  /** 单条消息或内部备注最多附带的附件数量 */
+  max_attachments: number
+  /** 单个音频或语音附件的最大字节数 */
+  max_audio_bytes: number
+  /** 单个常用文件附件的最大字节数 */
+  max_file_bytes: number
+  /** 单张图片附件的最大字节数 */
+  max_image_bytes: number
+  /** 单个视频附件的最大字节数 */
+  max_video_bytes: number
+}
+
 export interface FormFile {
   ContentType: string
   Filename: string
@@ -167,6 +180,7 @@ export interface Meta {
 }
 
 export interface PlatformsettingsPublicSite {
+  attachments: FileAttachmentLimits
   logo_url: string
   site_name: string
 }

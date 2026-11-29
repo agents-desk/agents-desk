@@ -3,6 +3,7 @@ import type {
   ConversationAttachmentInput,
   ConversationContactItemDTO,
   ConversationContactTimelineDTO,
+  FileAttachmentLimits,
 } from "@agents-desk/client/widget"
 import { ActionIcon, Box, Button, Center, Divider, Group, Loader, Stack, Text, ThemeIcon, UnstyledButton } from "@mantine/core"
 import { IconArrowDown, IconChevronRight, IconMessageCircle, IconTicket, IconX } from "@tabler/icons-react"
@@ -94,6 +95,7 @@ interface ConversationProps {
   touch: boolean // 手机和 App
   visible: boolean // 聊天窗口展开着并且页面在前台：这时读到的消息记为已读
   allowAttachments?: boolean // 当前工作区是否允许访客上传附件
+  attachmentLimits?: FileAttachmentLimits // 服务端下发的访客生效附件限制
   starters?: string[] // 可选：商务沟通链接的快捷开场话题
   replyTicket: ReplyTicketContext | null // 从工单详情带回的补充上下文
   onClearReplyTicket: () => void
@@ -113,6 +115,7 @@ export function ConversationView({
   touch,
   visible,
   allowAttachments = true,
+  attachmentLimits,
   starters,
   replyTicket,
   onClearReplyTicket,
@@ -473,6 +476,7 @@ export function ConversationView({
         color={color}
         touch={touch}
         allowAttachments={allowAttachments}
+        attachmentLimits={attachmentLimits}
         placeholder={t("composer.placeholder")}
         onSend={(text, inputs, attachments) =>
           void send({

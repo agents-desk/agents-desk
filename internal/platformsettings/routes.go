@@ -11,6 +11,8 @@ import (
 	"github.com/go-tenon/tenon/v2/login"
 	"github.com/go-tenon/tenon/v2/mail"
 	"github.com/go-tenon/tenon/v2/settings"
+
+	"agents-desk/internal/file"
 )
 
 // TestMailDeps 携带测试邮件发送接口所需的登录域与邮件模板依赖。
@@ -19,9 +21,9 @@ type TestMailDeps struct {
 	Templates *mail.Templates
 }
 
-// RegisterRoutes 注册平台常规设置、邮件服务设置与测试邮件接口，并通过 api.Settings 声明给前端 SettingsPage。
-// requireManage 要求 platform-settings:manage 权限；files 用于确认和替换平台 Logo 文件。
-func RegisterRoutes(api *rest.API, requireManage func(*huma.Operation), db *bun.DB, general *settings.Group[General], mailGroup *settings.Group[Mail], files *filesystem.Service, testDeps ...TestMailDeps) {
+// RegisterRoutes 注册平台常规设置、邮件服务设置、测试邮件与附件策略接口，并通过 api.Settings 声明常规与邮件表单。
+// requireManage 要求 platform-settings:manage 权限；files 用于确认和替换平台 Logo 文件；serverMaxUpload 为服务器单文件硬顶。
+func RegisterRoutes(api *rest.API, requireManage func(*huma.Operation), db *bun.DB, general *settings.Group[General], mailGroup *settings.Group[Mail], attachments *settings.Group[file.AttachmentPolicy], files *filesystem.Service, serverMaxUpload filesystem.ByteSize, testDeps ...TestMailDeps) {
 	route := func(id, method, path, summary string) huma.Operation {
 		op := huma.Operation{OperationID: id, Method: method, Path: path, Summary: summary, Tags: []string{"settings"}}
 		requireManage(&op)
@@ -36,6 +38,8 @@ func RegisterRoutes(api *rest.API, requireManage func(*huma.Operation), db *bun.
 	rest.Register(api, route("mail-settings-get", http.MethodGet, "/settings/mail", "读取邮件服务设置"), NewGetMail(mailGroup).HTTP)
 	rest.Register(api, route("mail-settings-update", http.MethodPut, "/settings/mail", "保存邮件服务设置"), NewSaveMail(db, mailGroup).HTTP)
 	rest.Register(api, route("mail-settings-test", http.MethodPost, "/settings/mail/test", "发送测试邮件"), NewTestMail(general, mailGroup, td.Logins, td.Templates).HTTP)
+	rest.Register(api, route("attachments-settings-get", http.MethodGet, "/settings/attachments", "读取附件设置"), NewGetAttachments(attachments, serverMaxUpload).HTTP)
+	rest.Register(api, route("attachments-settings-update", http.MethodPut, "/settings/attachments", "保存附件设置"), NewSaveAttachments(db, attachments, serverMaxUpload).HTTP)
 
 	api.Settings(rest.Settings{
 		Name:   "general",
@@ -49,8 +53,8 @@ func RegisterRoutes(api *rest.API, requireManage func(*huma.Operation), db *bun.
 	})
 }
 
-// RegisterPublicRoutes 注册免登录的平台公开信息接口（GET /site），供管理端与工作区端读取平台名称和 Logo。
-func RegisterPublicRoutes(api *rest.API, general *settings.Group[General], files *filesystem.Service) {
+// RegisterPublicRoutes 注册免登录的平台公开信息接口（GET /site），供管理端与工作区端读取平台名称、Logo 与生效附件限制。
+func RegisterPublicRoutes(api *rest.API, general *settings.Group[General], attachments *settings.Group[file.AttachmentPolicy], files *filesystem.Service, serverMaxUpload filesystem.ByteSize) {
 	op := huma.Operation{
 		OperationID: "site-get",
 		Method:      http.MethodGet,
@@ -59,5 +63,5 @@ func RegisterPublicRoutes(api *rest.API, general *settings.Group[General], files
 		Tags:        []string{"site"},
 	}
 	rest.Public()(&op)
-	rest.Register(api, op, NewGetPublicSite(general, files).HTTP)
+	rest.Register(api, op, NewGetPublicSite(general, attachments, files, serverMaxUpload).HTTP)
 }

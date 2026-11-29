@@ -10,11 +10,10 @@ import { tenantApi } from "../api"
 import {
   ATTACHMENT_ACCEPT,
   AttachmentStrip,
-  attachmentMaxSize,
-  MAX_ATTACHMENTS,
   toAttachmentInput,
   type UploadedMedia,
   uploadMediaFile,
+  useAttachmentLimits,
 } from "../inbox/Attachments"
 import {
   ComposerSendArea,
@@ -69,11 +68,12 @@ export function TicketComposer({ ticket, onTyping }: { ticket: ConversationTicke
     if (!canPublish && mode === "public") setMode("note")
   }, [canPublish, mode])
 
+  const attachmentLimits = useAttachmentLimits()
   const queue = useUploadQueue<UploadedMedia>({
     upload: (file) => uploadMediaFile(file, (f) => tenantApi.file.upload({ file: f })),
     accept: ATTACHMENT_ACCEPT,
-    maxFiles: MAX_ATTACHMENTS,
-    maxSize: attachmentMaxSize,
+    maxFiles: attachmentLimits.maxFiles,
+    maxSize: attachmentLimits.maxSize,
     onError: (message) => notifications.show({ color: "red", message }),
   })
   const attachmentInputs = queue.ready.map(toAttachmentInput)

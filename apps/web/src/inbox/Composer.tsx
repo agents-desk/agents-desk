@@ -75,11 +75,10 @@ import {
 import {
   ATTACHMENT_ACCEPT,
   AttachmentStrip,
-  attachmentMaxSize,
-  MAX_ATTACHMENTS,
   toAttachmentInput,
   type UploadedMedia,
   uploadMediaFile,
+  useAttachmentLimits,
 } from "./Attachments"
 import { ChannelIcon } from "./channel-badge"
 import type { TypingNow } from "./channel"
@@ -234,11 +233,12 @@ export function Composer({
     previewMode: note ? "internal" : "outbound",
     mentions: note ? mentionIds : undefined,
   })
+  const attachmentLimits = useAttachmentLimits()
   const queue = useUploadQueue<UploadedMedia>({
     upload: (file) => uploadMediaFile(file, (f) => tenantApi.file.upload({ file: f })),
     accept: ATTACHMENT_ACCEPT,
-    maxFiles: MAX_ATTACHMENTS,
-    maxSize: attachmentMaxSize,
+    maxFiles: attachmentLimits.maxFiles,
+    maxSize: attachmentLimits.maxSize,
     onError: (message) => notifications.show({ color: "red", message }),
   })
   const attachmentInputs = queue.ready.map(toAttachmentInput)

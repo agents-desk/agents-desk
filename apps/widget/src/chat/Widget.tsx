@@ -370,6 +370,7 @@ export function Widget(): ReactNode {
               touch={full}
               visible={open && visible}
               allowAttachments={config.data?.visitor_uploads !== false}
+              attachmentLimits={config.data?.attachments}
               starters={isBusinessLink ? biz?.starters : undefined}
               replyTicket={replyTicket}
               onClearReplyTicket={() => setReplyTicket(null)}

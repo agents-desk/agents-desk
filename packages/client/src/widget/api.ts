@@ -255,6 +255,19 @@ export interface File {
   url: string
 }
 
+export interface FileAttachmentLimits {
+  /** 单条消息或内部备注最多附带的附件数量 */
+  max_attachments: number
+  /** 单个音频或语音附件的最大字节数 */
+  max_audio_bytes: number
+  /** 单个常用文件附件的最大字节数 */
+  max_file_bytes: number
+  /** 单张图片附件的最大字节数 */
+  max_image_bytes: number
+  /** 单个视频附件的最大字节数 */
+  max_video_bytes: number
+}
+
 export interface FormFile {
   ContentType: string
   Filename: string
@@ -309,6 +322,8 @@ export interface WidgetBusinessIntakeConfig {
 export interface WidgetConfigDTO {
   /** 聊天窗口的视觉外观配置 */
   appearance: WidgetAppearance
+  /** 访客在聊天窗口当前生效的附件上传与发送限制 */
+  attachments: FileAttachmentLimits
   /** 网页商务沟通链接的公开名片、留资与访问配置 */
   business?: WidgetPublicBusinessConfig
   /** 渠道配置的默认语言（BCP 47） */

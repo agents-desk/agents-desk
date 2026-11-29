@@ -1,7 +1,35 @@
-import { Button, Group, Paper, Stack, Text, TextInput, Title } from "@mantine/core"
+import type { FileAttachmentPolicy } from "@agents-desk/client/admin"
+import type { ErrorInfo } from "@go-tenon/client"
+import {
+  Alert,
+  Button,
+  Card,
+  Divider,
+  Group,
+  NumberInput,
+  Paper,
+  SimpleGrid,
+  Skeleton,
+  Stack,
+  Text,
+  TextInput,
+  Title,
+} from "@mantine/core"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
-import { AvatarField, type FieldInput, notifyError, notifySuccess, Page, SecretInput, SettingsForm, useT } from "@go-tenon/ui"
+import {
+  applyServerErrors,
+  AvatarField,
+  type FieldInput,
+  FormError,
+  notifyError,
+  notifySuccess,
+  Page,
+  SecretInput,
+  SettingsForm,
+  useSchemaForm,
+  useT,
+} from "@go-tenon/ui"
 import { type FormEvent, useEffect, useState } from "react"
 import { api, kit } from "../../../api"
 import { generalSettings, mailSettings } from "../../../resources"
@@ -98,6 +126,209 @@ function MailTestCard() {
   )
 }
 
+const emptyAttachmentPolicy: FileAttachmentPolicy = {
+  max_attachments: 10,
+  image_max_mb: 10,
+  audio_max_mb: 15,
+  file_max_mb: 20,
+  video_max_mb: 50,
+  visitor_max_mb: 20,
+}
+
+function AttachmentsSettingsCard() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const query = useQuery(kit.queries.attachments.settingsGet())
+  const [formError, setFormError] = useState<ErrorInfo>()
+  const form = useSchemaForm<FileAttachmentPolicy>({
+    schema: kit.schemas.attachments.settingsUpdate,
+    initialValues: emptyAttachmentPolicy,
+  })
+  const { initialize, isDirty } = form
+
+  useEffect(() => {
+    if (!query.data || isDirty()) return
+    initialize({
+      max_attachments: query.data.max_attachments,
+      image_max_mb: query.data.image_max_mb,
+      audio_max_mb: query.data.audio_max_mb,
+      file_max_mb: query.data.file_max_mb,
+      video_max_mb: query.data.video_max_mb,
+      visitor_max_mb: query.data.visitor_max_mb,
+    })
+  }, [query.data, initialize, isDirty])
+
+  const save = useMutation({
+    mutationFn: (body: FileAttachmentPolicy) => api.attachments.settingsUpdate(body),
+    onSuccess: (saved) => {
+      setFormError(undefined)
+      queryClient.setQueryData(kit.queries.attachments.settingsGet().queryKey, saved)
+      void queryClient.invalidateQueries({ queryKey: kit.queries.site.get().queryKey })
+      form.resetDirty({
+        max_attachments: saved.max_attachments,
+        image_max_mb: saved.image_max_mb,
+        audio_max_mb: saved.audio_max_mb,
+        file_max_mb: saved.file_max_mb,
+        video_max_mb: saved.video_max_mb,
+        visitor_max_mb: saved.visitor_max_mb,
+      })
+      notifySuccess(t("settings.attachments_saved"))
+    },
+    onError: (err) => {
+      setFormError(applyServerErrors(form, err))
+    },
+  })
+
+  if (query.isPending) {
+    return (
+      <Card>
+        <Stack gap="md">
+          <Skeleton h={48} />
+          <Skeleton h={56} />
+          <Skeleton h={56} />
+        </Stack>
+      </Card>
+    )
+  }
+
+  if (query.isError || !query.data) {
+    return (
+      <Card>
+        <Alert color="red" variant="light" title={t("settings.attachments_load_failed")} role="alert">
+          <Button size="xs" variant="default" mt="xs" onClick={() => void query.refetch()}>
+            {t("common.retry")}
+          </Button>
+        </Alert>
+      </Card>
+    )
+  }
+
+  const serverMaxMB = query.data.server_max_upload_mb
+  const sizeMax = serverMaxMB > 0 ? serverMaxMB : 1024
+  const v = form.values
+  const numVal = (raw: string | number, fallback: number) => (typeof raw === "number" && Number.isFinite(raw) ? raw : fallback)
+  const cap = (n: number) => Math.min(n, v.visitor_max_mb, sizeMax)
+
+  return (
+    <Card>
+      <form
+        onSubmit={form.onSubmit((values) => {
+          setFormError(undefined)
+          save.mutate(values)
+        })}
+        noValidate
+      >
+        <Stack gap="lg">
+          <Text size="sm" c="dimmed">
+            {t("settings.attachments_description")}
+          </Text>
+
+          {serverMaxMB > 0 && (
+            <Alert color="bright-blue" variant="light">
+              <Text size="sm">{t("settings.attachments_server_cap", { max_mb: serverMaxMB })}</Text>
+            </Alert>
+          )}
+
+          <FormError error={formError} />
+
+          <Stack gap="sm">
+            <div>
+              <Title order={5}>{t("settings.attachments_global_title")}</Title>
+              <Text size="xs" c="dimmed" mt={4}>
+                {t("settings.attachments_global_desc")}
+              </Text>
+            </div>
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+              <NumberInput
+                label={t("settings.attachments_max_count")}
+                description={t("settings.attachments_max_count_hint")}
+                min={1}
+                max={50}
+                allowDecimal={false}
+                value={v.max_attachments}
+                onChange={(raw) => form.setFieldValue("max_attachments", numVal(raw, 1))}
+                error={form.errors.max_attachments}
+              />
+              <NumberInput
+                label={t("settings.attachments_image_max_mb")}
+                min={1}
+                max={sizeMax}
+                allowDecimal={false}
+                value={v.image_max_mb}
+                onChange={(raw) => form.setFieldValue("image_max_mb", numVal(raw, 1))}
+                error={form.errors.image_max_mb}
+              />
+              <NumberInput
+                label={t("settings.attachments_audio_max_mb")}
+                min={1}
+                max={sizeMax}
+                allowDecimal={false}
+                value={v.audio_max_mb}
+                onChange={(raw) => form.setFieldValue("audio_max_mb", numVal(raw, 1))}
+                error={form.errors.audio_max_mb}
+              />
+              <NumberInput
+                label={t("settings.attachments_file_max_mb")}
+                min={1}
+                max={sizeMax}
+                allowDecimal={false}
+                value={v.file_max_mb}
+                onChange={(raw) => form.setFieldValue("file_max_mb", numVal(raw, 1))}
+                error={form.errors.file_max_mb}
+              />
+              <NumberInput
+                label={t("settings.attachments_video_max_mb")}
+                min={1}
+                max={sizeMax}
+                allowDecimal={false}
+                value={v.video_max_mb}
+                onChange={(raw) => form.setFieldValue("video_max_mb", numVal(raw, 1))}
+                error={form.errors.video_max_mb}
+              />
+            </SimpleGrid>
+          </Stack>
+
+          <Divider />
+
+          <Stack gap="sm">
+            <div>
+              <Title order={5}>{t("settings.attachments_visitor_title")}</Title>
+              <Text size="xs" c="dimmed" mt={4}>
+                {t("settings.attachments_visitor_desc")}
+              </Text>
+            </div>
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+              <NumberInput
+                label={t("settings.attachments_visitor_max_mb")}
+                min={1}
+                max={sizeMax}
+                allowDecimal={false}
+                value={v.visitor_max_mb}
+                onChange={(raw) => form.setFieldValue("visitor_max_mb", numVal(raw, 1))}
+                error={form.errors.visitor_max_mb}
+              />
+            </SimpleGrid>
+            <Text size="xs" c="dimmed">
+              {t("settings.attachments_visitor_effective", {
+                image: cap(v.image_max_mb),
+                audio: cap(v.audio_max_mb),
+                file: cap(v.file_max_mb),
+                video: cap(v.video_max_mb),
+              })}
+            </Text>
+          </Stack>
+
+          <Group justify="flex-end">
+            <Button type="submit" loading={save.isPending} disabled={!form.isDirty()}>
+              {t("common.save")}
+            </Button>
+          </Group>
+        </Stack>
+      </form>
+    </Card>
+  )
+}
+
 function GeneralSettingsPage() {
   const t = useT()
   const queryClient = useQueryClient()
@@ -140,6 +371,11 @@ function GeneralSettingsPage() {
               <MailTestCard />
             </Stack>
           ),
+        },
+        {
+          value: "attachments",
+          label: t("settings.attachments_tab"),
+          content: <AttachmentsSettingsCard />,
         },
       ]}
     />

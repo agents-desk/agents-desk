@@ -53,6 +53,10 @@ export const required = {
     memberList: ["tenants:manage"],
     update: ["platform-admins:manage"],
   },
+  attachments: {
+    settingsGet: ["platform-settings:manage"],
+    settingsUpdate: ["platform-settings:manage"],
+  },
   audit: {
     list: ["audit:read"],
   },

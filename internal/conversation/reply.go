@@ -66,7 +66,7 @@ func buildOutboundMessageItem(actor ActorType, actorID string, channelID *string
 // 以及可选的译文、后台自动翻译指示和随回复原子执行的会话操作。
 type ReplyBody struct {
 	Text               string                    `json:"text,omitempty" maxLength:"10000" doc:"成员写的文字"`
-	Attachments        []AttachmentInput         `json:"attachments,omitempty" maxItems:"10" doc:"通过 /files 上传的媒体附件列表（可附带封面图与音视频元数据）"`
+	Attachments        []AttachmentInput         `json:"attachments,omitempty" maxItems:"50" doc:"通过 /files 上传的媒体附件列表（可附带封面图与音视频元数据）"`
 	ChannelID          string                    `json:"channel_id,omitempty" format:"uuid" doc:"发往的渠道 ID；为空时发往会话当前的默认回复渠道"`
 	ReplyToItemID      string                    `json:"reply_to_item_id,omitempty" format:"uuid" doc:"可选：引用回复同会话内的指定消息 ID"`
 	CorrectsItemID     string                    `json:"corrects_item_id,omitempty" format:"uuid" doc:"可选：作为更正发出的原消息 ID"`
@@ -141,7 +141,7 @@ func (a *Reply) Handle(ctx context.Context, sub identity.Subject, id string, bod
 		if err != nil {
 			return err
 		}
-		confirmed, err := confirmAttachmentInputs(ctx, tx, a.down.Media.Files, sub, body.Attachments)
+		confirmed, err := confirmAttachmentInputs(ctx, tx, a.down.Media, sub, body.Attachments)
 		if err != nil {
 			return err
 		}

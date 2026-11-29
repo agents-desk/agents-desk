@@ -62,6 +62,7 @@ import (
 	"agents-desk/internal/contact"
 	"agents-desk/internal/conversation"
 	"agents-desk/internal/emails"
+	"agents-desk/internal/file"
 	"agents-desk/internal/flags"
 	"agents-desk/internal/lang"
 	"agents-desk/internal/llm"
@@ -100,6 +101,7 @@ type App struct {
 
 	generalSettings     *settings.Group[platformsettings.General] // 平台常规设置
 	mailSettings        *settings.Group[platformsettings.Mail]    // 平台邮件服务设置
+	attachmentsSettings *settings.Group[file.AttachmentPolicy]    // 平台附件大小与数量策略设置
 	tgCredentials       *settings.Group[tgaccount.Credentials]    // 各工作区独立的 Telegram MTProto 凭据与代理设置
 	llmSettings         *settings.Group[llm.Settings]             // 模型接口的平台设置
 	llmHTTP             *http.Client                              // 统一模型网关 HTTP 客户端（支持内网自托管与系统代理）
@@ -145,7 +147,13 @@ func (a *App) downstream() conversation.Downstream {
 		Hub:      a.hub,
 		Roles:    a.roles,
 		Registry: a.channels,
-		Media:    conversation.Media{Files: a.files, Images: a.images, Crypt: a.crypt},
+		Media: conversation.Media{
+			Files:           a.files,
+			Images:          a.images,
+			Crypt:           a.crypt,
+			Attachments:     a.attachmentsSettings,
+			ServerMaxUpload: a.cfg.Filesystem.MaxUploadSize,
+		},
 	}
 	if a.hub != nil {
 		down.ContactPush = widget.Push(a.hub)
@@ -371,7 +379,7 @@ func open(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	generalSettings, mailSettings := platformsettings.NewGeneralGroup(db), platformsettings.NewMailGroup(db, keys)
+	generalSettings, mailSettings, attachmentsSettings := platformsettings.NewGeneralGroup(db), platformsettings.NewMailGroup(db, keys), platformsettings.NewAttachmentsGroup(db)
 	mailer := platformsettings.NewDynamicMailer(mailSettings)
 	// 每个邮箱 15 分钟内最多输错 5 次密码，计数保存在数据库中，所有实例共享。两套账号各自计数。
 	every15 := ratelimit.Config{Rate: 5, Interval: 15 * time.Minute, Burst: 5}
@@ -474,7 +482,7 @@ func open(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
 		memberTokens:    apitoken.NewStore(db, cfg.MemberToken, apitoken.Credentials(creds)),
 		contactTokens:   apitoken.NewStore(db, cfg.ContactToken, apitoken.Credentials(creds)),
 		crypt:           keys,
-		generalSettings: generalSettings, mailSettings: mailSettings, tgCredentials: tgCredentials,
+		generalSettings: generalSettings, mailSettings: mailSettings, attachmentsSettings: attachmentsSettings, tgCredentials: tgCredentials,
 		llmSettings: llmSettings, llmHTTP: llmHTTP, translationSettings: translationSettings, businessPolicy: businessPolicy, features: featureStore,
 		emailTemplates:     emailTemplates,
 		mailer:             mailer,

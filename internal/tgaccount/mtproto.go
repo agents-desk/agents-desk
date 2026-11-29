@@ -32,6 +32,7 @@ import (
 
 	"agents-desk/internal/channel"
 	"agents-desk/internal/conversation"
+	"agents-desk/internal/file"
 )
 
 // MTProtoConfig 是建立 MTProto 连接所需的应用凭据与可选 SOCKS5 代理配置。
@@ -1131,8 +1132,9 @@ func extractTGMedia(mc tg.MessageMediaClass) []IncomingMedia {
 			Size:        doc.Size,
 		})
 		// 图片、语音与 5 MiB 以内小文件自动拉取；视频与大文件保持 remote 按需点击拉取
+		defaultAudioLimit := file.DefaultAttachmentPolicy.MemberLimits(0).MaxAudioBytes
 		autoFetch := kind == conversation.AttachmentImage ||
-			(kind == conversation.AttachmentAudio && doc.Size <= int64(conversation.MaxAudioSize)) ||
+			(kind == conversation.AttachmentAudio && doc.Size <= defaultAudioLimit) ||
 			(kind == conversation.AttachmentFile && doc.Size > 0 && doc.Size <= 5*1024*1024)
 		return []IncomingMedia{{
 			Kind:        kind,

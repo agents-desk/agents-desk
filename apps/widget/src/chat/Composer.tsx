@@ -1,13 +1,13 @@
-import type { ConversationAttachmentDTO, ConversationAttachmentInput } from "@agents-desk/client/widget"
+import type { ConversationAttachmentDTO, ConversationAttachmentInput, FileAttachmentLimits } from "@agents-desk/client/widget"
 import { ActionIcon, Box, FileButton, Group, Text, Textarea, Tooltip } from "@mantine/core"
 import { IconPaperclip, IconSend, IconX } from "@tabler/icons-react"
 import { useT, useUploadQueue } from "@go-tenon/ui/core"
-import { type ReactNode, useRef, useState } from "react"
+import { type ReactNode, useCallback, useRef, useState } from "react"
 import { authed, widgetApi } from "../api"
 import {
   ATTACHMENT_ACCEPT,
-  attachmentMaxSize,
-  MAX_ATTACHMENTS,
+  attachmentMaxSizeFor,
+  DEFAULT_ATTACHMENT_LIMITS,
   toOptimisticAttachment,
   toWidgetAttachmentInput,
   uploadWidgetMediaFile,
@@ -21,12 +21,13 @@ interface ComposerProps {
   touch: boolean // 手机和 App：回车换行，用按钮发送；电脑：回车发送，Shift + 回车换行
   placeholder: string
   allowAttachments?: boolean // 预览模式关闭附件上传，仅保留文字发送体验
+  attachmentLimits?: FileAttachmentLimits // 服务端下发的访客生效附件限制
   onSend: (text: string, inputs: ConversationAttachmentInput[], previews: ConversationAttachmentDTO[]) => void
   onTyping?: () => void // 客户在输入：会话页据此告诉成员“正在输入”
 }
 
 /** Composer 是底部的输入框、附件上传与发送按钮。字号 16px，iOS 点进去时页面不会放大；底部留出横条的安全区域。 */
-export function Composer({ color, touch, placeholder, allowAttachments = true, onSend, onTyping }: ComposerProps): ReactNode {
+export function Composer({ color, touch, placeholder, allowAttachments = true, attachmentLimits, onSend, onTyping }: ComposerProps): ReactNode {
   const t = useT()
   const [text, setText] = useState("")
   const [uploadError, setUploadError] = useState<string | null>(null)
@@ -34,11 +35,12 @@ export function Composer({ color, touch, placeholder, allowAttachments = true, o
   const dragDepth = useRef(0)
   const resetFile = useRef<() => void>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const maxSize = useCallback((file: File) => attachmentMaxSizeFor(attachmentLimits, file), [attachmentLimits])
   const queue = useUploadQueue<WidgetUploadedMedia>({
     upload: (file) => uploadWidgetMediaFile(file, (f) => authed(() => widgetApi.file.upload({ file: f }))),
     accept: ATTACHMENT_ACCEPT,
-    maxFiles: MAX_ATTACHMENTS,
-    maxSize: attachmentMaxSize,
+    maxFiles: attachmentLimits?.max_attachments ?? DEFAULT_ATTACHMENT_LIMITS.max_attachments,
+    maxSize,
     onError: (msg) => setUploadError(msg),
   })
   const hasContent = Boolean(text.trim()) || queue.ready.length > 0
