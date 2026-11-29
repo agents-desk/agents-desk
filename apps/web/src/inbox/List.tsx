@@ -34,6 +34,7 @@ import { notifications } from "@mantine/notifications"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   IconArrowsSort,
+  IconBellOff,
   IconBookmarkPlus,
   IconCheck,
   IconFilter,
@@ -787,7 +788,7 @@ function Row({
         {selecting ? (
           <Checkbox checked={selected} readOnly size="xs" tabIndex={-1} style={{ flex: "none" }} />
         ) : (
-          <Indicator disabled={!c.unread} color="red" size={9} offset={2} withBorder style={{ flex: "none" }}>
+          <Indicator disabled={!c.unread} color={c.muted ? "gray" : "red"} size={9} offset={2} withBorder style={{ flex: "none" }}>
             <ConversationPeerAvatar c={c} size={36} />
           </Indicator>
         )}
@@ -796,6 +797,13 @@ function Row({
             <Text size="sm" fw={c.unread ? 700 : 400} className="inbox-row-title" truncate lh={1.3}>
               {name}
             </Text>
+            {c.muted && (
+              <Tooltip label={t("inbox.muted_badge")} openDelay={300}>
+                <Box component="span" c="dimmed" style={{ display: "inline-flex", alignItems: "center", flex: "none" }}>
+                  <IconBellOff size={13} stroke={1.6} />
+                </Box>
+              </Tooltip>
+            )}
             {c.external_group?.status === "pending_setup" && (
               <Badge size="xs" variant="light" color="yellow" style={{ flex: "none" }}>
                 {t("extgroups.filter_pending")}

@@ -18,7 +18,7 @@ import {
 } from "@mantine/core"
 import { useDebouncedValue } from "@mantine/hooks"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { IconFlame, IconLink, IconLock, IconPlus, IconSearch } from "@tabler/icons-react"
+import { IconBellOff, IconFlame, IconLink, IconLock, IconPlus, IconSearch } from "@tabler/icons-react"
 import { EmptyState, PaneBody, PaneHeader, PaneToolbar, StatusDot, useCan, useLanguage, useT, useTimeZone } from "@go-tenon/ui"
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { kit } from "../api"
@@ -264,13 +264,20 @@ function TicketRow({ tk, active, onClick }: { tk: ConversationTicketDTO; active:
     >
       <Stack gap={5} style={{ minWidth: 0 }}>
         <Group gap={5} wrap="nowrap">
-          {tk.unread && <StatusDot color="red" />}
+          {tk.unread && <StatusDot color={tk.muted ? "gray" : "red"} />}
           <Text size="xs" fw={tk.unread ? 600 : 400} c={tk.unread ? undefined : "dimmed"} style={{ fontVariantNumeric: "tabular-nums" }}>
             #{tk.number}
           </Text>
           <Text size="sm" fw={tk.unread ? 700 : 400} className="inbox-row-title" truncate style={{ flex: 1, minWidth: 0 }}>
             {tk.title_translated || tk.title}
           </Text>
+          {tk.muted && (
+            <Tooltip label={t("inbox.muted_badge")} openDelay={300}>
+              <Box component="span" c="dimmed" style={{ display: "inline-flex", alignItems: "center", flex: "none" }}>
+                <IconBellOff size={12} stroke={1.6} />
+              </Box>
+            </Tooltip>
+          )}
           {tk.visibility === "members" && (
             <Tooltip label={t("tickets.visibility_members")} openDelay={300}>
               <IconLock size={12} color="var(--tn-muted)" style={{ flex: "none" }} />

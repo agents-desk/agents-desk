@@ -1,15 +1,15 @@
 import type { ChatScope } from "@agents-desk/client/tenant"
-import { ActionIcon, NavLink, Text, Tooltip } from "@mantine/core"
+import { ActionIcon, Group, NavLink, Text, Tooltip } from "@mantine/core"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { IconBriefcase, IconMessageCircle, IconMessages, IconPlus, IconUsersGroup } from "@tabler/icons-react"
+import { IconMessageCircle, IconMessages, IconPlus, IconUsersGroup } from "@tabler/icons-react"
 import { MenuBadge, RailSection, StatusDot, useCan, useT } from "@go-tenon/ui"
 import type { ReactNode } from "react"
 import { kit } from "../api"
 import { ChannelIcon } from "../inbox/channel-badge"
 import type { ChatModeFilter } from "./data"
 
-/** ChatNavTarget 是二级导航中一个聊天分组的筛选条件：内部聊天（全部、单聊、群聊）或商务沟通（全部、某个个人商务渠道）。 */
+/** ChatNavTarget 是二级导航中一个聊天分组的筛选条件：内部聊天（全部、单聊、群聊）或具体商务渠道。 */
 export interface ChatNavTarget {
   scope: ChatScope
   filter?: Exclude<ChatModeFilter, "all">
@@ -17,8 +17,9 @@ export interface ChatNavTarget {
 }
 
 /**
- * ChatSections 是收件箱二级导航中的两个聊天分组：内部聊天（全部、单聊、群聊）和商务沟通（全部、自己的每个个人商务渠道），
- * 分组都可以折叠，折叠状态按成员记住。active 是当前打开的聊天分组，不在聊天页时为空；onNewChat 打开新建聊天的弹窗。
+ * ChatSections 是收件箱二级导航中的两个聊天分组：
+ * - 内部聊天（全部、单聊、群聊）：红标统一按未读会话数计，与顶层角标守恒；
+ * - 商务沟通：直接列出成员各自的商务链接、Telegram 个人号及参与协作的外部商务渠道，每个渠道行直接展示对应的未读会话数。
  */
 export function ChatSections({
   active,
@@ -38,18 +39,30 @@ export function ChatSections({
   const businessLinks = useQuery({ ...kit.queries.business.linkList(), enabled: canUseBusiness })
   const tgAccounts = useQuery({ ...kit.queries.tgaccount.list(), enabled: canUseBusiness })
 
-  const internalUnread = unread.data?.internal_unread_messages ?? 0
-  const externalUnread = unread.data?.external_unread_messages ?? 0
+  const internalUnread = unread.data?.internal_unread_chats ?? 0
+  const externalUnread = unread.data?.external_unread_chats ?? 0
+  const channelStats = unread.data?.channels ?? []
+  const unreadByChannel = new Map(channelStats.map((c) => [c.channel_id, c.unread_chats]))
+
   const links = businessLinks.data ?? []
   const accounts = tgAccounts.data?.accounts ?? []
-  const hasPersonalChannels = links.length > 0 || accounts.length > 0
+  const ownChannelIds = new Set([...links.map((x) => x.id), ...accounts.map((x) => x.id)])
+  // 作为协作成员参与的非本人外部商务渠道同样展示在商务沟通分组下，保证入口与未读数可见
+  const collabChannels = channelStats.filter((c) => !ownChannelIds.has(c.channel_id))
+  const hasAnyBusinessChannel = links.length > 0 || accounts.length > 0 || collabChannels.length > 0
+
   const internal = active?.scope === "internal"
   const external = active?.scope === "external"
 
   return (
     <>
       <RailSection
-        title={t("chat.internal_section")}
+        title={
+          <Group gap={6} wrap="nowrap">
+            <span>{t("chat.internal_section")}</span>
+            {internalUnread > 0 && <MenuBadge value={true} />}
+          </Group>
+        }
         collapsible
         storeKey="chat-internal"
         action={
@@ -81,58 +94,86 @@ export function ChatSections({
         />
       </RailSection>
 
-      <RailSection title={t("chat.business_section")} collapsible storeKey="chat-business">
-        <NavLink
-          label={t("chat.business_all")}
-          leftSection={<IconBriefcase size={16} stroke={1.6} />}
-          rightSection={<MenuBadge value={externalUnread > 0 ? externalUnread : undefined} max={99} />}
-          active={external && !active?.channel}
-          onClick={() => onSelect({ scope: "external" })}
-        />
+      {(hasAnyBusinessChannel || canUseBusiness) && (
+        <RailSection
+          title={
+            <Group gap={6} wrap="nowrap">
+              <span>{t("chat.business_section")}</span>
+              {externalUnread > 0 && <MenuBadge value={true} />}
+            </Group>
+          }
+          collapsible
+          storeKey="chat-business"
+        >
+          {links.map((ch) => {
+            const count = unreadByChannel.get(ch.id) ?? 0
+            return (
+              <NavLink
+                key={ch.id}
+                label={ch.name}
+                leftSection={<ChannelIcon kind="business_link" size={16} />}
+                rightSection={
+                  count > 0 || !ch.enabled ? (
+                    <Group gap={6} wrap="nowrap">
+                      {count > 0 && <MenuBadge value={count} max={99} />}
+                      {!ch.enabled && (
+                        <Text size="xs" c="dimmed">
+                          {t("business_channels.disabled_short")}
+                        </Text>
+                      )}
+                    </Group>
+                  ) : undefined
+                }
+                active={external && active?.channel === ch.id}
+                onClick={() => onSelect({ scope: "external", channel: ch.id })}
+              />
+            )
+          })}
 
-        {links.map((ch) => (
-          <NavLink
-            key={ch.id}
-            label={ch.name}
-            leftSection={<ChannelIcon kind="business_link" size={16} />}
-            rightSection={
-              !ch.enabled ? (
-                <Text size="xs" c="dimmed">
-                  {t("business_channels.disabled_short")}
-                </Text>
-              ) : undefined
-            }
-            active={external && active?.channel === ch.id}
-            onClick={() => onSelect({ scope: "external", channel: ch.id })}
-          />
-        ))}
+          {accounts.map((acc) => {
+            const dotColor = !acc.enabled ? "gray" : acc.status === "connected" ? "green" : acc.status === "auth_expired" ? "red" : "gray"
+            const count = unreadByChannel.get(acc.id) ?? 0
+            return (
+              <NavLink
+                key={acc.id}
+                label={acc.name}
+                leftSection={<ChannelIcon kind="telegram_account" size={16} />}
+                rightSection={
+                  <Group gap={6} wrap="nowrap">
+                    {count > 0 && <MenuBadge value={count} max={99} />}
+                    <StatusDot color={dotColor} />
+                  </Group>
+                }
+                active={external && active?.channel === acc.id}
+                onClick={() => onSelect({ scope: "external", channel: acc.id })}
+              />
+            )
+          })}
 
-        {accounts.map((acc) => {
-          const dotColor = !acc.enabled ? "gray" : acc.status === "connected" ? "green" : acc.status === "auth_expired" ? "red" : "gray"
-          return (
+          {collabChannels.map((ch) => (
             <NavLink
-              key={acc.id}
-              label={acc.name}
-              leftSection={<ChannelIcon kind="telegram_account" size={16} />}
-              rightSection={<StatusDot color={dotColor} />}
-              active={external && active?.channel === acc.id}
-              onClick={() => onSelect({ scope: "external", channel: acc.id })}
+              key={ch.channel_id}
+              label={ch.channel_name}
+              leftSection={<ChannelIcon kind={ch.channel_kind} size={16} />}
+              rightSection={<MenuBadge value={ch.unread_chats > 0 ? ch.unread_chats : undefined} max={99} />}
+              active={external && active?.channel === ch.channel_id}
+              onClick={() => onSelect({ scope: "external", channel: ch.channel_id })}
             />
-          )
-        })}
+          ))}
 
-        {canUseBusiness && !businessLinks.isPending && !tgAccounts.isPending && !hasPersonalChannels && (
-          <NavLink
-            label={
-              <Text size="xs" c="dimmed">
-                {t("chat.business_setup_cta")}
-              </Text>
-            }
-            leftSection={<IconPlus size={14} stroke={1.6} />}
-            onClick={() => void navigate({ to: "/$slug/settings/business-channels", params: { slug } })}
-          />
-        )}
-      </RailSection>
+          {canUseBusiness && !businessLinks.isPending && !tgAccounts.isPending && !hasAnyBusinessChannel && (
+            <NavLink
+              label={
+                <Text size="xs" c="dimmed">
+                  {t("chat.business_setup_cta")}
+                </Text>
+              }
+              leftSection={<IconPlus size={14} stroke={1.6} />}
+              onClick={() => void navigate({ to: "/$slug/settings/business-channels", params: { slug } })}
+            />
+          )}
+        </RailSection>
+      )}
     </>
   )
 }

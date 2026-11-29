@@ -29,16 +29,19 @@ type TeamSummary struct {
 	Summary
 }
 
-// TicketInboxSummary 是收件箱侧栏中工单分组的未解决数量统计。
+// TicketInboxSummary 是收件箱侧栏中工单分组的未解决数量与未读统计。
 type TicketInboxSummary struct {
 	Mine       int `json:"mine" doc:"指派给我的未解决工单数"`
 	Unassigned int `json:"unassigned" doc:"未指派团队且未指派负责人的未解决工单数"`
 	All        int `json:"all" doc:"我能看到的全部未解决工单数"`
+	MineUnread int `json:"mine_unread" doc:"指派给我的未解决工单中有未读的数量（排除已静音且无未读 @我）"`
+	Unread     int `json:"unread" doc:"工单分组总未读数（含指派给我的未解决工单与工单中未读 @我，排除已静音且无未读 @我）"`
 }
 
 // InboxDTO 是收件箱左侧的全部列表和它们的数量，只算当前成员能看到的会话和工单。
 type InboxDTO struct {
 	Mine            Summary            `json:"mine" doc:"我的"`
+	MineUnread      int                `json:"mine_unread" doc:"指派给我的打开客服会话中有未读的数量（排除已静音且无未读 @我）"`
 	Mentions        Summary            `json:"mentions" doc:"@我"`
 	Unassigned      Summary            `json:"unassigned" doc:"未指派"`
 	All             Summary            `json:"all" doc:"全部"`
@@ -47,7 +50,7 @@ type InboxDTO struct {
 	Tickets         TicketInboxSummary `json:"tickets" doc:"工单分组的未解决数量"`
 	Spam            int                `json:"spam" doc:"垃圾会话数量（排除在常规统计之外）"`
 	WaitingApproval int                `json:"waiting_approval" doc:"当前等待人工审批 AI 工具调用的打开会话数"`
-	Unread          int                `json:"unread" doc:"与当前成员相关的未读会话总数（含指派给我的打开会话、未读 @我、指派给我的未解决工单与我参与的聊天）"`
+	Unread          int                `json:"unread" doc:"与当前成员相关的未读会话总数（含指派给我的打开会话、未读 @我、指派给我的未解决工单与我参与的聊天；排除已静音且无未读 @我）"`
 }
 
 // InboxOutput 是收件箱列表的响应。
@@ -314,42 +317,26 @@ func (a *GetInbox) Handle(ctx context.Context, sub identity.Subject) (*InboxDTO,
 		return nil, errors.Wrap(err, "count waiting approval inbox")
 	}
 
-	// 与当前成员相关的未读会话总数（去重）：指派给我的打开客服会话、非垃圾客服会话或工单中的未读 @我、
-	// 指派给我的未解决工单，以及我仍在参与的聊天（内部聊天与商务沟通）。
+	// 与当前成员相关的未读会话总数及各分区未读（与 GET /inbox/unread 完全一致）：
+	// 排除已静音且无未读 @我 的会话，保证左侧图标栏、顶部「未读」与各分区红标严格守恒。
 	if sub.Type == member.Type {
-		err = a.db.NewRaw(`SELECT count(*)
+		args := make([]any, 0, len(unreadScopeArgs(sub))+11)
+		args = append(args,
+			Service, Open, MemberActor, sub.ID,
+			Ticket, TicketResolved, MemberActor, sub.ID,
+			Ticket,
+			sub.ID, sub.ID,
+		)
+		args = append(args, unreadScopeArgs(sub)...)
+		err = a.db.NewRaw(`SELECT
+				count(*),
+				count(*) FILTER (WHERE c.kind = ? AND c.status = ? AND c.spam_at IS NULL AND c.assignee_type = ? AND c.assignee_id = ?),
+				count(*) FILTER (WHERE c.kind = ? AND c.status <> ? AND c.assignee_type = ? AND c.assignee_id = ?),
+				count(*) FILTER (WHERE c.kind = ?)
 			FROM conversations c
 			LEFT JOIN conversation_reads r ON r.conversation_id = c.id AND r.member_id = ?
-			WHERE c.tenant_id = ?
-				AND c.last_seq > coalesce(r.last_read_seq, 0)
-				AND (
-					(c.kind = ? AND c.status = ? AND c.spam_at IS NULL AND c.assignee_type = ? AND c.assignee_id = ?)
-					OR (c.kind IN (?, ?) AND c.spam_at IS NULL AND EXISTS (
-						SELECT 1 FROM conversation_mentions m
-						WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id AND m.member_id = ?
-							AND m.seq > coalesce(r.last_read_seq, 0)
-					))
-					OR (c.kind = ? AND c.status <> ? AND c.assignee_type = ? AND c.assignee_id = ?)
-					OR (c.kind = ? AND EXISTS (
-						SELECT 1 FROM conversation_participants cp
-						WHERE cp.conversation_id = c.id AND cp.participant_type = ? AND cp.participant_id = ? AND cp.left_at IS NULL
-					))
-				)
-				AND EXISTS (
-					SELECT 1 FROM timeline_items t
-					WHERE t.conversation_id = c.id
-						AND t.seq > coalesce(r.last_read_seq, 0)
-						AND t.kind IN (?, ?)
-						AND t.actor_type <> ?
-						AND NOT (t.actor_type = ? AND t.actor_id = ?)
-				)`,
-			sub.ID, sub.Tenant,
-			Service, Open, MemberActor, sub.ID,
-			Service, Ticket, sub.ID,
-			Ticket, TicketResolved, MemberActor, sub.ID,
-			Chat, MemberActor, sub.ID,
-			Message, Note, SystemActor, MemberActor, sub.ID,
-		).Scan(ctx, &out.Unread)
+			LEFT JOIN conversation_mutes cmute ON cmute.conversation_id = c.id AND cmute.member_id = ?
+			WHERE `+unreadScopeSQL, args...).Scan(ctx, &out.Unread, &out.MineUnread, &out.Tickets.MineUnread, &out.Tickets.Unread)
 		if err != nil {
 			return nil, errors.Wrap(err, "count inbox unread")
 		}

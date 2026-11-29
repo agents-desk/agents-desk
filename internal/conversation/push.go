@@ -42,7 +42,10 @@ func audienceAndAlertsOf(ctx context.Context, db bun.IDB, roles *authz.Store, be
 		for _, id := range out {
 			visibleSet[id] = true
 		}
-		alerts := computeChatAlerts(items, visibleSet)
+		alerts, err := suppressMutedAlerts(ctx, db, c.ID, computeChatAlerts(items, visibleSet))
+		if err != nil {
+			return nil, nil, err
+		}
 		return out, alerts, nil
 	}
 
@@ -151,8 +154,32 @@ func audienceAndAlertsOf(ctx context.Context, db bun.IDB, roles *authz.Store, be
 		}
 	}
 
-	alerts := computeAlerts(before, c, items, visibleSet)
+	alerts, err := suppressMutedAlerts(ctx, db, c.ID, computeAlerts(before, c, items, visibleSet))
+	if err != nil {
+		return nil, nil, err
+	}
 	return out, alerts, nil
+}
+
+// suppressMutedAlerts 过滤已将该会话设为静音的成员的普通新消息提醒，保留 @我 与指派提醒穿透静音。
+func suppressMutedAlerts(ctx context.Context, db bun.IDB, conversationID string, alerts map[string]string) (map[string]string, error) {
+	if len(alerts) == 0 {
+		return nil, nil
+	}
+	var mutedMembers []string
+	if err := db.NewSelect().Table("conversation_mutes").Column("member_id").
+		Where("conversation_id = ?", conversationID).Scan(ctx, &mutedMembers); err != nil {
+		return nil, errors.Wrap(err, "load muted members for push alerts")
+	}
+	for _, mid := range mutedMembers {
+		if alerts[mid] == push.AlertNewMessage {
+			delete(alerts, mid)
+		}
+	}
+	if len(alerts) == 0 {
+		return nil, nil
+	}
+	return alerts, nil
 }
 
 // computeAlerts 根据变更前后的会话状态与本次追加的 items，计算需要提醒的成员及其主提醒类型。

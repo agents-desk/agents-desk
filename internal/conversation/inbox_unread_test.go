@@ -2,8 +2,12 @@ package conversation_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
+	"github.com/go-tenon/tenon/v2/broadcast"
+	"github.com/go-tenon/tenon/v2/broadcast/broadcasttest"
+	"github.com/go-tenon/tenon/v2/database"
 	"github.com/go-tenon/tenon/v2/identity"
 
 	"agents-desk/internal/apptest"
@@ -11,6 +15,7 @@ import (
 	"agents-desk/internal/channel"
 	"agents-desk/internal/conversation"
 	"agents-desk/internal/member"
+	"agents-desk/internal/push"
 	"agents-desk/internal/tenant"
 )
 
@@ -300,5 +305,288 @@ func TestTimelineLatestAndAround(t *testing.T) {
 	}
 	if len(aroundOut.Body) != 4 || aroundOut.Body[0].Seq != 1 || aroundOut.Body[3].Seq != 4 {
 		t.Fatalf("around=2 应返回开头窗口 seq 1..4，实际：%v", aroundOut.Body)
+	}
+}
+
+// TestUnifiedUnreadMuteAndBusinessChannels 验证第一性原理收件箱未读体系：
+//   - 统一未读列表 ListUnread 与 Inbox.Unread 严格 1:1 守恒，并同步给出 MineUnread / Tickets.MineUnread / Tickets.Unread；
+//   - 商务沟通按具体个人商务渠道汇总未读会话数（Channels[].UnreadChats），且同时包含本人渠道与协作渠道；
+//   - SetMute 静音后排除普通未读红标与 ListUnread，但明确 @我 穿透静音；取消静音后恢复；
+//   - MarkAllRead 一键全部标为已读后所有红标与 ListUnread 归零，且严格跨工作区隔离。
+func TestUnifiedUnreadMuteAndBusinessChannels(t *testing.T) {
+	t.Parallel()
+	env := apptest.New(t)
+	ctx := context.Background()
+
+	createTenant := tenant.NewCreate(env.DB, env.Roles, env.MemberLogins, tenant.Addresses{})
+	alpha, err := createTenant.Handle(ctx, apptest.Admin, tenant.CreateParams{
+		Name: "alpha", Slug: "alpha", OwnerEmail: "owner@alpha.com", OwnerName: "主管理员", OwnerPassword: "password",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	beta, err := createTenant.Handle(ctx, apptest.Admin, tenant.CreateParams{
+		Name: "beta", Slug: "beta", OwnerEmail: "owner@beta.com", OwnerName: "B主管理员", OwnerPassword: "password",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sysA := identity.Subject{Type: identity.System, ID: "test", Tenant: alpha.ID}
+	agentRole, err := env.Roles.RoleByName(ctx, "坐席", alpha.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addMember := member.NewAdd(env.DB, env.Roles, env.MemberLogins, env.Files)
+	alice, err := addMember.Handle(ctx, sysA, member.AddParams{Email: "alice@alpha.com", Name: "Alice", Password: "password", RoleID: agentRole.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := addMember.Handle(ctx, sysA, member.AddParams{Email: "bob@alpha.com", Name: "Bob", Password: "password", RoleID: agentRole.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subOwner := identity.Subject{Type: member.Type, ID: alpha.OwnerID, Tenant: alpha.ID, Permissions: auth.WithBase(auth.Owner.Permissions)}
+	subAlice := identity.Subject{Type: member.Type, ID: alice.ID, Tenant: alpha.ID, Permissions: auth.WithBase(agentRole.Permissions)}
+	subBob := identity.Subject{Type: member.Type, ID: bob.ID, Tenant: alpha.ID, Permissions: auth.WithBase(agentRole.Permissions)}
+	subBeta := identity.Subject{Type: member.Type, ID: beta.OwnerID, Tenant: beta.ID, Permissions: auth.WithBase(auth.Owner.Permissions)}
+
+	createCh := channel.NewCreate(env.DB)
+	pubCh, err := createCh.Handle(ctx, sysA, channel.CreateParams{Kind: channel.Test, Name: "公共测试渠道"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 为 Alice 创建两个个人 Telegram 商务渠道，并为第一个配置 Bob 为默认协作成员
+	aliceID := alice.ID
+	bizSettings := channel.SetBusinessPolicy(nil, channel.BusinessPolicy{
+		DefaultCollaboratorIDs: []string{bob.ID},
+	})
+	bizCh1 := &channel.Channel{
+		ID: database.NewID(), TenantID: alpha.ID, Kind: channel.TelegramAccount,
+		Name: "Alice TG 1", Settings: bizSettings, OwnerMemberID: &aliceID, Enabled: true,
+	}
+	bizCh2 := &channel.Channel{
+		ID: database.NewID(), TenantID: alpha.ID, Kind: channel.TelegramAccount,
+		Name: "Alice TG 2", Settings: map[string]any{}, OwnerMemberID: &aliceID, Enabled: true,
+	}
+	for _, ch := range []*channel.Channel{bizCh1, bizCh2} {
+		if _, err := env.DB.NewInsert().Model(ch).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	reg := channel.DefaultRegistry()
+	reg[channel.TelegramAccount] = &b2bRecordingConnector{}
+	hub := broadcast.New(broadcasttest.NewBackend())
+	t.Cleanup(func() { _ = hub.Close() })
+
+	down := conversation.Downstream{Hub: hub, Roles: env.Roles}
+	recv := conversation.NewReceive(env.DB, reg, down)
+	assign := conversation.NewAssign(env.DB, down)
+	getInbox := conversation.NewGetInbox(env.DB)
+	listUnread := conversation.NewListUnread(env.DB, env.Files)
+	getChatUnread := conversation.NewGetChatUnread(env.DB)
+	setMute := conversation.NewSetMute(env.DB, nil)
+	markAllRead := conversation.NewMarkAllRead(env.DB, nil)
+	sendChat := conversation.NewSendChatMessage(env.DB, down)
+	getChat := conversation.NewGetChat(env.DB, env.Files)
+
+	// 1. 指派给 Alice 的客服会话 + 1 条指派给 Alice 的工单备注 + 1 个内部群聊 + 2 个不同商务渠道的外部聊天
+	svc, err := recv.Handle(ctx, sysA, conversation.ReceiveParams{ChannelID: pubCh.ID, From: "svc-u1", FromName: "老客户", Text: "请帮我查一下"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := assign.Handle(ctx, subOwner, svc.ConversationID, conversation.Assignment{AssigneeID: &alice.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	tk, err := conversation.NewCreateTicket(env.DB, down).Handle(ctx, subOwner, conversation.CreateTicketParams{
+		Title: "退款核对", Description: "查看流水", AssigneeID: &alice.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conversation.NewAddTicketNote(env.DB, down).Handle(ctx, subOwner, tk.ID, "请优先处理", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	grp, err := conversation.NewCreateGroupChat(env.DB, down).Handle(ctx, subOwner, conversation.CreateGroupChatParams{
+		Name: "商务协作群", MemberIDs: []string{alice.ID, bob.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sendChat.Handle(ctx, subBob, grp.ID, conversation.SendChatMessageBody{Text: "同步一下进度"}); err != nil {
+		t.Fatal(err)
+	}
+
+	biz1, err := recv.Handle(ctx, sysA, conversation.ReceiveParams{ChannelID: bizCh1.ID, From: "tg-c1", FromName: "TG客户1", Text: "hello tg1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recv.Handle(ctx, sysA, conversation.ReceiveParams{ChannelID: bizCh1.ID, From: "tg-c1", FromName: "TG客户1", Text: "second msg"}); err != nil {
+		t.Fatal(err)
+	}
+	biz2, err := recv.Handle(ctx, sysA, conversation.ReceiveParams{ChannelID: bizCh2.ID, From: "tg-c2", FromName: "TG客户2", Text: "hello tg2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 验证顶层 Inbox.Unread 与分项、ListUnread 严格 1:1 守恒（共 5 条）
+	inboxDTO, err := getInbox.Handle(ctx, subAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inboxDTO.Unread != 5 || inboxDTO.MineUnread != 1 || inboxDTO.Tickets.MineUnread != 1 || inboxDTO.Tickets.Unread != 1 {
+		t.Fatalf("Inbox 未读分项不符：%+v", inboxDTO)
+	}
+	unreadPage, err := listUnread.Handle(ctx, subAlice, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unreadPage.Items) != 5 {
+		t.Fatalf("ListUnread 应与 Inbox.Unread 守恒为 5，实际 %d", len(unreadPage.Items))
+	}
+
+	// 验证分商务渠道未读会话数：TG1 有 2 条消息但只计 1 个未读会话，TG2 计 1 个未读会话
+	chatUnread, err := getChatUnread.Handle(ctx, subAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chatUnread.InternalUnreadChats != 1 || chatUnread.ExternalUnreadChats != 2 || chatUnread.UnreadChats != 3 {
+		t.Fatalf("ChatUnread 未读会话数不符：%+v", chatUnread)
+	}
+	chMap := map[string]conversation.ChatChannelUnreadDTO{}
+	for _, ch := range chatUnread.Channels {
+		chMap[ch.ChannelID] = ch
+	}
+	if chMap[bizCh1.ID].UnreadChats != 1 || !chMap[bizCh1.ID].Owned || chMap[bizCh2.ID].UnreadChats != 1 || !chMap[bizCh2.ID].Owned {
+		t.Fatalf("Alice 商务渠道分项未读不符：%+v", chatUnread.Channels)
+	}
+	// Bob 作为协作成员参与 bizCh1，应能看到 bizCh1 且 Owned=false、UnreadChats=1
+	bobChatUnread, err := getChatUnread.Handle(ctx, subBob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bobChatUnread.Channels) != 1 || bobChatUnread.Channels[0].ChannelID != bizCh1.ID || bobChatUnread.Channels[0].Owned || bobChatUnread.Channels[0].UnreadChats != 1 {
+		t.Fatalf("Bob 协作商务渠道未读不符：%+v", bobChatUnread.Channels)
+	}
+
+	// 2. 跨工作区成员无法静音 Alpha 会话
+	if err := setMute.Handle(ctx, subBeta, biz1.ConversationID, true); !errors.Is(err, conversation.ErrNotFound) {
+		t.Fatalf("跨工作区静音应返回 ErrNotFound，实际：%v", err)
+	}
+
+	// 3. Alice 静音 TG1 会话与内部群聊：DTO.Muted=true，红标与 ListUnread 立刻减少 2，TG1 渠道未读归零
+	if err := setMute.Handle(ctx, subAlice, biz1.ConversationID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := setMute.Handle(ctx, subAlice, grp.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	mutedChat, err := getChat.Handle(ctx, subAlice, biz1.ConversationID)
+	if err != nil || !mutedChat.Muted {
+		t.Fatalf("静音后 ChatDTO.Muted 应为 true：err=%v dto=%+v", err, mutedChat)
+	}
+	inboxAfterMute, err := getInbox.Handle(ctx, subAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inboxAfterMute.Unread != 3 {
+		t.Fatalf("静音 2 个聊天后 Unread 应为 3，实际 %d", inboxAfterMute.Unread)
+	}
+	unreadAfterMute, err := listUnread.Handle(ctx, subAlice, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unreadAfterMute.Items) != 3 {
+		t.Fatalf("静音 2 个聊天后 ListUnread 应为 3，实际 %d", len(unreadAfterMute.Items))
+	}
+	chatUnreadAfterMute, err := getChatUnread.Handle(ctx, subAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chatUnreadAfterMute.InternalUnreadChats != 0 || chatUnreadAfterMute.ExternalUnreadChats != 1 {
+		t.Fatalf("静音后聊天未读会话数应为 internal=0 external=1，实际 %+v", chatUnreadAfterMute)
+	}
+	for _, ch := range chatUnreadAfterMute.Channels {
+		if ch.ChannelID == bizCh1.ID && ch.UnreadChats != 0 {
+			t.Fatalf("静音 TG1 后该渠道未读应归零，实际 %+v", ch)
+		}
+	}
+
+	// 4. 实时推送提醒验证：向已静音的内部群聊发普通消息时，Alice 收到推送但不带 alert；明确 @Alice 时 alert=mention 穿透静音
+	aliceSub := hub.Subscribe(push.Channel(alpha.ID, alice.ID))
+	defer aliceSub.Close()
+
+	if _, err := sendChat.Handle(ctx, subBob, grp.ID, conversation.SendChatMessageBody{Text: "静音群普通消息"}); err != nil {
+		t.Fatal(err)
+	}
+	if ev := readAlert(t, aliceSub); ev.Alert != "" {
+		t.Fatalf("已静音群聊普通消息不应触发 alert，实际：%q", ev.Alert)
+	}
+
+	if _, err := sendChat.Handle(ctx, subBob, grp.ID, conversation.SendChatMessageBody{
+		Text: "@Alice 紧急确认", Mentions: []string{alice.ID},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ev := readAlert(t, aliceSub); ev.Alert != push.AlertMention {
+		t.Fatalf("已静音群聊中 @我 应穿透触发 mention alert，实际：%q", ev.Alert)
+	}
+	inboxAfterMention, err := getInbox.Handle(ctx, subAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inboxAfterMention.Unread != 4 {
+		t.Fatalf("静音群聊中 @我 应穿透静音使 Unread=4，实际 %d", inboxAfterMention.Unread)
+	}
+	unreadAfterMention, err := listUnread.Handle(ctx, subAlice, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundMentioned := false
+	for _, it := range unreadAfterMention.Items {
+		if it.ID == grp.ID && it.Mentioned {
+			foundMentioned = true
+		}
+	}
+	if !foundMentioned {
+		t.Fatalf("静音群聊中 @我 未在 ListUnread 中标出 Mentioned=true")
+	}
+
+	// 5. 取消静音 TG1 后恢复计入未读
+	if err := setMute.Handle(ctx, subAlice, biz1.ConversationID, false); err != nil {
+		t.Fatal(err)
+	}
+	inboxAfterUnmute, err := getInbox.Handle(ctx, subAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inboxAfterUnmute.Unread != 5 {
+		t.Fatalf("取消静音后 Unread 应恢复为 5，实际 %d", inboxAfterUnmute.Unread)
+	}
+
+	// 6. 一键全部标为已读后全部归零，且不影响其他成员（Bob 的协作未读仍为 1）
+	if err := markAllRead.Handle(ctx, subAlice); err != nil {
+		t.Fatal(err)
+	}
+	inboxAfterReadAll, err := getInbox.Handle(ctx, subAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unreadAfterReadAll, err := listUnread.Handle(ctx, subAlice, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inboxAfterReadAll.Unread != 0 || len(unreadAfterReadAll.Items) != 0 {
+		t.Fatalf("全部已读后应归零：inbox=%d list=%d", inboxAfterReadAll.Unread, len(unreadAfterReadAll.Items))
+	}
+	_ = biz2
+	bobAfterAliceReadAll, err := getChatUnread.Handle(ctx, subBob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bobAfterAliceReadAll.ExternalUnreadChats != 1 {
+		t.Fatalf("Alice 全部已读不应影响 Bob 未读：%+v", bobAfterAliceReadAll)
 	}
 }

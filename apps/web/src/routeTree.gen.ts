@@ -24,6 +24,7 @@ import { Route as SlugContactsIdRouteImport } from './routes/$slug/contacts/$id'
 import { Route as SlugInboxConversationsRouteImport } from './routes/$slug/inbox/_conversations'
 import { Route as SlugInboxChatRouteImport } from './routes/$slug/inbox/chat'
 import { Route as SlugInboxTicketsRouteImport } from './routes/$slug/inbox/tickets'
+import { Route as SlugInboxUnreadRouteImport } from './routes/$slug/inbox/unread'
 import { Route as SlugReportsIndexRouteImport } from './routes/$slug/reports/index'
 import { Route as SlugReportsBusinessRouteImport } from './routes/$slug/reports/business'
 import { Route as SlugReportsInternalRouteImport } from './routes/$slug/reports/internal'
@@ -42,6 +43,8 @@ import { Route as SlugInboxChatIndexRouteImport } from './routes/$slug/inbox/cha
 import { Route as SlugInboxChatIdRouteImport } from './routes/$slug/inbox/chat/$id'
 import { Route as SlugInboxTicketsIndexRouteImport } from './routes/$slug/inbox/tickets/index'
 import { Route as SlugInboxTicketsIdRouteImport } from './routes/$slug/inbox/tickets/$id'
+import { Route as SlugInboxUnreadIndexRouteImport } from './routes/$slug/inbox/unread/index'
+import { Route as SlugInboxUnreadIdRouteImport } from './routes/$slug/inbox/unread/$id'
 import { Route as SlugSettingsPersonalBusinessChannelsRouteImport } from './routes/$slug/settings/_personal/business-channels'
 import { Route as SlugSettingsPersonalProfileRouteImport } from './routes/$slug/settings/_personal/profile'
 import { Route as SlugSettingsServiceBusinessRouteImport } from './routes/$slug/settings/_service/business'
@@ -149,6 +152,11 @@ const SlugInboxTicketsRoute = SlugInboxTicketsRouteImport.update({
   path: '/tickets',
   getParentRoute: () => SlugInboxRoute,
 } as any)
+const SlugInboxUnreadRoute = SlugInboxUnreadRouteImport.update({
+  id: '/unread',
+  path: '/unread',
+  getParentRoute: () => SlugInboxRoute,
+} as any)
 const SlugReportsIndexRoute = SlugReportsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -237,6 +245,16 @@ const SlugInboxTicketsIdRoute = SlugInboxTicketsIdRouteImport.update({
   id: '/$id',
   path: '/$id',
   getParentRoute: () => SlugInboxTicketsRoute,
+} as any)
+const SlugInboxUnreadIndexRoute = SlugInboxUnreadIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => SlugInboxUnreadRoute,
+} as any)
+const SlugInboxUnreadIdRoute = SlugInboxUnreadIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => SlugInboxUnreadRoute,
 } as any)
 const SlugSettingsPersonalBusinessChannelsRoute =
   SlugSettingsPersonalBusinessChannelsRouteImport.update({
@@ -445,6 +463,7 @@ export interface FileRoutesByFullPath {
   '/$slug/contacts/$id': typeof SlugContactsIdRoute
   '/$slug/inbox/chat': typeof SlugInboxChatRouteWithChildren
   '/$slug/inbox/tickets': typeof SlugInboxTicketsRouteWithChildren
+  '/$slug/inbox/unread': typeof SlugInboxUnreadRouteWithChildren
   '/$slug/reports/business': typeof SlugReportsBusinessRoute
   '/$slug/reports/internal': typeof SlugReportsInternalRoute
   '/$slug/reports/members': typeof SlugReportsMembersRoute
@@ -458,6 +477,7 @@ export interface FileRoutesByFullPath {
   '/$slug/inbox/$id': typeof SlugInboxConversationsIdRoute
   '/$slug/inbox/chat/$id': typeof SlugInboxChatIdRoute
   '/$slug/inbox/tickets/$id': typeof SlugInboxTicketsIdRoute
+  '/$slug/inbox/unread/$id': typeof SlugInboxUnreadIdRoute
   '/$slug/settings/business-channels': typeof SlugSettingsPersonalBusinessChannelsRouteWithChildren
   '/$slug/settings/profile': typeof SlugSettingsPersonalProfileRoute
   '/$slug/settings/business': typeof SlugSettingsServiceBusinessRouteWithChildren
@@ -478,6 +498,7 @@ export interface FileRoutesByFullPath {
   '/$slug/inbox/': typeof SlugInboxConversationsIndexRoute
   '/$slug/inbox/chat/': typeof SlugInboxChatIndexRoute
   '/$slug/inbox/tickets/': typeof SlugInboxTicketsIndexRoute
+  '/$slug/inbox/unread/': typeof SlugInboxUnreadIndexRoute
   '/$slug/settings/teams/$id': typeof SlugSettingsServiceTeamsIdRoute
   '/$slug/settings/ticket-types/$id': typeof SlugSettingsServiceTicketTypesIdRoute
   '/$slug/settings/business-channels/': typeof SlugSettingsPersonalBusinessChannelsIndexRoute
@@ -515,6 +536,7 @@ export interface FileRoutesByTo {
   '/$slug/inbox/$id': typeof SlugInboxConversationsIdRoute
   '/$slug/inbox/chat/$id': typeof SlugInboxChatIdRoute
   '/$slug/inbox/tickets/$id': typeof SlugInboxTicketsIdRoute
+  '/$slug/inbox/unread/$id': typeof SlugInboxUnreadIdRoute
   '/$slug/settings/profile': typeof SlugSettingsPersonalProfileRoute
   '/$slug/settings/business-hours': typeof SlugSettingsServiceBusinessHoursRoute
   '/$slug/settings/macros': typeof SlugSettingsServiceMacrosRoute
@@ -528,6 +550,7 @@ export interface FileRoutesByTo {
   '/$slug/settings/translation': typeof SlugSettingsWorkspaceTranslationRoute
   '/$slug/inbox/chat': typeof SlugInboxChatIndexRoute
   '/$slug/inbox/tickets': typeof SlugInboxTicketsIndexRoute
+  '/$slug/inbox/unread': typeof SlugInboxUnreadIndexRoute
   '/$slug/settings/teams/$id': typeof SlugSettingsServiceTeamsIdRoute
   '/$slug/settings/ticket-types/$id': typeof SlugSettingsServiceTicketTypesIdRoute
   '/$slug/settings/business-channels': typeof SlugSettingsPersonalBusinessChannelsIndexRoute
@@ -560,6 +583,7 @@ export interface FileRoutesById {
   '/$slug/inbox/_conversations': typeof SlugInboxConversationsRouteWithChildren
   '/$slug/inbox/chat': typeof SlugInboxChatRouteWithChildren
   '/$slug/inbox/tickets': typeof SlugInboxTicketsRouteWithChildren
+  '/$slug/inbox/unread': typeof SlugInboxUnreadRouteWithChildren
   '/$slug/reports/business': typeof SlugReportsBusinessRoute
   '/$slug/reports/internal': typeof SlugReportsInternalRoute
   '/$slug/reports/members': typeof SlugReportsMembersRoute
@@ -576,6 +600,7 @@ export interface FileRoutesById {
   '/$slug/inbox/_conversations/$id': typeof SlugInboxConversationsIdRoute
   '/$slug/inbox/chat/$id': typeof SlugInboxChatIdRoute
   '/$slug/inbox/tickets/$id': typeof SlugInboxTicketsIdRoute
+  '/$slug/inbox/unread/$id': typeof SlugInboxUnreadIdRoute
   '/$slug/settings/_personal/business-channels': typeof SlugSettingsPersonalBusinessChannelsRouteWithChildren
   '/$slug/settings/_personal/profile': typeof SlugSettingsPersonalProfileRoute
   '/$slug/settings/_service/business': typeof SlugSettingsServiceBusinessRouteWithChildren
@@ -596,6 +621,7 @@ export interface FileRoutesById {
   '/$slug/inbox/_conversations/': typeof SlugInboxConversationsIndexRoute
   '/$slug/inbox/chat/': typeof SlugInboxChatIndexRoute
   '/$slug/inbox/tickets/': typeof SlugInboxTicketsIndexRoute
+  '/$slug/inbox/unread/': typeof SlugInboxUnreadIndexRoute
   '/$slug/settings/_service/teams/$id': typeof SlugSettingsServiceTeamsIdRoute
   '/$slug/settings/_service/ticket-types/$id': typeof SlugSettingsServiceTicketTypesIdRoute
   '/$slug/settings/_personal/business-channels/': typeof SlugSettingsPersonalBusinessChannelsIndexRoute
@@ -628,6 +654,7 @@ export interface FileRouteTypes {
     | '/$slug/contacts/$id'
     | '/$slug/inbox/chat'
     | '/$slug/inbox/tickets'
+    | '/$slug/inbox/unread'
     | '/$slug/reports/business'
     | '/$slug/reports/internal'
     | '/$slug/reports/members'
@@ -641,6 +668,7 @@ export interface FileRouteTypes {
     | '/$slug/inbox/$id'
     | '/$slug/inbox/chat/$id'
     | '/$slug/inbox/tickets/$id'
+    | '/$slug/inbox/unread/$id'
     | '/$slug/settings/business-channels'
     | '/$slug/settings/profile'
     | '/$slug/settings/business'
@@ -661,6 +689,7 @@ export interface FileRouteTypes {
     | '/$slug/inbox/'
     | '/$slug/inbox/chat/'
     | '/$slug/inbox/tickets/'
+    | '/$slug/inbox/unread/'
     | '/$slug/settings/teams/$id'
     | '/$slug/settings/ticket-types/$id'
     | '/$slug/settings/business-channels/'
@@ -698,6 +727,7 @@ export interface FileRouteTypes {
     | '/$slug/inbox/$id'
     | '/$slug/inbox/chat/$id'
     | '/$slug/inbox/tickets/$id'
+    | '/$slug/inbox/unread/$id'
     | '/$slug/settings/profile'
     | '/$slug/settings/business-hours'
     | '/$slug/settings/macros'
@@ -711,6 +741,7 @@ export interface FileRouteTypes {
     | '/$slug/settings/translation'
     | '/$slug/inbox/chat'
     | '/$slug/inbox/tickets'
+    | '/$slug/inbox/unread'
     | '/$slug/settings/teams/$id'
     | '/$slug/settings/ticket-types/$id'
     | '/$slug/settings/business-channels'
@@ -742,6 +773,7 @@ export interface FileRouteTypes {
     | '/$slug/inbox/_conversations'
     | '/$slug/inbox/chat'
     | '/$slug/inbox/tickets'
+    | '/$slug/inbox/unread'
     | '/$slug/reports/business'
     | '/$slug/reports/internal'
     | '/$slug/reports/members'
@@ -758,6 +790,7 @@ export interface FileRouteTypes {
     | '/$slug/inbox/_conversations/$id'
     | '/$slug/inbox/chat/$id'
     | '/$slug/inbox/tickets/$id'
+    | '/$slug/inbox/unread/$id'
     | '/$slug/settings/_personal/business-channels'
     | '/$slug/settings/_personal/profile'
     | '/$slug/settings/_service/business'
@@ -778,6 +811,7 @@ export interface FileRouteTypes {
     | '/$slug/inbox/_conversations/'
     | '/$slug/inbox/chat/'
     | '/$slug/inbox/tickets/'
+    | '/$slug/inbox/unread/'
     | '/$slug/settings/_service/teams/$id'
     | '/$slug/settings/_service/ticket-types/$id'
     | '/$slug/settings/_personal/business-channels/'
@@ -909,6 +943,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SlugInboxTicketsRouteImport
       parentRoute: typeof SlugInboxRoute
     }
+    '/$slug/inbox/unread': {
+      id: '/$slug/inbox/unread'
+      path: '/unread'
+      fullPath: '/$slug/inbox/unread'
+      preLoaderRoute: typeof SlugInboxUnreadRouteImport
+      parentRoute: typeof SlugInboxRoute
+    }
     '/$slug/reports/': {
       id: '/$slug/reports/'
       path: '/'
@@ -1034,6 +1075,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/$slug/inbox/tickets/$id'
       preLoaderRoute: typeof SlugInboxTicketsIdRouteImport
       parentRoute: typeof SlugInboxTicketsRoute
+    }
+    '/$slug/inbox/unread/': {
+      id: '/$slug/inbox/unread/'
+      path: '/'
+      fullPath: '/$slug/inbox/unread/'
+      preLoaderRoute: typeof SlugInboxUnreadIndexRouteImport
+      parentRoute: typeof SlugInboxUnreadRoute
+    }
+    '/$slug/inbox/unread/$id': {
+      id: '/$slug/inbox/unread/$id'
+      path: '/$id'
+      fullPath: '/$slug/inbox/unread/$id'
+      preLoaderRoute: typeof SlugInboxUnreadIdRouteImport
+      parentRoute: typeof SlugInboxUnreadRoute
     }
     '/$slug/settings/_personal/business-channels': {
       id: '/$slug/settings/_personal/business-channels'
@@ -1319,16 +1374,32 @@ const SlugInboxTicketsRouteChildren: SlugInboxTicketsRouteChildren = {
 const SlugInboxTicketsRouteWithChildren =
   SlugInboxTicketsRoute._addFileChildren(SlugInboxTicketsRouteChildren)
 
+interface SlugInboxUnreadRouteChildren {
+  SlugInboxUnreadIdRoute: typeof SlugInboxUnreadIdRoute
+  SlugInboxUnreadIndexRoute: typeof SlugInboxUnreadIndexRoute
+}
+
+const SlugInboxUnreadRouteChildren: SlugInboxUnreadRouteChildren = {
+  SlugInboxUnreadIdRoute: SlugInboxUnreadIdRoute,
+  SlugInboxUnreadIndexRoute: SlugInboxUnreadIndexRoute,
+}
+
+const SlugInboxUnreadRouteWithChildren = SlugInboxUnreadRoute._addFileChildren(
+  SlugInboxUnreadRouteChildren,
+)
+
 interface SlugInboxRouteChildren {
   SlugInboxConversationsRoute: typeof SlugInboxConversationsRouteWithChildren
   SlugInboxChatRoute: typeof SlugInboxChatRouteWithChildren
   SlugInboxTicketsRoute: typeof SlugInboxTicketsRouteWithChildren
+  SlugInboxUnreadRoute: typeof SlugInboxUnreadRouteWithChildren
 }
 
 const SlugInboxRouteChildren: SlugInboxRouteChildren = {
   SlugInboxConversationsRoute: SlugInboxConversationsRouteWithChildren,
   SlugInboxChatRoute: SlugInboxChatRouteWithChildren,
   SlugInboxTicketsRoute: SlugInboxTicketsRouteWithChildren,
+  SlugInboxUnreadRoute: SlugInboxUnreadRouteWithChildren,
 }
 
 const SlugInboxRouteWithChildren = SlugInboxRoute._addFileChildren(

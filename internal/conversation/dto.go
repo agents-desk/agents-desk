@@ -56,6 +56,7 @@ type ConversationDTO struct {
 	PreviewRecalled     bool           `json:"preview_recalled,omitempty" doc:"最后一条消息是否已撤回"`
 	Unread              bool           `json:"unread" doc:"有我还没读到的消息或内部备注（不算我自己写的）"`
 	ReadSeq             int64          `json:"read_seq" doc:"我读到的位置：序号不大于它的项已读；会话页在它之后显示“新消息”分隔线"`
+	Muted               bool           `json:"muted" doc:"当前成员是否已将该会话设为静音免打扰"`
 	MentionedAt         *time.Time     `json:"mentioned_at,omitempty" doc:"最近一次 @ 我的时间，只在“@我”的列表中有"`
 	Rating              *Rating        `json:"rating,omitempty" doc:"客户最近一次的评价；没有评价过时为空"`
 	Tags                []tag.Summary  `json:"tags" doc:"会话上的标签"`
@@ -499,6 +500,10 @@ func toDTOs(ctx context.Context, db bun.IDB, sub identity.Subject, convs []Conve
 	if err != nil {
 		return nil, err
 	}
+	muted, err := mutedOf(ctx, db, sub, ids)
+	if err != nil {
+		return nil, err
+	}
 	for i, c := range convs {
 		tags := convTags[c.ID]
 		if tags == nil {
@@ -515,7 +520,7 @@ func toDTOs(ctx context.Context, db bun.IDB, sub identity.Subject, convs []Conve
 		d := ConversationDTO{
 			ID: c.ID, Kind: c.Kind, Audience: c.Audience, Status: c.Status, TeamID: c.TeamID, HandlingMode: mode, Priority: c.Priority, Language: c.Language,
 			WaitingSince: c.WaitingSince, SnoozedUntil: c.SnoozedUntil, FirstReplyAt: c.FirstReplyAt, ClosedAt: c.ClosedAt, SpamAt: c.SpamAt,
-			LastMessageAt: c.LastMessageAt, LastSeq: c.LastSeq, Unread: unread[c.ID], ReadSeq: readSeq[c.ID],
+			LastMessageAt: c.LastMessageAt, LastSeq: c.LastSeq, Unread: unread[c.ID], ReadSeq: readSeq[c.ID], Muted: muted[c.ID],
 			MentionedAt: c.MentionedAt, Rating: c.rating(), Tags: tags, Attributes: attrs, CreatedAt: c.CreatedAt,
 		}
 		if p := previews[c.ID]; p != nil {

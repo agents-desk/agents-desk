@@ -99,6 +99,7 @@ type TicketDTO struct {
 	LastSeq               int64                 `json:"last_seq"`
 	Unread                bool                  `json:"unread"`
 	ReadSeq               int64                 `json:"read_seq"`
+	Muted                 bool                  `json:"muted" doc:"当前成员是否已将该工单设为静音免打扰"`
 	Tags                  []tag.Summary         `json:"tags"`
 	Attributes            map[string]any        `json:"attributes"`
 	LinkedCount           int                   `json:"linked_count" doc:"工单关联的受影响对象总数（联系人与外部群之和）"`
@@ -205,6 +206,10 @@ func toTicketDTOs(ctx context.Context, db bun.IDB, sub identity.Subject, convs [
 	if err != nil {
 		return nil, err
 	}
+	muted, err := mutedOf(ctx, db, sub, ids)
+	if err != nil {
+		return nil, err
+	}
 	viewerLang, err := MemberLanguage(ctx, db, sub)
 	if err != nil {
 		return nil, err
@@ -261,6 +266,7 @@ func toTicketDTOs(ctx context.Context, db bun.IDB, sub identity.Subject, convs [
 			LastSeq:               c.LastSeq,
 			Unread:                unread[c.ID],
 			ReadSeq:               readSeq[c.ID],
+			Muted:                 muted[c.ID],
 			Tags:                  tags,
 			Attributes:            attrs,
 			LinkedCount:           linkedCounts[c.ID],

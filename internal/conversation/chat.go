@@ -107,6 +107,7 @@ type ChatDTO struct {
 	UnreadCount         int                  `json:"unread_count" doc:"未读消息条数"`
 	Unread              bool                 `json:"unread"`
 	ReadSeq             int64                `json:"read_seq"`
+	Muted               bool                 `json:"muted" doc:"当前成员是否已将该聊天设为静音免打扰"`
 	CreatedBy           *string              `json:"created_by,omitempty"`
 	CreatedAt           time.Time            `json:"created_at"`
 	UpdatedAt           time.Time            `json:"updated_at"`
@@ -356,6 +357,10 @@ func toChatDTOs(ctx context.Context, db bun.IDB, files *filesystem.Service, sub 
 	if err != nil {
 		return nil, err
 	}
+	muted, err := mutedOf(ctx, db, sub, ids)
+	if err != nil {
+		return nil, err
+	}
 
 	toPartDTO := func(p Participant) ChatParticipantDTO {
 		switch p.Type {
@@ -408,6 +413,7 @@ func toChatDTOs(ctx context.Context, db bun.IDB, files *filesystem.Service, sub 
 			UnreadCount:      uCount,
 			Unread:           uCount > 0,
 			ReadSeq:          readSeq[c.ID],
+			Muted:            muted[c.ID],
 			CreatedBy:        m.CreatedBy,
 			CreatedAt:        c.CreatedAt,
 			UpdatedAt:        c.UpdatedAt,

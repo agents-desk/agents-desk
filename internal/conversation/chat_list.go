@@ -14,6 +14,7 @@ import (
 	"github.com/go-tenon/tenon/v2/search/gse"
 
 	"agents-desk/internal/auth"
+	"agents-desk/internal/channel"
 	"agents-desk/internal/member"
 )
 
@@ -250,12 +251,24 @@ func (a *GetChat) HTTP(ctx context.Context, in *IDInput) (*ChatOutput, error) {
 	return &ChatOutput{Body: *dto}, nil
 }
 
-// ChatUnreadDTO 是成员在工作区内的聊天未读汇总，用于二级导航的内部聊天与商务沟通未读数。
+// ChatChannelUnreadDTO 是单个商务渠道的未读会话统计，用于在二级导航的对应 Telegram 个人号、商务链接或协作商务渠道上直接展示未读数。
+type ChatChannelUnreadDTO struct {
+	ChannelID   string       `json:"channel_id"`
+	ChannelName string       `json:"channel_name"`
+	ChannelKind channel.Kind `json:"channel_kind"`
+	UnreadChats int          `json:"unread_chats" doc:"该商务渠道中有未读消息的会话数（排除已静音且无未读 @我）"`
+	Owned       bool         `json:"owned" doc:"是否为当前成员自己的个人商务渠道；false 表示作为协作成员参与的外部商务渠道"`
+}
+
+// ChatUnreadDTO 是成员在工作区内的聊天未读汇总，用于二级导航的内部聊天与各商务渠道未读会话数。
 type ChatUnreadDTO struct {
-	UnreadChats            int `json:"unread_chats" doc:"包含未读消息的聊天会话总数"`
-	UnreadMessages         int `json:"unread_messages" doc:"未读消息总条数"`
-	InternalUnreadMessages int `json:"internal_unread_messages" doc:"内部聊天未读消息条数"`
-	ExternalUnreadMessages int `json:"external_unread_messages" doc:"商务沟通未读消息条数"`
+	UnreadChats            int                    `json:"unread_chats" doc:"包含未读消息的聊天会话总数（排除已静音且无未读 @我）"`
+	InternalUnreadChats    int                    `json:"internal_unread_chats" doc:"内部聊天中有未读消息的会话数（排除已静音且无未读 @我）"`
+	ExternalUnreadChats    int                    `json:"external_unread_chats" doc:"商务沟通中有未读消息的会话数（排除已静音且无未读 @我）"`
+	UnreadMessages         int                    `json:"unread_messages" doc:"未读消息总条数（排除已静音且无未读 @我 的会话）"`
+	InternalUnreadMessages int                    `json:"internal_unread_messages" doc:"内部聊天未读消息条数（排除已静音且无未读 @我 的会话）"`
+	ExternalUnreadMessages int                    `json:"external_unread_messages" doc:"商务沟通未读消息条数（排除已静音且无未读 @我 的会话）"`
+	Channels               []ChatChannelUnreadDTO `json:"channels" nullable:"false" doc:"当前成员参与的外部商务渠道及其未读会话数"`
 }
 
 // ChatUnreadOutput 是聊天未读汇总响应。
@@ -271,17 +284,29 @@ type GetChatUnread struct {
 // NewGetChatUnread 返回聊天未读统计动作。
 func NewGetChatUnread(db *bun.DB) *GetChatUnread { return &GetChatUnread{db: db} }
 
-// Handle 返回成员 sub 参与的聊天中的未读会话数和未读消息总数（含内部与商务分组统计）。
+// Handle 返回成员 sub 参与的聊天中的未读会话数、未读消息数以及各商务渠道的未读会话数（已静音且无未读 @我 的会话不计入）。
 func (a *GetChatUnread) Handle(ctx context.Context, sub identity.Subject) (*ChatUnreadDTO, error) {
 	if err := authorize(sub, auth.ConversationsRead); err != nil {
 		return nil, err
 	}
+	out := ChatUnreadDTO{Channels: []ChatChannelUnreadDTO{}}
 	if sub.Type != member.Type {
-		return &ChatUnreadDTO{}, nil
+		return &out, nil
 	}
-	var out ChatUnreadDTO
+
+	const activeChatMuteFilter = `(
+		cmute.conversation_id IS NULL
+		OR EXISTS (
+			SELECT 1 FROM conversation_mentions m
+			WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id AND m.member_id = ?
+				AND m.seq > coalesce(r.last_read_seq, 0)
+		)
+	)`
+
 	err := a.db.NewRaw(`SELECT
 			count(DISTINCT t.conversation_id) AS unread_chats,
+			count(DISTINCT t.conversation_id) FILTER (WHERE ch.scope = ?) AS internal_unread_chats,
+			count(DISTINCT t.conversation_id) FILTER (WHERE ch.scope = ?) AS external_unread_chats,
 			count(*) AS unread_messages,
 			count(*) FILTER (WHERE ch.scope = ?) AS internal_unread_messages,
 			count(*) FILTER (WHERE ch.scope = ?) AS external_unread_messages
@@ -290,13 +315,72 @@ func (a *GetChatUnread) Handle(ctx context.Context, sub identity.Subject) (*Chat
 		JOIN chats ch ON ch.conversation_id = c.id
 		JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.participant_type = ? AND cp.participant_id = ? AND cp.left_at IS NULL
 		LEFT JOIN conversation_reads r ON r.conversation_id = c.id AND r.member_id = ?
+		LEFT JOIN conversation_mutes cmute ON cmute.conversation_id = c.id AND cmute.member_id = ?
 		WHERE c.tenant_id = ? AND c.kind = ? AND t.kind IN (?, ?) AND t.actor_type <> ?
 			AND NOT (t.actor_type = ? AND t.actor_id = ?)
-			AND t.seq > coalesce(r.last_read_seq, 0)`,
-		ChatInternal, ChatExternal, MemberActor, sub.ID, sub.ID, sub.Tenant, Chat, Message, Note, SystemActor, MemberActor, sub.ID).
-		Scan(ctx, &out.UnreadChats, &out.UnreadMessages, &out.InternalUnreadMessages, &out.ExternalUnreadMessages)
+			AND t.seq > coalesce(r.last_read_seq, 0)
+			AND `+activeChatMuteFilter,
+		ChatInternal, ChatExternal, ChatInternal, ChatExternal,
+		MemberActor, sub.ID, sub.ID, sub.ID,
+		sub.Tenant, Chat, Message, Note, SystemActor, MemberActor, sub.ID,
+		sub.ID,
+	).Scan(ctx,
+		&out.UnreadChats, &out.InternalUnreadChats, &out.ExternalUnreadChats,
+		&out.UnreadMessages, &out.InternalUnreadMessages, &out.ExternalUnreadMessages,
+	)
 	if err != nil {
 		return nil, errors.Wrap(err, "count chat unread summary")
+	}
+
+	var chRows []struct {
+		ChannelID   string       `bun:"channel_id"`
+		ChannelName string       `bun:"channel_name"`
+		ChannelKind channel.Kind `bun:"channel_kind"`
+		UnreadChats int          `bun:"unread_chats"`
+		Owned       bool         `bun:"owned"`
+	}
+	err = a.db.NewRaw(`SELECT
+			chan.id AS channel_id,
+			chan.name AS channel_name,
+			chan.kind AS channel_kind,
+			(chan.owner_member_id = ?) AS owned,
+			count(DISTINCT c.id) FILTER (WHERE
+				c.last_seq > coalesce(r.last_read_seq, 0)
+				AND `+activeChatMuteFilter+`
+				AND EXISTS (
+					SELECT 1 FROM timeline_items t
+					WHERE t.conversation_id = c.id
+						AND t.seq > coalesce(r.last_read_seq, 0)
+						AND t.kind IN (?, ?)
+						AND t.actor_type <> ?
+						AND NOT (t.actor_type = ? AND t.actor_id = ?)
+				)
+			) AS unread_chats
+		FROM conversations c
+		JOIN chats ch ON ch.conversation_id = c.id AND ch.scope = ? AND ch.channel_id IS NOT NULL
+		JOIN channels chan ON chan.id = ch.channel_id AND chan.tenant_id = c.tenant_id
+		JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.participant_type = ? AND cp.participant_id = ? AND cp.left_at IS NULL
+		LEFT JOIN conversation_reads r ON r.conversation_id = c.id AND r.member_id = ?
+		LEFT JOIN conversation_mutes cmute ON cmute.conversation_id = c.id AND cmute.member_id = ?
+		WHERE c.tenant_id = ? AND c.kind = ?
+		GROUP BY chan.id, chan.name, chan.kind, chan.owner_member_id
+		ORDER BY chan.name ASC, chan.id ASC`,
+		sub.ID, sub.ID,
+		Message, Note, SystemActor, MemberActor, sub.ID,
+		ChatExternal, MemberActor, sub.ID, sub.ID, sub.ID,
+		sub.Tenant, Chat,
+	).Scan(ctx, &chRows)
+	if err != nil {
+		return nil, errors.Wrap(err, "count chat unread by channel")
+	}
+	for _, r := range chRows {
+		out.Channels = append(out.Channels, ChatChannelUnreadDTO{
+			ChannelID:   r.ChannelID,
+			ChannelName: r.ChannelName,
+			ChannelKind: r.ChannelKind,
+			UnreadChats: r.UnreadChats,
+			Owned:       r.Owned,
+		})
 	}
 	return &out, nil
 }
