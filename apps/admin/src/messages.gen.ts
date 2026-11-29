@@ -73,11 +73,25 @@ export const messages = {
     "model.embedding_label": "Embedding",
     "model.fast_router_description": "Low-latency model for intent routing and quick classification",
     "model.fast_router_label": "Fast router",
+    "model.fetch_models": "Fetch models",
+    "model.fetch_models_badge": "{{.count}} loaded",
+    "model.fetch_models_empty": "Gateway responded ({{.ms}} ms), but returned no models.",
+    "model.fetch_models_failed": "Failed to fetch models ({{.ms}} ms)",
+    "model.fetch_models_ok": "Loaded {{.count}} model(s) from the gateway ({{.ms}} ms). Pick from the suggestions below.",
     "model.gateway_description": "All model capabilities are routed through this OpenAI-compatible gateway (such as OmiRouter). The base URL usually ends with /v1.",
     "model.gateway_title": "Unified Model Gateway",
+    "model.models_description": "Set logical model names in the gateway per call type; leave empty to disable. You can test draft values before saving.",
     "model.models_title": "Models by Call Type",
     "model.rerank_description": "Semantically reranks retrieved knowledge base candidates",
     "model.rerank_label": "Rerank",
+    "model.test_action": "Test",
+    "model.test_all": "Test all configured",
+    "model.test_all_partial_failed": "Batch test finished: {{.passed}} passed, {{.failed}} failed",
+    "model.test_all_passed": "All {{.total}} model(s) passed",
+    "model.test_failed": "Failed",
+    "model.test_request_id": "Request ID: {{.id}}",
+    "model.test_single_failed": "{{.label}} failed ({{.ms}} ms)",
+    "model.test_single_passed": "{{.label}} passed ({{.ms}} ms)",
     "model.transcribe_description": "Transcribes customer voice messages into text",
     "model.transcribe_label": "Transcribe",
     "model.translation_description": "Translates text between languages and detects the source language and script",
@@ -224,11 +238,25 @@ export const messages = {
     "model.embedding_label": "向量化",
     "model.fast_router_description": "用于意图分流与快速分类决策的低延迟模型",
     "model.fast_router_label": "快速路由",
+    "model.fetch_models": "拉取模型列表",
+    "model.fetch_models_badge": "已加载 {{.count}} 个模型",
+    "model.fetch_models_empty": "网关连接正常（{{.ms}} ms），但未返回任何可用模型。",
+    "model.fetch_models_failed": "拉取模型列表失败（{{.ms}} ms）",
+    "model.fetch_models_ok": "已从网关拉取 {{.count}} 个可用模型（{{.ms}} ms），可在下方输入框直接选择。",
     "model.gateway_description": "所有模型能力统一经此 OpenAI 兼容网关（如 OmiRouter）调用，地址通常以 /v1 结尾。",
     "model.gateway_title": "统一模型网关",
+    "model.models_description": "按业务调用类型指定网关中的逻辑模型名，留空表示不启用。修改后无需先保存即可直接测试。",
     "model.models_title": "各调用类型模型",
     "model.rerank_description": "对检索候选知识分片进行语义重排序的模型",
     "model.rerank_label": "重排",
+    "model.test_action": "测试",
+    "model.test_all": "测试全部已填模型",
+    "model.test_all_partial_failed": "批量测试完成：{{.passed}} 通过，{{.failed}} 失败",
+    "model.test_all_passed": "全部 {{.total}} 个模型测试通过",
+    "model.test_failed": "失败",
+    "model.test_request_id": "请求 ID：{{.id}}",
+    "model.test_single_failed": "{{.label}}测试失败（{{.ms}} ms）",
+    "model.test_single_passed": "{{.label}}测试通过（{{.ms}} ms）",
     "model.transcribe_description": "将客户语音消息转写为文本的模型",
     "model.transcribe_label": "语音识别",
     "model.translation_description": "在不同语言之间互译文本，同时识别原文的语言和书写方式",
@@ -378,11 +406,25 @@ export type MessageId =
   | "model.embedding_label"
   | "model.fast_router_description"
   | "model.fast_router_label"
+  | "model.fetch_models"
+  | "model.fetch_models_badge"
+  | "model.fetch_models_empty"
+  | "model.fetch_models_failed"
+  | "model.fetch_models_ok"
   | "model.gateway_description"
   | "model.gateway_title"
+  | "model.models_description"
   | "model.models_title"
   | "model.rerank_description"
   | "model.rerank_label"
+  | "model.test_action"
+  | "model.test_all"
+  | "model.test_all_partial_failed"
+  | "model.test_all_passed"
+  | "model.test_failed"
+  | "model.test_request_id"
+  | "model.test_single_failed"
+  | "model.test_single_passed"
   | "model.transcribe_description"
   | "model.transcribe_label"
   | "model.translation_description"
