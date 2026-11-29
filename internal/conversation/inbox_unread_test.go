@@ -47,7 +47,7 @@ func TestGetInboxUnread(t *testing.T) {
 	sysA := identity.Subject{Type: identity.System, ID: "test", Tenant: alpha.ID}
 	sysB := identity.Subject{Type: identity.System, ID: "test", Tenant: beta.ID}
 
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", alpha.ID)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", alpha.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func TestUnifiedUnreadMuteAndBusinessChannels(t *testing.T) {
 		t.Fatal(err)
 	}
 	sysA := identity.Subject{Type: identity.System, ID: "test", Tenant: alpha.ID}
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", alpha.ID)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", alpha.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

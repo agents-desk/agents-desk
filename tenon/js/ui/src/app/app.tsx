@@ -372,10 +372,12 @@ export function createApp<TRouteTree extends AnyRoute>(options: AppOptions<TRout
   }
 
   // 登录、退出、切换身份：清空缓存，重新运行守卫（例如退出后离开受保护的页面）。
-  // 仅在浏览器中订阅共享 session，SSR 每次请求是无状态的短生命周期渲染。
+  // 切换界面语言：使查询缓存失效，让依赖 Accept-Language 的后端接口按新语言静默重新拉取。
+  // 仅在浏览器中订阅共享 session 与 i18n，SSR 每次请求是无状态的短生命周期渲染。
   if (typeof window !== "undefined") {
     unsubscribes.push(clearOnIdentityChange(session, queryClient))
     unsubscribes.push(session.subscribe(() => void router.invalidate()))
+    unsubscribes.push(app.i18n.subscribe(() => void queryClient.invalidateQueries()))
   }
   return app
 }

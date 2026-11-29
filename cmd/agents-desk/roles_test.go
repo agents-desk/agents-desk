@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -178,7 +179,7 @@ func TestRoles(t *testing.T) {
 	}
 
 	// 主管理员和别的工作区的角色：读、改、删都当作不存在
-	ownerRole, err := env.Roles.RoleByName(ctx, "owner", "")
+	ownerRole, err := env.Roles.RoleByCode(ctx, "owner", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,4 +194,124 @@ func TestRoles(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestPresetRolesI18nAndCopyOnEdit 验证初始角色按 Accept-Language 动态翻译，以及 Copy-on-Edit 行为：
+// 只调整权限而不改名称/说明时继续随语言翻译；主动改名后以自定义名称为准，未改动的说明仍保持动态翻译。
+func TestPresetRolesI18nAndCopyOnEdit(t *testing.T) {
+	t.Parallel()
+	env := apptest.New(t)
+	ctx := context.Background()
+	tokens := apitoken.Config{Lifetime: time.Hour, IdleTimeout: time.Hour}
+	a := &App{
+		cfg: config.Default[Config](), db: env.DB, roles: env.Roles,
+		adminLogins: env.AdminLogins, adminTokens: apitoken.NewStore(env.DB, tokens),
+		memberLogins: env.MemberLogins, memberTokens: apitoken.NewStore(env.DB, tokens),
+		llmSettings: llm.NewGroup(env.DB, env.Crypt), files: env.Files, localDisk: env.Disk,
+	}
+	h := a.routes(nil)
+
+	create := tenant.NewCreate(env.DB, env.Roles, env.MemberLogins, tenant.Addresses{})
+	if _, err := create.Handle(ctx, apptest.Admin, tenant.CreateParams{
+		Name: "Alpha", Slug: "alpha", OwnerEmail: "owner@alpha.com", OwnerName: "Owner", OwnerPassword: "password",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner := call(h, "POST", "/api/auth/login", `{"email":"owner@alpha.com","password":"password"}`, nil).cookie
+
+	callLang := func(lang, method, path, body string) response {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("Accept-Language", lang)
+		req.AddCookie(owner)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		var problem struct {
+			Code string `json:"code"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &problem)
+		return response{status: rec.Code, code: problem.Code, body: rec.Body.String()}
+	}
+	type roleItem struct {
+		ID          string   `json:"id"`
+		Name        string   `json:"name"`
+		Description string   `json:"description"`
+		Permissions []string `json:"permissions"`
+	}
+
+	// 英文请求：返回 Admin 与 Agent 以及英文说明，成员列表中的角色名同步为英文。
+	r := callLang("en", "GET", "/t/alpha/api/roles", "")
+	var enList struct{ Items []roleItem }
+	if err := json.Unmarshal([]byte(r.body), &enList); err != nil || len(enList.Items) != 2 {
+		t.Fatalf("英文角色列表：%d %s", r.status, r.body)
+	}
+	if enList.Items[0].Name != "Admin" || enList.Items[1].Name != "Agent" {
+		t.Fatalf("英文角色名称 = [%q, %q]，期望 [Admin, Agent]", enList.Items[0].Name, enList.Items[1].Name)
+	}
+	if !strings.Contains(enList.Items[0].Description, "workspace settings") || !strings.Contains(enList.Items[1].Description, "team inboxes") {
+		t.Fatalf("英文角色说明异常：%+v", enList.Items)
+	}
+	agentID := enList.Items[1].ID
+	agentDescEn := enList.Items[1].Description
+
+	// 在英文下添加一名使用 Agent 角色的成员，英文下看到 Owner / Agent，中文下看到 主管理员 / 坐席。
+	if r := callLang("en", "POST", "/t/alpha/api/members", `{"email":"ag@alpha.com","name":"Alice","password":"password","role_id":"`+agentID+`"}`); r.status != http.StatusCreated {
+		t.Fatalf("添加坐席：%d %s", r.status, r.body)
+	}
+	var enMembers struct {
+		Items []struct {
+			Email    string `json:"email"`
+			RoleName string `json:"role_name"`
+		}
+	}
+	_ = json.Unmarshal([]byte(callLang("en", "GET", "/t/alpha/api/members", "").body), &enMembers)
+	roleByEmail := map[string]string{}
+	for _, m := range enMembers.Items {
+		roleByEmail[m.Email] = m.RoleName
+	}
+	if roleByEmail["owner@alpha.com"] != "Owner" || roleByEmail["ag@alpha.com"] != "Agent" {
+		t.Fatalf("英文成员列表角色名：%v", roleByEmail)
+	}
+
+	// 在英文下仅增加一条权限（未改名称和说明）：Copy-on-Edit 保持底层 name/description 为空，切回中文仍展示“坐席”和中文说明。
+	updBody := `{"name":"Agent","description":` + mustJSON(t, agentDescEn) + `,"conversation_scope":"team","permissions":["reports:read"]}`
+	if r := callLang("en", "PUT", "/t/alpha/api/roles/"+agentID, updBody); r.status != http.StatusOK {
+		t.Fatalf("英文修改权限：%d %s", r.status, r.body)
+	}
+	var zhAfterPerm roleItem
+	_ = json.Unmarshal([]byte(callLang("zh-CN", "GET", "/t/alpha/api/roles/"+agentID, "").body), &zhAfterPerm)
+	if zhAfterPerm.Name != "坐席" || !strings.Contains(zhAfterPerm.Description, "所在团队收件箱") || len(zhAfterPerm.Permissions) != 1 {
+		t.Fatalf("仅改权限后中文展示应保持动态翻译：%+v", zhAfterPerm)
+	}
+
+	// 在英文下试图新建同名 "Agent" 角色，被展示名查重拦截。
+	if r := callLang("en", "POST", "/t/alpha/api/roles", `{"name":"Agent","description":"","conversation_scope":"team","permissions":[]}`); r.code != "role.name_taken" {
+		t.Fatalf("英文新建重名 Agent 应拒绝：%d %s", r.status, r.body)
+	}
+
+	// 主动把名称改为自定义值 "VIP专员"（说明不改）：中英文下名称均展示 "VIP专员"，说明仍按语言动态翻译。
+	renameBody := `{"name":"VIP专员","description":` + mustJSON(t, agentDescEn) + `,"conversation_scope":"team","permissions":["reports:read"]}`
+	if r := callLang("en", "PUT", "/t/alpha/api/roles/"+agentID, renameBody); r.status != http.StatusOK {
+		t.Fatalf("自定义改名：%d %s", r.status, r.body)
+	}
+	var enRenamed, zhRenamed roleItem
+	_ = json.Unmarshal([]byte(callLang("en", "GET", "/t/alpha/api/roles/"+agentID, "").body), &enRenamed)
+	_ = json.Unmarshal([]byte(callLang("zh-CN", "GET", "/t/alpha/api/roles/"+agentID, "").body), &zhRenamed)
+	if enRenamed.Name != "VIP专员" || zhRenamed.Name != "VIP专员" {
+		t.Fatalf("改名后应固定为自定义名称：en=%+v zh=%+v", enRenamed, zhRenamed)
+	}
+	if enRenamed.Description != agentDescEn || !strings.Contains(zhRenamed.Description, "所在团队收件箱") {
+		t.Fatalf("未改说明时仍应按语言动态翻译：en=%+v zh=%+v", enRenamed, zhRenamed)
+	}
+}
+
+// mustJSON 将 v 编码为 JSON 字符串，供测试构造请求体。
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

@@ -47,7 +47,7 @@ func (a *Delete) Handle(ctx context.Context, sub identity.Subject, id string) er
 			return err
 		}
 		return activity.Record(ctx, tx, sub, activity.Activity{
-			Event: "role.deleted", TargetType: "role", TargetID: id, Properties: map[string]any{"name": r.Name},
+			Event: "role.deleted", TargetType: "role", TargetID: id, Properties: map[string]any{"name": DisplayName(ctx, r)},
 		})
 	})
 }

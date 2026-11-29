@@ -77,7 +77,7 @@ func (a *ChangeRole) Handle(ctx context.Context, sub identity.Subject, id, roleI
 		}
 		return activity.Record(ctx, tx, sub, activity.Activity{
 			Event: "member.role_changed", TargetType: string(Type), TargetID: id,
-			Properties: map[string]any{"from": current.Name, "to": next.Name, "from_id": current.ID, "to_id": next.ID},
+			Properties: map[string]any{"from": RoleName(ctx, current), "to": RoleName(ctx, next), "from_id": current.ID, "to_id": next.ID},
 		})
 	})
 	if err != nil {

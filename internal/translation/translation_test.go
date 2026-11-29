@@ -197,19 +197,13 @@ func setup(t *testing.T, configured bool) fixture {
 	if _, err := env.DB.NewRaw("UPDATE members SET language = 'zh-CN' WHERE id = ?", tn.OwnerID).Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// 第二位成员的语言是英文：收到的消息翻译成中文和英文
-	roles, err := env.Roles.Roles(ctx, tn.ID)
+	// 第二位成员的语言是英文：收到的消息翻译成中文和英文，赋予管理员角色以便看到全部会话并接收补译推送
+	adminRole, err := env.Roles.RoleByCode(ctx, "admin", tn.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var roleID string
-	for _, r := range roles {
-		if r.Tenant == tn.ID {
-			roleID = r.ID
-		}
-	}
 	if _, err := member.NewAdd(env.DB, env.Roles, env.MemberLogins, env.Files).Handle(ctx, owner, member.AddParams{
-		Email: "en@alpha.com", Name: "en", Password: "password", RoleID: roleID,
+		Email: "en@alpha.com", Name: "en", Password: "password", RoleID: adminRole.ID,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -713,16 +707,11 @@ func TestPrimaryLanguages(t *testing.T) {
 	f.down.Hub = hub
 	f.down.Roles = f.env.Roles
 
-	roles, err := f.env.Roles.Roles(ctx, f.system.Tenant)
+	adminRole, err := f.env.Roles.RoleByCode(ctx, "admin", f.system.Tenant)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var roleID string
-	for _, r := range roles {
-		if r.Tenant == f.system.Tenant {
-			roleID = r.ID
-		}
-	}
+	roleID := adminRole.ID
 	addZH := func(name string) {
 		t.Helper()
 		if _, err := member.NewAdd(f.env.DB, f.env.Roles, f.env.MemberLogins, f.env.Files).Handle(ctx, f.agent, member.AddParams{

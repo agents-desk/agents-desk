@@ -149,7 +149,8 @@ owner, err := roles.EnsureRole(ctx, Owner)
 `roles` 是 `authz.Store`，这段代码在入口打开依赖的函数中执行一次。
 
 - 重复调用、多个实例同时启动都是安全的。预置角色以代码为准，在界面中的修改在下一次启动时被改回，界面中把它显示为只读。
-- 不在迁移中写固定的角色 ID：`owner.ID` 交给需要它的业务动作，或者用到时调用 `roles.RoleByName(ctx, "owner", "")`。
+- 预置或默认模板角色设置稳定标识 `Code`（如 `owner`、`admin`、`agent`），`Name` 与 `Description` 可留空由应用按 `Code` 本地化展示；代码中用 `roles.RoleByCode(ctx, "owner", "")` 引用，不在迁移中写固定 ID。
+- 允许租户自由改名、调整权限或删除的初始角色用 `SeedRole` 创建：按 `(tenant, code)` 幂等初始化，已存在时不覆盖租户修改；租户只改权限时保持 `Name` 为空继续随语言翻译，改名后以自定义名称为准。
 - 只在开发和演示时需要的角色和分配写在[填充数据](../database/migrations.md#seeding)的命令中。
 
 <a id="resolving-permissions"></a>

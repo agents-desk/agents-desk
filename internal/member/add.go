@@ -146,7 +146,7 @@ func (a *Add) Handle(ctx context.Context, sub identity.Subject, p AddParams) (*T
 			}
 			msg, err := a.opts.Templates.Render(renderCtx, "member_invite", map[string]any{
 				"TenantName":        tRow.Name,
-				"RoleName":          assigned.Name,
+				"RoleName":          RoleName(renderCtx, assigned),
 				"MemberName":        m.Name,
 				"LoginURL":          loginURL,
 				"GeneratedPassword": generatedPassword,
@@ -161,7 +161,7 @@ func (a *Add) Handle(ctx context.Context, sub identity.Subject, p AddParams) (*T
 		}
 		return activity.Record(ctx, tx, sub, activity.Activity{
 			Event: "member.added", TargetType: string(Type), TargetID: m.ID,
-			Properties: map[string]any{"role_id": assigned.ID, "role": assigned.Name},
+			Properties: map[string]any{"role_id": assigned.ID, "role": RoleName(ctx, assigned)},
 		})
 	})
 	if err != nil {

@@ -1,6 +1,7 @@
 package role
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -38,7 +39,10 @@ func (a *List) Handle(ctx context.Context, sub identity.Subject, in *ListInput) 
 	}
 	name := strings.ToLower(strings.TrimSpace(in.Name))
 	all = slices.DeleteFunc(all, func(r authz.Role) bool {
-		return r.Tenant != sub.Tenant || !strings.Contains(strings.ToLower(r.Name), name)
+		return r.Tenant != sub.Tenant || !strings.Contains(strings.ToLower(DisplayName(ctx, r)), name)
+	})
+	slices.SortFunc(all, func(a, b authz.Role) int {
+		return cmp.Or(cmp.Compare(DisplayName(ctx, a), DisplayName(ctx, b)), cmp.Compare(a.ID, b.ID))
 	})
 	counts, err := a.roles.RoleMemberCounts(ctx, sub.Tenant)
 	if err != nil {
@@ -48,7 +52,7 @@ func (a *List) Handle(ctx context.Context, sub identity.Subject, in *ListInput) 
 	all = all[min(in.Offset(), total):min(in.Offset()+in.Limit(), total)]
 	items := make([]RoleDTO, len(all))
 	for i, r := range all {
-		items[i] = toDTO(r, counts[r.ID])
+		items[i] = toDTO(ctx, r, counts[r.ID])
 	}
 	p := page.NewOffset(items, in.OffsetParams, total)
 	return &p, nil

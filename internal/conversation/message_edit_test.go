@@ -33,7 +33,7 @@ func TestEditMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	sys := identity.Subject{Type: identity.System, ID: "test", Tenant: tn.ID}
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", tn.ID)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", tn.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestEditPreviewSyncOnEditSinkAndChatExternalNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	sys := identity.Subject{Type: identity.System, ID: "test", Tenant: tn.ID}
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", tn.ID)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", tn.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

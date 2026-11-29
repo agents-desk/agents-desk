@@ -42,7 +42,7 @@ func TestBusinessPolicyAndGovernance(t *testing.T) {
 	}
 
 	// 在 alpha 新增一名协作成员
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", alpha.ID)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", alpha.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

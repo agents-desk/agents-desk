@@ -292,7 +292,7 @@ func TestTelegramPersonalAccountFullFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	sysAlpha := identity.Subject{Type: identity.System, ID: "test", Tenant: alpha.ID}
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", alpha.ID)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", alpha.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

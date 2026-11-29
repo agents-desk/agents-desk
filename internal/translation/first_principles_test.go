@@ -52,13 +52,11 @@ func TestTicketMetaAndWidgetTranslation(t *testing.T) {
 	}
 
 	// 印度代理（ui_language=en, language=hi-Latn）创建客户可见工单
-	roles, _ := f.env.Roles.Roles(ctx, f.system.Tenant)
-	var roleID string
-	for _, r := range roles {
-		if r.Tenant == f.system.Tenant {
-			roleID = r.ID
-		}
+	adminRole, err := f.env.Roles.RoleByCode(ctx, "admin", f.system.Tenant)
+	if err != nil {
+		t.Fatal(err)
 	}
+	roleID := adminRole.ID
 	inAgent, err := member.NewAdd(f.env.DB, f.env.Roles, f.env.MemberLogins, f.env.Files).Handle(ctx, f.agent, member.AddParams{
 		Email: "agent-in@alpha.com", Name: "Rahul", Password: "password", Language: "hi-Latn", RoleID: roleID,
 	})
@@ -138,13 +136,11 @@ func TestInternalAudienceSymmetryAndPretranslate(t *testing.T) {
 	ctx := context.Background()
 	f := setup(t, true)
 
-	roles, _ := f.env.Roles.Roles(ctx, f.system.Tenant)
-	var roleID string
-	for _, r := range roles {
-		if r.Tenant == f.system.Tenant {
-			roleID = r.ID
-		}
+	adminRole, err := f.env.Roles.RoleByCode(ctx, "admin", f.system.Tenant)
+	if err != nil {
+		t.Fatal(err)
 	}
+	roleID := adminRole.ID
 	addMember := func(email, name, lang string) identity.Subject {
 		m, err := member.NewAdd(f.env.DB, f.env.Roles, f.env.MemberLogins, f.env.Files).Handle(ctx, f.agent, member.AddParams{
 			Email: email, Name: name, Password: "password", Language: lang, RoleID: roleID,

@@ -65,13 +65,17 @@ func TestCreateMakesOwnerAccountAndRole(t *testing.T) {
 	if got := rolesOf(t, env, out.Subject.Ref(), ten.ID); !slices.Equal(got, []string{auth.Owner.Name}) {
 		t.Fatalf("主管理员的角色：%v", got)
 	}
-	// 新建工作区时创建初始角色“管理员”“坐席”
-	var initial []string
-	if err := env.DB.NewRaw("SELECT name FROM authz_roles WHERE tenant = ? ORDER BY name", ten.ID).Scan(ctx, &initial); err != nil {
+	// 新建工作区时按稳定标识初始化默认角色 admin、agent，名称与说明留空供按语言本地化展示
+	var initial []struct {
+		Code        string `bun:"code"`
+		Name        string `bun:"name"`
+		Description string `bun:"description"`
+	}
+	if err := env.DB.NewRaw("SELECT code, name, description FROM authz_roles WHERE tenant = ? ORDER BY code", ten.ID).Scan(ctx, &initial); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(initial, []string{"坐席", "管理员"}) {
-		t.Fatalf("初始角色：%v", initial)
+	if len(initial) != 2 || initial[0].Code != "admin" || initial[1].Code != "agent" || initial[0].Name != "" || initial[1].Name != "" || initial[0].Description != "" || initial[1].Description != "" {
+		t.Fatalf("初始角色：%+v", initial)
 	}
 	if addr.URL(ten) != "https://desk.example.com/app/acme/" {
 		t.Fatalf("地址：%s", addr.URL(ten))

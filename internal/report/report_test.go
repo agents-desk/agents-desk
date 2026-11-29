@@ -56,7 +56,7 @@ func TestReportsAggregationAndIsolation(t *testing.T) {
 	betaSys := identity.Subject{Type: identity.System, ID: "test", Tenant: beta.ID}
 
 	// 在 alpha 中添加两位坐席：agentA（随后移出工作区验证历史保留）和 agentB（保留在职）
-	agentRole, err := env.Roles.RoleByName(ctx, "坐席", alpha.ID)
+	agentRole, err := env.Roles.RoleByCode(ctx, "agent", alpha.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
