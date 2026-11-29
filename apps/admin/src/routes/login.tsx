@@ -1,6 +1,6 @@
 import { Anchor, Box, Divider, Group } from "@mantine/core"
 import { useQuery } from "@tanstack/react-query"
-import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createFileRoute } from "@tanstack/react-router"
 import { host } from "@go-tenon/host"
 import {
   BrowserSignIn,
@@ -11,7 +11,8 @@ import {
   LanguageMenu,
   type LanguageOption,
   LoginForm,
-  safeRedirect,
+  loginSearch,
+  redirectIfSignedIn,
   useFavicon,
   useLanguage,
   useT,
@@ -28,17 +29,8 @@ const ADMIN_LANGUAGES: LanguageOption[] = [
 ]
 
 export const Route = createFileRoute("/login")({
-  // ?redirect= 是登录前想去的页面
-  validateSearch: (search: Record<string, unknown>): { redirect?: string } => ({
-    redirect: typeof search.redirect === "string" ? search.redirect : undefined,
-  }),
-  beforeLoad: async ({ context, search }) => {
-    await context.app.ready()
-    if (context.app.signedIn()) {
-      const target = safeRedirect(search.redirect, "/")
-      throw redirect({ href: target.startsWith(context.app.loginPath) ? "/" : target })
-    }
-  },
+  validateSearch: loginSearch,
+  beforeLoad: redirectIfSignedIn,
   component: Login,
 })
 

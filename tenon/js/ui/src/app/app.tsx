@@ -33,7 +33,7 @@ import "./meta"
 import { I18nProvider, type UiMessageId, useLanguage, withUiMessages } from "../i18n/i18n"
 import { useBadges } from "./badges"
 import { breadcrumbs, buildMenu, type Crumb, firstPage, type MenuItem, routeInfos } from "./menu"
-import { safeRedirect } from "./redirect"
+import { type LoginSearch, loginUrl, safeRedirect } from "./redirect"
 import { signedOut } from "./snapshot"
 import { type AppStorage, appStorage } from "./storage"
 import { perOwner } from "./store"
@@ -157,6 +157,7 @@ export interface App<TRouteTree extends AnyRoute = AnyRoute> {
   readonly router: Router<TRouteTree>
   readonly storage: AppStorage
   readonly loginPath: string
+  readonly homePath?: string
   /** 打开页面后恢复一次登录状态（session.restore），之后返回同一个结果。 */
   ready(): Promise<boolean>
   /** 是否已经登录。 */
@@ -290,7 +291,7 @@ export function createApp<TRouteTree extends AnyRoute>(options: AppOptions<TRout
     if (!restoring) restoring = session.restore().catch(() => false)
     await restoring
     if (!session.signedIn()) {
-      throw redirect({ href: `${loginPath}?${new URLSearchParams({ redirect: location.href })}` })
+      throw redirect({ href: loginUrl(loginPath, { redirect: location.href }) })
     }
   }
 
@@ -310,6 +311,7 @@ export function createApp<TRouteTree extends AnyRoute>(options: AppOptions<TRout
     router,
     storage: appStorage(options.id),
     loginPath,
+    homePath: options.homePath,
     tenancy: options.tenancy,
     // 没有应用的 i18n 时使用单语言配置（默认简体中文），叠加框架内置文字和可选的 uiMessages 覆盖
     i18n: withUiMessages(options.i18n ?? defaultI18n),
@@ -431,6 +433,29 @@ export function requireAuth({
   location: ParsedLocation
 }): Promise<void> {
   return context.app.guard(location)
+}
+
+/**
+ * 登录页路由的 beforeLoad：已登录且未显式切换账号（?switch=1）时按 redirect 或 homePath 重定向离开。
+ *
+ *   export const Route = createFileRoute("/login")({
+ *     validateSearch: loginSearch,
+ *     beforeLoad: redirectIfSignedIn,
+ *     component: Login,
+ *   })
+ */
+export async function redirectIfSignedIn({
+  context,
+  search,
+}: {
+  context: RouterContext
+  search: LoginSearch
+}): Promise<void> {
+  await context.app.ready()
+  if (!context.app.signedIn() || search.switch) return
+  const fallback = context.app.homePath ?? "/"
+  const target = safeRedirect(search.redirect, fallback)
+  throw redirect({ href: target.startsWith(context.app.loginPath) ? fallback : target })
 }
 
 /** 没有登录功能的应用使用的会话：一直是未登录。 */

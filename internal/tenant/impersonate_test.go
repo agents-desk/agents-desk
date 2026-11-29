@@ -250,6 +250,24 @@ func TestImpersonateEndToEnd(t *testing.T) {
 		t.Fatalf("expected __Host-impersonation to be cleared, got %+v", rr.Result().Cookies())
 	}
 
+	// 7b. 浏览器存在残留 __Host-impersonation 时，普通登录接口同时写入 __Host-session 并清除 __Host-impersonation。
+	rr = do(http.MethodPost, "/api/auth/login", `{"email":"alice@example.com","password":"secret-pass-123"}`, "", impCookie)
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("normal login: %d %s", rr.Code, rr.Body.String())
+	}
+	var gotSession, loginClearedImp bool
+	for _, ck := range rr.Result().Cookies() {
+		if ck.Name == "__Host-session" && ck.Value != "" {
+			gotSession = true
+		}
+		if ck.Name == "__Host-impersonation" && ck.MaxAge < 0 {
+			loginClearedImp = true
+		}
+	}
+	if !gotSession || !loginClearedImp {
+		t.Fatalf("expected login to set __Host-session and clear __Host-impersonation, got %+v", rr.Result().Cookies())
+	}
+
 	// 8. 再签发一次代登令牌，停用平台管理员后该代登令牌立即失效（401）。
 	rr = do(http.MethodPost, "/admin/api/tenants/"+acme.ID+"/impersonate", `{"reason":"工单 #1025"}`, opsToken)
 	if rr.Code != http.StatusOK {

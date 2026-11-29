@@ -381,6 +381,19 @@ export const en = {
   "tenon.password.mismatch": "Passwords do not match",
   "tenon.password.new": "New password",
   "tenon.password.rule": "At least 8 characters with no leading or trailing spaces",
+  "tenon.switch_account.continue": "Continue with current account",
+  "tenon.switch_account.description": "Signing in with another account will switch the current session.",
+  "tenon.switch_account.signed_in_as": "Signed in as {{.account}}",
+  "tenon.tenant_error.exit_impersonation": "Exit impersonation and retry",
+  "tenon.tenant_error.impersonation_description":
+    "The impersonation session is restricted to its target workspace. Exit impersonation to continue.",
+  "tenon.tenant_error.impersonation_title": "Impersonation active in another workspace",
+  "tenon.tenant_error.my_workspaces": "Go to my workspaces",
+  "tenon.tenant_error.not_found_description":
+    "This account cannot access the workspace. It may not belong to this workspace or the address may be wrong.",
+  "tenon.tenant_error.not_found_title": "Workspace unavailable",
+  "tenon.tenant_error.signed_in_as": "Signed in as {{.account}}",
+  "tenon.tenant_error.switch_account": "Switch account",
   "tenon.timezone.placeholder": "Select time zone",
   "tenon.timezone.search": "Search city or time zone",
 } satisfies Record<keyof typeof zhCN, string>

@@ -269,7 +269,7 @@ func (h *handlers) impersonate(ctx context.Context, in *ImpersonateInput) (*Impe
 }
 ```
 
-- 独立代登 cookie（`__Host-impersonation`）优先于 `__Host-session` 读取：运营自己的 `__Host-ops` 和原本登录的普通 `__Host-session` 互不覆盖。
+- 独立代登 cookie（`__Host-impersonation`）优先于 `__Host-session` 读取：运营自己的 `__Host-ops` 和原本登录的普通 `__Host-session` 互不覆盖。普通成员登录接口用 `MemberCookie.SetForLogin(token, lifetime)` 同时清除残留的代登 cookie。
 - 令牌绑定 `Tenant` 后，只能访问该租户的接口和标记为 `AccountScope` 的账号自省接口（如 `/api/me`、`/api/auth/logout`），访问其他租户返回 `403`。
 - 跨子域名或自定义域名部署时，改用 `CreateImpersonationTicket` 签发 30 秒一次性票据，在目标域的公开交换接口调用 `ExchangeImpersonationTicket` 写入目标域 cookie。
 - 租户后台用 `@go-tenon/ui` 的 `ImpersonationBanner` 提示代登状态；退出时 `Revoke` 当前凭据、清除 `MemberCookie.ImpersonationCookie()` 并回到运营后台。
