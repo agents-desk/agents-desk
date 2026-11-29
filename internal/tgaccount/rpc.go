@@ -44,7 +44,22 @@ type rpcError struct {
 	Message       string `json:"message"`
 	RetryAfterSec int    `json:"retry_after_sec,omitempty"`
 	Permanent     bool   `json:"permanent,omitempty"`
+	TGCode        int    `json:"tg_code,omitempty"`
+	TGType        string `json:"tg_type,omitempty"`
+	TGMessage     string `json:"tg_message,omitempty"`
 }
+
+// rpcTGError 在跨实例 NATS RPC 返回错误时保留原始错误文案与底层 tgerr.Error 类型。
+type rpcTGError struct {
+	msg   string
+	tgErr *tgerr.Error
+}
+
+// Error 返回跨实例透传的原始错误文本。
+func (e *rpcTGError) Error() string { return e.msg }
+
+// Unwrap 返回底层 tgerr.Error，使调用方可通过 tgerr.Is 与 tgerr.As 识别 MTProto 错误类型。
+func (e *rpcTGError) Unwrap() error { return e.tgErr }
 
 type accountRPCRequest struct {
 	Op         string              `json:"op"`
@@ -108,10 +123,16 @@ func encodeRPCError(err error) *rpcError {
 	case errors.Is(err, ErrLoginFailed):
 		out.Code = ErrLoginFailed.Code()
 	}
+	rpcErr, hasTGErr := tgerr.As(err)
+	if hasTGErr {
+		out.TGCode = rpcErr.Code
+		out.TGType = rpcErr.Type
+		out.TGMessage = rpcErr.Message
+	}
 	if d := errorx.RetryAfterOf(err); d > 0 {
 		out.RetryAfterSec = max(1, int((d+time.Second-1)/time.Second))
 		out.Permanent = false
-	} else if rpcErr, ok := tgerr.As(err); ok {
+	} else if hasTGErr {
 		switch rpcErr.Type {
 		case "FLOOD_WAIT", "FLOOD_PREMIUM_WAIT", "SLOWMODE_WAIT":
 			sec := rpcErr.Argument
@@ -130,7 +151,19 @@ func decodeRPCError(re *rpcError) error {
 	if re == nil {
 		return nil
 	}
-	cause := errors.New(re.Message)
+	var cause error
+	if re.TGType != "" {
+		cause = &rpcTGError{
+			msg: re.Message,
+			tgErr: &tgerr.Error{
+				Code:    re.TGCode,
+				Type:    re.TGType,
+				Message: re.TGMessage,
+			},
+		}
+	} else {
+		cause = errors.New(re.Message)
+	}
 	var err error
 	switch re.Code {
 	case ErrNotConnected.Code():

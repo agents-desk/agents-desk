@@ -4,6 +4,7 @@
 package tgaccount
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -169,16 +170,65 @@ type FolderDTO struct {
 	Synced    bool         `json:"synced" doc:"当前是否已被勾选为同步文件夹"`
 }
 
+// AccessHash 是 MTProto 对端访问哈希（64 位有符号整数），在 JSON 与数据库 JSONB 中以十进制字符串保存，避免 53 位浮点截断。
+type AccessHash int64
+
+// Schema 在 OpenAPI 中将 AccessHash 声明为字符串，避免浏览器 JSON 解析截断 64 位整数。
+func (AccessHash) Schema(_ huma.Registry) *huma.Schema {
+	return &huma.Schema{Type: huma.TypeString}
+}
+
+// MarshalJSON 将 AccessHash 编码为十进制 JSON 字符串。
+func (h AccessHash) MarshalJSON() ([]byte, error) {
+	return json.Marshal(strconv.FormatInt(int64(h), 10))
+}
+
+// UnmarshalJSON 将十进制 JSON 字符串或 JSON 数字解析为 AccessHash。
+func (h *AccessHash) UnmarshalJSON(data []byte) error {
+	s := strings.TrimSpace(string(data))
+	if s == "" || s == "null" || s == `""` {
+		*h = 0
+		return nil
+	}
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		var str string
+		if err := json.Unmarshal(data, &str); err != nil {
+			return err
+		}
+		str = strings.TrimSpace(str)
+		if str == "" {
+			*h = 0
+			return nil
+		}
+		v, err := strconv.ParseInt(str, 10, 64)
+		if err != nil {
+			return errors.Wrap(err, "parse telegram access_hash")
+		}
+		*h = AccessHash(v)
+		return nil
+	}
+	if v, err := strconv.ParseInt(s, 10, 64); err == nil {
+		*h = AccessHash(v)
+		return nil
+	}
+	// JSONB 经 map[string]any 读取时超长整数会被解码为科学计数法浮点数；低位已失真，归零以便后续自动刷新。
+	if _, err := strconv.ParseFloat(s, 64); err == nil {
+		*h = 0
+		return nil
+	}
+	return errors.Newf("invalid telegram access_hash: %s", s)
+}
+
 // SyncedPeer 是成员显式勾选同步的一个 Telegram 单聊或群聊白名单项。
 type SyncedPeer struct {
-	ExternalChatID string `json:"external_chat_id" doc:"外部会话唯一标识（tg:user:<id>、tg:chat:<id> 或 tg:channel:<id>）"`
-	PeerType       string `json:"peer_type" doc:"Telegram 对端类型：user、chat 或 channel"`
-	PeerID         int64  `json:"peer_id" doc:"Telegram 数字 ID"`
-	AccessHash     int64  `json:"access_hash,omitempty" doc:"MTProto 访问所需的 access_hash"`
-	Title          string `json:"title" doc:"对方姓名或群聊标题"`
-	Username       string `json:"username,omitempty" doc:"对方或群聊的 @username"`
-	IsGroup        bool   `json:"is_group" doc:"是否为 Telegram 群聊或超级群"`
-	Paused         bool   `json:"paused,omitempty" doc:"是否暂时暂停同步该会话（保留在列表中，恢复后继续同步）"`
+	ExternalChatID string     `json:"external_chat_id" doc:"外部会话唯一标识（tg:user:<id>、tg:chat:<id> 或 tg:channel:<id>）"`
+	PeerType       string     `json:"peer_type" doc:"Telegram 对端类型：user、chat 或 channel"`
+	PeerID         int64      `json:"peer_id" doc:"Telegram 数字 ID"`
+	AccessHash     AccessHash `json:"access_hash,omitempty" doc:"MTProto 访问所需的 access_hash"`
+	Title          string     `json:"title" doc:"对方姓名或群聊标题"`
+	Username       string     `json:"username,omitempty" doc:"对方或群聊的 @username"`
+	IsGroup        bool       `json:"is_group" doc:"是否为 Telegram 群聊或超级群"`
+	Paused         bool       `json:"paused,omitempty" doc:"是否暂时暂停同步该会话（保留在列表中，恢复后继续同步）"`
 }
 
 // Settings 是 Telegram 个人号渠道保存在 channels.settings 中的数据结构。
@@ -267,8 +317,10 @@ func (s Settings) toMap() (map[string]any, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "encode tgaccount settings")
 	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
 	var m map[string]any
-	return m, errors.Wrap(json.Unmarshal(raw, &m), "decode tgaccount settings map")
+	return m, errors.Wrap(dec.Decode(&m), "decode tgaccount settings map")
 }
 
 // toAccountDTO 将渠道行转换为对成员安全的视图。
@@ -332,11 +384,11 @@ func peerKeyFromTG(p tg.PeerClass) (key, peerType string, id int64, ok bool) {
 func (p SyncedPeer) toInputPeer() (tg.InputPeerClass, error) {
 	switch p.PeerType {
 	case "user":
-		return &tg.InputPeerUser{UserID: p.PeerID, AccessHash: p.AccessHash}, nil
+		return &tg.InputPeerUser{UserID: p.PeerID, AccessHash: int64(p.AccessHash)}, nil
 	case "chat":
 		return &tg.InputPeerChat{ChatID: p.PeerID}, nil
 	case "channel":
-		return &tg.InputPeerChannel{ChannelID: p.PeerID, AccessHash: p.AccessHash}, nil
+		return &tg.InputPeerChannel{ChannelID: p.PeerID, AccessHash: int64(p.AccessHash)}, nil
 	default:
 		return nil, errors.Newf("tgaccount: unsupported peer type %q", p.PeerType)
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gotd/td/session"
+	"github.com/gotd/td/tgerr"
 
 	"github.com/go-tenon/tenon/v2/broadcast"
 	"github.com/go-tenon/tenon/v2/broadcast/broadcasttest"
@@ -80,13 +81,14 @@ func (f *fakeLoginDriver) Close() {
 
 // fakeLiveClient 模拟已连接的 Telegram 个人号客户端，记录所有出站文本消息并提供预设对话、文件夹、媒体与历史记录。
 type fakeLiveClient struct {
-	mu      sync.Mutex
-	dialogs []DialogDTO
-	folders []FolderDTO
-	history map[string][]IncomingMessage
-	media   map[string][]byte
-	sent    []sentRecord
-	nextID  int
+	mu             sync.Mutex
+	dialogs        []DialogDTO
+	folders        []FolderDTO
+	history        map[string][]IncomingMessage
+	media          map[string][]byte
+	expectedHashes map[string]AccessHash
+	sent           []sentRecord
+	nextID         int
 }
 
 type sentRecord struct {
@@ -114,6 +116,9 @@ func (c *fakeLiveClient) ListFolders(_ context.Context) ([]FolderDTO, error) {
 func (c *fakeLiveClient) FetchHistory(_ context.Context, peer SyncedPeer, _ int) ([]IncomingMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if want, ok := c.expectedHashes[peer.ExternalChatID]; ok && peer.AccessHash != want {
+		return nil, wrapTGError(tgerr.New(400, "PEER_ID_INVALID"), "telegram get history")
+	}
 	return append([]IncomingMessage(nil), c.history[peer.ExternalChatID]...), nil
 }
 
@@ -135,6 +140,9 @@ func (c *fakeLiveClient) DownloadMedia(_ context.Context, ref string, _ int64) (
 func (c *fakeLiveClient) SendText(_ context.Context, peer SyncedPeer, text string, randomID int64) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if want, ok := c.expectedHashes[peer.ExternalChatID]; ok && peer.AccessHash != want {
+		return 0, wrapTGError(tgerr.New(400, "PEER_ID_INVALID"), "telegram send message")
+	}
 	c.nextID++
 	c.sent = append(c.sent, sentRecord{Peer: peer, Text: text, RandomID: randomID})
 	return 500 + c.nextID, nil
