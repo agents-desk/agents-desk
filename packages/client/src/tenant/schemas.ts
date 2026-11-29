@@ -455,6 +455,11 @@ export const schemas = {
         "$ref": "#/components/schemas/ConversationMarkSpamBody"
       },
     },
+    mute: {
+      body: {
+        "$ref": "#/components/schemas/ConversationMuteBody"
+      },
+    },
     note: {
       body: {
         "$ref": "#/components/schemas/ConversationNoteBody"
@@ -555,6 +560,23 @@ export const schemas = {
     tagAdd: {
       body: {
         "$ref": "#/components/schemas/ConversationAddTagInputBody"
+      },
+    },
+    unreadList: {
+      query: {
+        "properties": {
+          "cursor": {
+            "type": "string"
+          },
+          "per_page": {
+            "default": 20,
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
       },
     },
   },
@@ -2730,6 +2752,18 @@ export const components = {
         "type": "string"
       }
     },
+    "type": "object"
+  },
+  ConversationMuteBody: {
+    "additionalProperties": false,
+    "properties": {
+      "muted": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "muted"
+    ],
     "type": "object"
   },
   ConversationNoteBody: {

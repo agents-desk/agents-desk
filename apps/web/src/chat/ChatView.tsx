@@ -85,6 +85,7 @@ import {
   TypingIndicator,
   useSyncRead,
 } from "../inbox/MessagePrimitives"
+import { MuteButton } from "../inbox/MuteButton"
 import { languageName, sameLanguage } from "../languages"
 import { isTypingTarget, NARROW_QUERY } from "../layout"
 import { BusinessDetails } from "./BusinessDetails"
@@ -160,6 +161,7 @@ export function ChatView({
       void tenantApi.conversation.read(id, { seq }).then(() => {
         void queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() })
         void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.inbox().queryKey })
+        void queryClient.invalidateQueries({ queryKey: [...kit.queries.conversation.key(), "unread-list"] })
       })
     },
   })
@@ -279,6 +281,7 @@ export function ChatView({
                 </ActionIcon>
               </Tooltip>
             )}
+            <MuteButton id={chat.id} muted={chat.muted} />
             <Tooltip label={detailsLabel}>
               <ActionIcon
                 variant={details.opened ? "light" : "subtle"}

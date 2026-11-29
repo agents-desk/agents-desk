@@ -90,6 +90,7 @@ export function useRealtime(
         pending.inbox = false
         void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.inbox().queryKey })
         void queryClient.invalidateQueries({ queryKey: [...kit.queries.conversation.key(), "inbox-list"] })
+        void queryClient.invalidateQueries({ queryKey: [...kit.queries.conversation.key(), "unread-list"] })
       }
       if (pending.tickets) {
         pending.tickets = false

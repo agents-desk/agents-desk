@@ -1,11 +1,12 @@
 import type { ConversationChatDTO, ConversationSummary, ConversationViewSummary } from "@agents-desk/client/tenant"
-import { ActionIcon, Badge, Menu, NavLink, Text, Tooltip } from "@mantine/core"
+import { ActionIcon, Badge, Group, Menu, NavLink, Text, Tooltip } from "@mantine/core"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useMatch, useNavigate, useParams } from "@tanstack/react-router"
 import {
   IconAlertOctagon,
   IconArrowForwardUp,
   IconAt,
+  IconBell,
   IconClockCheck,
   IconDots,
   IconFilter,
@@ -51,11 +52,18 @@ function inChatGroup(chat: ConversationChatDTO, group: ChatNavTarget): boolean {
   return !group.channel || chat.channel?.id === group.channel
 }
 
-/** Count 是收件箱列表中一项的数量：等得最久的会话超过时限时，数字用等待时长的颜色。 */
-function Count({ s, now, th }: { s?: ConversationSummary; now: number; th?: Thresholds }): ReactNode {
-  if (!s) return null
-  const color = s.oldest_waiting_since ? waitColor[waitLevel(s.oldest_waiting_since, now, th)] : undefined
-  return <MenuBadge value={s.count > 0 ? s.count : undefined} variant="muted" color={color} />
+/** Count 是收件箱列表中一项的数量：等得最久的会话超过时限时，数字用等待时长的颜色；hasUnread 为 true 时附克制小红点提示有未读。 */
+function Count({ s, now, th, hasUnread }: { s?: ConversationSummary; now: number; th?: Thresholds; hasUnread?: boolean }): ReactNode {
+  if (!s && !hasUnread) return null
+  const color = s?.oldest_waiting_since ? waitColor[waitLevel(s.oldest_waiting_since, now, th)] : undefined
+  const num = s && s.count > 0 ? <MenuBadge value={s.count} variant="muted" color={color} /> : null
+  if (!hasUnread) return num
+  return (
+    <Group gap={6} wrap="nowrap">
+      <MenuBadge value={true} />
+      {num}
+    </Group>
+  )
 }
 
 /**
@@ -76,7 +84,8 @@ export function InboxNav(): ReactNode {
   const inbox = useQuery(kit.queries.conversation.inbox())
   const d = inbox.data
 
-  // 当前打开的是哪一类分组：匹配到的子路由给出它的地址参数，其余两类为空
+  // 当前打开的是哪一类分组：匹配到的子路由给出它的地址参数，其余为空
+  const unreadRoute = useMatch({ from: "/$slug/inbox/unread", shouldThrow: false })
   const conversations = useMatch({ from: "/$slug/inbox/_conversations", shouldThrow: false })
   const tickets = useMatch({ from: "/$slug/inbox/tickets", shouldThrow: false })
   const chats = useMatch({ from: "/$slug/inbox/chat", shouldThrow: false })
@@ -170,23 +179,38 @@ export function InboxNav(): ReactNode {
     setModalOpen(true)
   }
 
-  const item = (box: InboxSearch["box"], label: string, icon: ReactNode, s?: ConversationSummary) => (
+  const item = (box: InboxSearch["box"], label: string, icon: ReactNode, s?: ConversationSummary, hasUnread?: boolean) => (
     <NavLink
       key={box}
       label={label}
       leftSection={icon}
-      rightSection={<Count s={s} now={now} th={th} />}
+      rightSection={
+        box === "mentions" ? (
+          <MenuBadge value={s && s.count > 0 ? s.count : undefined} max={99} />
+        ) : (
+          <Count s={s} now={now} th={th} hasUnread={hasUnread} />
+        )
+      }
       active={Boolean(search && search.box === box && !search.team && !search.view)}
       onClick={() => navigateInbox({ box, team: undefined, view: undefined, filter: undefined })}
     />
   )
 
-  const ticketItem = (box: TicketBox, label: string, icon: ReactNode, count?: number) => (
+  const ticketItem = (box: TicketBox, label: string, icon: ReactNode, count?: number, hasUnread?: boolean) => (
     <NavLink
       key={`ticket:${box}`}
       label={label}
       leftSection={icon}
-      rightSection={<MenuBadge value={count && count > 0 ? count : undefined} variant="muted" />}
+      rightSection={
+        hasUnread ? (
+          <Group gap={6} wrap="nowrap">
+            <MenuBadge value={true} />
+            <MenuBadge value={count && count > 0 ? count : undefined} variant="muted" />
+          </Group>
+        ) : (
+          <MenuBadge value={count && count > 0 ? count : undefined} variant="muted" />
+        )
+      }
       active={activeTicketBox === box}
       onClick={() => navigateTicket(box)}
     />
@@ -194,11 +218,21 @@ export function InboxNav(): ReactNode {
 
   const views = d?.views ?? []
   const aiEnabled = useAiWorkspaceEnabled()
+  const unreadTotal = d?.unread ?? 0
+  const ticketSectionUnread = d?.tickets.unread ?? 0
 
   return (
     <>
       <Fill name="nav">
-        {item("mine", t("inbox.box_mine"), <IconInbox size={16} stroke={1.6} />, d?.mine)}
+        <NavLink
+          key="unread"
+          label={t("inbox.box_unread")}
+          leftSection={<IconBell size={16} stroke={1.6} />}
+          rightSection={<MenuBadge value={unreadTotal > 0 ? unreadTotal : undefined} max={99} />}
+          active={Boolean(unreadRoute)}
+          onClick={() => void navigate({ to: "/$slug/inbox/unread", params: { slug } })}
+        />
+        {item("mine", t("inbox.box_mine"), <IconInbox size={16} stroke={1.6} />, d?.mine, (d?.mine_unread ?? 0) > 0)}
         {item("mentions", t("inbox.box_mentions"), <IconAt size={16} stroke={1.6} />, d?.mentions)}
         {item("unassigned", t("inbox.box_unassigned"), <IconUserQuestion size={16} stroke={1.6} />, d?.unassigned)}
         {item("all", t("inbox.box_all"), <IconListDetails size={16} stroke={1.6} />, d?.all)}
@@ -247,7 +281,12 @@ export function InboxNav(): ReactNode {
         )}
 
         <RailSection
-          title={t("tickets.nav_section")}
+          title={
+            <Group gap={6} wrap="nowrap">
+              <span>{t("tickets.nav_section")}</span>
+              {ticketSectionUnread > 0 && <MenuBadge value={true} />}
+            </Group>
+          }
           collapsible
           storeKey="inbox-tickets"
           action={
@@ -266,7 +305,7 @@ export function InboxNav(): ReactNode {
             ) : undefined
           }
         >
-          {ticketItem("mine", t("tickets.box_mine"), <IconTicket size={16} stroke={1.6} />, d?.tickets.mine)}
+          {ticketItem("mine", t("tickets.box_mine"), <IconTicket size={16} stroke={1.6} />, d?.tickets.mine, (d?.tickets.mine_unread ?? 0) > 0)}
           {ticketItem("unassigned", t("tickets.box_unassigned"), <IconUserQuestion size={16} stroke={1.6} />, d?.tickets.unassigned)}
           {ticketItem("all", t("tickets.box_all"), <IconListDetails size={16} stroke={1.6} />, d?.tickets.all)}
         </RailSection>

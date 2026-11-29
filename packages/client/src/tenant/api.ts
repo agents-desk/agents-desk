@@ -846,6 +846,16 @@ export interface ConversationBulkResult {
   ok: boolean
 }
 
+export interface ConversationChatChannelUnreadDTO {
+  channel_id: string
+  channel_kind: ChannelKind
+  channel_name: string
+  /** 是否为当前成员自己的个人商务渠道；false 表示作为协作成员参与的外部商务渠道 */
+  owned: boolean
+  /** 该商务渠道中有未读消息的会话数（排除已静音且无未读 @我） */
+  unread_chats: number
+}
+
 export interface ConversationChatDTO {
   /** 外部商务聊天是否开启自动翻译（Telegram 个人号默认关闭） */
   auto_translate: boolean
@@ -870,6 +880,8 @@ export interface ConversationChatDTO {
   match_count?: number
   /** direct（单聊）或 group（群聊） */
   mode: ChatMode
+  /** 当前成员是否已将该聊天设为静音免打扰 */
+  muted: boolean
   /** 群聊名称；单聊为空，前端展示 peer.name */
   name: string
   /** 当前聊天参与者总数 */
@@ -908,13 +920,19 @@ export interface ConversationChatParticipantDTO {
 }
 
 export interface ConversationChatUnreadDTO {
-  /** 商务沟通未读消息条数 */
+  /** 当前成员参与的外部商务渠道及其未读会话数 */
+  channels: ConversationChatChannelUnreadDTO[]
+  /** 商务沟通中有未读消息的会话数（排除已静音且无未读 @我） */
+  external_unread_chats: number
+  /** 商务沟通未读消息条数（排除已静音且无未读 @我 的会话） */
   external_unread_messages: number
-  /** 内部聊天未读消息条数 */
+  /** 内部聊天中有未读消息的会话数（排除已静音且无未读 @我） */
+  internal_unread_chats: number
+  /** 内部聊天未读消息条数（排除已静音且无未读 @我 的会话） */
   internal_unread_messages: number
-  /** 包含未读消息的聊天会话总数 */
+  /** 包含未读消息的聊天会话总数（排除已静音且无未读 @我） */
   unread_chats: number
-  /** 未读消息总条数 */
+  /** 未读消息总条数（排除已静音且无未读 @我 的会话） */
   unread_messages: number
 }
 
@@ -1009,6 +1027,8 @@ export interface ConversationDTO {
   last_seq: number
   /** 最近一次 @ 我的时间，只在“@我”的列表中有 */
   mentioned_at?: string
+  /** 当前成员是否已将该会话设为静音免打扰 */
+  muted: boolean
   /** 最后一条消息的文字：对方的消息是我的语言的译文（还没有时是原文），成员翻译后发出的回复是成员写的原文 */
   preview: string
   /** 最后一条消息是谁发的；还没有消息时为空 */
@@ -1093,6 +1113,8 @@ export interface ConversationInboxDTO {
   mentions: ConversationSummary
   /** 我的 */
   mine: ConversationSummary
+  /** 指派给我的打开客服会话中有未读的数量（排除已静音且无未读 @我） */
+  mine_unread: number
   /** 垃圾会话数量（排除在常规统计之外） */
   spam: number
   /** 团队收件箱：我所在的；可见范围是全部会话的成员是全部团队收件箱，按名称排列 */
@@ -1101,7 +1123,7 @@ export interface ConversationInboxDTO {
   tickets: ConversationTicketInboxSummary
   /** 未指派 */
   unassigned: ConversationSummary
-  /** 与当前成员相关的未读会话总数（含指派给我的打开会话、未读 @我、指派给我的未解决工单与我参与的聊天） */
+  /** 与当前成员相关的未读会话总数（含指派给我的打开会话、未读 @我、指派给我的未解决工单与我参与的聊天；排除已静音且无未读 @我） */
   unread: number
   /** 已保存视图：共享在前、个人在后，各带实时会话数量与积压情况 */
   views: ConversationViewSummary[]
@@ -1211,6 +1233,11 @@ export interface ConversationMarkSpamBody {
   block_contact?: boolean
   /** 同时拉黑联系人时的原因说明 */
   reason?: string
+}
+
+export interface ConversationMuteBody {
+  /** true 开启静音免打扰，false 恢复正常提醒与红标计数 */
+  muted: boolean
 }
 
 export interface ConversationNoteBody {
@@ -1463,6 +1490,8 @@ export interface ConversationTicketDTO {
   linked_groups?: ConversationLinkedGroupDTO[]
   /** 工单标题或描述对当前查看成员是否还缺译文 */
   meta_untranslated?: boolean
+  /** 当前成员是否已将该工单设为静音免打扰 */
+  muted: boolean
   /** 工作区内递增编号，例如 1024 */
   number: number
   priority: ConversationPriority
@@ -1488,8 +1517,12 @@ export interface ConversationTicketInboxSummary {
   all: number
   /** 指派给我的未解决工单数 */
   mine: number
+  /** 指派给我的未解决工单中有未读的数量（排除已静音且无未读 @我） */
+  mine_unread: number
   /** 未指派团队且未指派负责人的未解决工单数 */
   unassigned: number
+  /** 工单分组总未读数（含指派给我的未解决工单与工单中未读 @我，排除已静音且无未读 @我） */
+  unread: number
 }
 
 export interface ConversationTicketStatusInputBody {
@@ -1502,6 +1535,54 @@ export interface ConversationTranslation {
   language: string
   /** 发给对方的译文 */
   text: string
+}
+
+export interface ConversationUnreadItemDTO {
+  /** 服务对象类型 */
+  audience?: ChannelAudience
+  /** 来源或所属渠道 */
+  channel?: ChannelSummary
+  /** 聊天模式：direct（单聊）或 group（群聊） */
+  chat_mode?: ChatMode
+  /** 聊天范围：internal（内部聊天）或 external（商务沟通） */
+  chat_scope?: ChatScope
+  /** 对方联系人概要 */
+  contact?: ContactSummary
+  /** 外部群概要 */
+  external_group?: ExtgroupSummary
+  id: string
+  /** 会话类型：service（客服会话）、ticket（工单）或 chat（聊天） */
+  kind: ConversationKind
+  last_message_at: string
+  last_seq: number
+  /** 是否存在尚未读到的 @我 提及 */
+  mentioned?: boolean
+  /** 内部单聊对方成员资料 */
+  peer?: ConversationChatParticipantDTO
+  /** 最近一条消息或备注的文字摘要 */
+  preview: string
+  /** 最近一条消息或备注的发起者 */
+  preview_actor?: ConversationActor
+  /** 最近一条消息附带的附件摘要 */
+  preview_attachment?: ConversationPreviewAttachment
+  /** 缺少当前成员语言译文的最新消息 ID */
+  preview_item_id?: string
+  /** 最新消息是否已撤回 */
+  preview_recalled?: boolean
+  /** 最新消息是否尚缺当前成员语言的译文 */
+  preview_untranslated?: boolean
+  /** 优先级 */
+  priority?: ConversationPriority
+  /** 工单编号（仅工单有值） */
+  ticket_number?: number
+  /** 工单状态（仅工单有值） */
+  ticket_status?: TicketStatus
+  /** 主标题：工单标题、群聊名称或聊天对象名称 */
+  title: string
+  /** 未读消息或内部备注条数 */
+  unread_count: number
+  /** 客服会话开始等待回复的时间 */
+  waiting_since?: string
 }
 
 export interface ConversationUpdateChatParams {
@@ -1617,6 +1698,12 @@ export interface CursorConversationDTO {
 
 export interface CursorConversationTicketDTO {
   items: ConversationTicketDTO[]
+  /** Pass as cursor to fetch the next page. Absent on the last page. */
+  next_cursor?: string
+}
+
+export interface CursorConversationUnreadItemDTO {
+  items: ConversationUnreadItemDTO[]
   /** Pass as cursor to fetch the next page. Absent on the last page. */
   next_cursor?: string
 }
@@ -3531,6 +3618,14 @@ export interface ConversationSearchInput {
   tag_id?: string
 }
 
+/** conversation-unread-list 的参数。 */
+export interface ConversationUnreadListInput {
+  /** Opaque cursor from next_cursor of the previous page. Omit for the first page. */
+  cursor?: string
+  /** Items per page. */
+  per_page?: number
+}
+
 /** external-group-list 的参数。 */
 export interface ExternalGroupListInput {
   /** 可选：按渠道筛选 */
@@ -4414,6 +4509,13 @@ export function createClient(options: ClientOptions) {
       markSpam: (id: string, body: ConversationMarkSpamBody): Promise<ConversationDTO> =>
         rt.request<ConversationDTO>({ method: "POST", path: `/conversations/${encodeURIComponent(id)}/spam`, body }),
       /**
+       * 设置会话静音免打扰
+       *
+       * PUT /conversations/{id}/mute
+       */
+      mute: (id: string, body: ConversationMuteBody): Promise<ConversationMuteBody> =>
+        rt.request<ConversationMuteBody>({ method: "PUT", path: `/conversations/${encodeURIComponent(id)}/mute`, body }),
+      /**
        * 写内部备注
        *
        * POST /conversations/{id}/notes
@@ -4434,6 +4536,13 @@ export function createClient(options: ClientOptions) {
        */
       read: (id: string, body: ConversationReadInputBody): Promise<void> =>
         rt.request<void>({ method: "POST", path: `/conversations/${encodeURIComponent(id)}/read`, body }),
+      /**
+       * 全部未读标为已读
+       *
+       * POST /inbox/unread/read-all
+       */
+      readAll: (): Promise<void> =>
+        rt.request<void>({ method: "POST", path: `/inbox/unread/read-all` }),
       /**
        * 重新打开
        *
@@ -4497,6 +4606,13 @@ export function createClient(options: ClientOptions) {
        */
       unmarkSpam: (id: string): Promise<ConversationDTO> =>
         rt.request<ConversationDTO>({ method: "POST", path: `/conversations/${encodeURIComponent(id)}/unspam` }),
+      /**
+       * 统一未读会话列表
+       *
+       * GET /inbox/unread
+       */
+      unreadList: (input: ConversationUnreadListInput = {}): Promise<CursorConversationUnreadItemDTO> =>
+        rt.request<CursorConversationUnreadItemDTO>({ method: "GET", path: `/inbox/unread`, query: { "cursor": input["cursor"], "per_page": input["per_page"] } }),
     },
     /** operationId 以 external- 开头的接口。 */
     external: {

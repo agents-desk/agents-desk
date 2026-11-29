@@ -29,6 +29,9 @@ func RegisterRoutes(api *rest.API, require func(...auth.Permission) func(*huma.O
 	retryOp := route(reply, "conversation-retry", http.MethodPost, "/conversations/{id}/items/{item_id}/retry", "重发发送失败的消息")
 	readOp := route(read, "conversation-read", http.MethodPost, "/conversations/{id}/read", "标记已读")
 	readOp.DefaultStatus = http.StatusNoContent
+	readAllOp := route(read, "conversation-read-all", http.MethodPost, "/inbox/unread/read-all", "全部未读标为已读")
+	readAllOp.DefaultStatus = http.StatusNoContent
+	muteOp := route(read, "conversation-mute", http.MethodPut, "/conversations/{id}/mute", "设置会话静音免打扰")
 	viewCreateOp := route(read, "view-create", http.MethodPost, "/views", "新建收件箱视图")
 	viewCreateOp.DefaultStatus = http.StatusCreated
 	viewDeleteOp := route(read, "view-delete", http.MethodDelete, "/views/{id}", "删除收件箱视图")
@@ -42,6 +45,8 @@ func RegisterRoutes(api *rest.API, require func(...auth.Permission) func(*huma.O
 	rest.Register(api, route(read, "assignment-settings-get", http.MethodGet, "/settings/assignment", "读取工作区默认指派设置"), assignSettings.GetHTTP)
 	rest.Register(api, route(manageSettings, "assignment-settings-update", http.MethodPut, "/settings/assignment", "修改工作区默认指派设置"), assignSettings.UpdateHTTP)
 	rest.Register(api, route(read, "conversation-inbox", http.MethodGet, "/inbox", "收件箱的列表和数量"), NewGetInbox(db).HTTP)
+	rest.Register(api, route(read, "conversation-unread-list", http.MethodGet, "/inbox/unread", "统一未读会话列表"), NewListUnread(db, down.Media.Files).HTTP)
+	rest.Register(api, readAllOp, NewMarkAllRead(db, down.Hub).HTTP)
 	rest.Register(api, route(read, "view-list", http.MethodGet, "/views", "收件箱视图列表"), NewListViews(db).HTTP)
 	rest.Register(api, route(read, "view-get", http.MethodGet, "/views/{id}", "读取收件箱视图"), NewGetView(db).HTTP)
 	rest.Register(api, viewCreateOp, NewCreateView(db, down).HTTP)
@@ -63,6 +68,7 @@ func RegisterRoutes(api *rest.API, require func(...auth.Permission) func(*huma.O
 	rest.Register(api, noteOp, NewAddNote(db, down).HTTP)
 	rest.Register(api, retryOp, NewRetry(db, down).HTTP)
 	rest.Register(api, readOp, NewMarkRead(db, down.Hub).HTTP)
+	rest.Register(api, muteOp, NewSetMute(db, down.Hub).HTTP)
 	rest.Register(api, act("conversation-assign", http.MethodPut, "/conversations/{id}/assignment", "指派"), NewAssign(db, down).HTTP)
 	rest.Register(api, act("conversation-handling-mode", http.MethodPut, "/conversations/{id}/handling-mode", "切换会话接待控制模式"), NewSetHandlingMode(db, down).HTTP)
 	rest.Register(api, act("conversation-close", http.MethodPost, "/conversations/{id}/close", "关闭"), NewClose(db, down).HTTP)

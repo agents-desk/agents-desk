@@ -20,7 +20,7 @@ import {
 } from "@mantine/core"
 import { useDebouncedValue } from "@mantine/hooks"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { IconPlus, IconSearch, IconUsersGroup } from "@tabler/icons-react"
+import { IconBellOff, IconPlus, IconSearch, IconUsersGroup } from "@tabler/icons-react"
 import { EmptyState, PaneBody, PaneHeader, PaneToolbar, StatusDot, useLanguage, useT, useTimeZone } from "@go-tenon/ui"
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { kit } from "../api"
@@ -95,7 +95,7 @@ export function ChatList({
   const isExternal = scope === "external"
   const hasFilters = Boolean(debouncedQ.trim() || (!isExternal && mode !== "all") || (isExternal && channelId))
   const heading = isExternal
-    ? channelName || t("chat.business_all")
+    ? channelName || t("chat.business_section")
     : mode === "direct"
       ? t("chat.filter_direct")
       : mode === "group"
@@ -298,6 +298,13 @@ function ChatRow({
             <Text size="sm" fw={chat.unread ? 700 : 400} className="inbox-row-title" truncate style={{ flex: 1, minWidth: 0 }}>
               {title}
             </Text>
+            {chat.muted && (
+              <Tooltip label={t("inbox.muted_badge")} openDelay={300}>
+                <Box component="span" c="dimmed" style={{ display: "inline-flex", alignItems: "center", flex: "none" }}>
+                  <IconBellOff size={13} stroke={1.6} />
+                </Box>
+              </Tooltip>
+            )}
             <Text
               size="xs"
               c={chat.unread ? undefined : "dimmed"}
@@ -333,14 +340,15 @@ function ChatRow({
               <Badge
                 size="xs"
                 circle={chat.unread_count < 10}
-                color="red"
+                variant={chat.muted ? "light" : "filled"}
+                color={chat.muted ? "gray" : "red"}
                 px={chat.unread_count < 10 ? 0 : 5}
                 style={{ flex: "none", fontVariantNumeric: "tabular-nums" }}
               >
                 {chat.unread_count > 99 ? "99+" : chat.unread_count}
               </Badge>
             ) : chat.unread ? (
-              <StatusDot color="red" />
+              <StatusDot color={chat.muted ? "gray" : "red"} />
             ) : null}
           </Group>
         </Stack>

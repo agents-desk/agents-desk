@@ -38,6 +38,7 @@ import {
   TypingIndicator,
   useSyncRead,
 } from "../inbox/MessagePrimitives"
+import { MuteButton } from "../inbox/MuteButton"
 import { invalidateTicket, TICKET_STATUSES, ticketStatusColor, ticketStatusLabel, ticketVisibilityLabel, useTicket } from "./meta"
 import { TicketComposer } from "./TicketComposer"
 import { TicketDetails } from "./TicketDetails"
@@ -108,6 +109,7 @@ export function TicketView({ id, tenantId, back }: { id: string; tenantId: strin
         void queryClient.invalidateQueries({ queryKey: kit.queries.ticket.get(id).queryKey })
         void queryClient.invalidateQueries({ queryKey: [...kit.queries.ticket.key(), "list"] })
         void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.inbox().queryKey })
+        void queryClient.invalidateQueries({ queryKey: [...kit.queries.conversation.key(), "unread-list"] })
       })
     },
   })
@@ -323,6 +325,7 @@ export function TicketView({ id, tenantId, back }: { id: string; tenantId: strin
 
             {canEdit && <AssignMenu c={tk} compact={compactActions} onSuccess={invalidate} />}
 
+            <MuteButton id={tk.id} muted={tk.muted} />
             <Divider orientation="vertical" h={16} mx={2} style={{ alignSelf: "center" }} />
             <Tooltip label={t("inbox.details")}>
               <ActionIcon

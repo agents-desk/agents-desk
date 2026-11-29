@@ -38,6 +38,7 @@ import { conversationStatusColor } from "./format"
 import { contactName, ConversationPeerAvatar } from "./List"
 import { AssignMenu, SnoozeMenu } from "./menus"
 import { isExternalActor, useSyncRead } from "./MessagePrimitives"
+import { MuteButton } from "./MuteButton"
 import type { MatchField } from "./search"
 import { Timeline } from "./Timeline"
 import { ConversationSkeleton } from "../components/detail-skeleton"
@@ -441,6 +442,7 @@ export function ConversationView({ id, tenantId, highlight, focusSeq, focusField
                 </ActionIcon>
               </Tooltip>
             )}
+            <MuteButton id={c.id} muted={c.muted} />
             <Divider orientation="vertical" h={16} mx={2} style={{ alignSelf: "center" }} />
             <Tooltip label={t("inbox.details")}>
               <ActionIcon

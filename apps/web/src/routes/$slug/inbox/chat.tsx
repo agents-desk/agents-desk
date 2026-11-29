@@ -3,7 +3,7 @@ import { Box } from "@mantine/core"
 import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Outlet, useNavigate, useParams } from "@tanstack/react-router"
 import { Pane, preloadQueries, useCan, useNarrow } from "@go-tenon/ui"
-import { useCallback, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { kit } from "../../../api"
 import { type ChatModeFilter, chatListQuery } from "../../../chat/data"
 import { ChatList } from "../../../chat/List"
@@ -56,12 +56,29 @@ function ChatLayout() {
   const canUseBusiness = can("business-channels:use")
   const businessLinks = useQuery({ ...kit.queries.business.linkList(), enabled: canUseBusiness })
   const tgAccounts = useQuery({ ...kit.queries.tgaccount.list(), enabled: canUseBusiness })
+  const chatUnread = useQuery(kit.queries.chat.unread())
+  const firstExternalChannel =
+    businessLinks.data?.[0]?.id ?? tgAccounts.data?.accounts[0]?.id ?? chatUnread.data?.channels[0]?.channel_id
+
+  // 商务沟通不设“全部商务沟通”聚合入口：从报表等处以 scope=external 跳转且未指定渠道时自动定位至首个可用商务渠道
+  useEffect(() => {
+    if (scope !== "external" || channelId || id || !firstExternalChannel) return
+    void navigate({
+      to: "/$slug/inbox/chat",
+      params: { slug },
+      search: { scope: "external", channel: firstExternalChannel },
+      replace: true,
+    })
+  }, [channelId, firstExternalChannel, id, navigate, scope, slug])
+
   const channelName = useMemo(() => {
     if (!channelId) return undefined
     const link = businessLinks.data?.find((x) => x.id === channelId)
     if (link) return link.name
-    return tgAccounts.data?.accounts.find((x) => x.id === channelId)?.name
-  }, [businessLinks.data, channelId, tgAccounts.data?.accounts])
+    const acc = tgAccounts.data?.accounts.find((x) => x.id === channelId)
+    if (acc) return acc.name
+    return chatUnread.data?.channels.find((x) => x.channel_id === channelId)?.channel_name
+  }, [businessLinks.data, channelId, chatUnread.data?.channels, tgAccounts.data?.accounts])
 
   const open = useCallback(
     (nextId: string) =>

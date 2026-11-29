@@ -498,6 +498,12 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "conversation"),
       }),
+      /** PUT /conversations/{id}/mute */
+      mute: () => ({
+        mutationFn: (variables: Parameters<Client["conversation"]["mute"]>) => client.conversation.mute(...variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "conversation"),
+      }),
       /** POST /conversations/{id}/notes */
       note: () => ({
         mutationFn: (variables: Parameters<Client["conversation"]["note"]>) => client.conversation.note(...variables),
@@ -513,6 +519,12 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
       /** POST /conversations/{id}/read */
       read: () => ({
         mutationFn: (variables: Parameters<Client["conversation"]["read"]>) => client.conversation.read(...variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "conversation"),
+      }),
+      /** POST /inbox/unread/read-all */
+      readAll: () => ({
+        mutationFn: () => client.conversation.readAll(),
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "conversation"),
       }),
@@ -567,6 +579,11 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         mutationFn: (variables: Parameters<Client["conversation"]["unmarkSpam"]>[0]) => client.conversation.unmarkSpam(variables),
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "conversation"),
+      }),
+      /** GET /inbox/unread */
+      unreadList: (...args: Parameters<Client["conversation"]["unreadList"]>) => ({
+        queryKey: key("conversation", "unreadList", ...args),
+        queryFn: () => client.conversation.unreadList(...args),
       }),
     },
     external: {
