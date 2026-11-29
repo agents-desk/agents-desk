@@ -17,6 +17,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/uptrace/bun"
 
+	"github.com/go-tenon/tenon/v2/broadcast"
 	"github.com/go-tenon/tenon/v2/crypt"
 	"github.com/go-tenon/tenon/v2/database"
 	"github.com/go-tenon/tenon/v2/filesystem"
@@ -66,10 +67,11 @@ type accountRunner struct {
 	tenantID  string
 	creds     MTProtoConfig
 
-	mu            sync.RWMutex
-	client        LiveClient
-	syncCfg       SyncConfig
-	lastSyncTouch time.Time
+	mu             sync.RWMutex
+	client         LiveClient
+	syncCfg        SyncConfig
+	notifyDefaults NotifyDefaults
+	lastSyncTouch  time.Time
 }
 
 type tgSpec struct {
@@ -109,6 +111,28 @@ func (r *accountRunner) getSync() SyncConfig {
 	return r.syncCfg
 }
 
+func (r *accountRunner) setNotifyDefaults(d NotifyDefaults) {
+	r.mu.Lock()
+	r.notifyDefaults = d
+	r.mu.Unlock()
+}
+
+func (r *accountRunner) getNotifyDefaults() NotifyDefaults {
+	if r == nil {
+		return NotifyDefaults{}
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.notifyDefaults
+}
+
+func (r *accountRunner) updateNotifyDefaults(fn func(*NotifyDefaults)) NotifyDefaults {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	fn(&r.notifyDefaults)
+	return r.notifyDefaults
+}
+
 // shouldTouchSync 按 30 秒节流窗口判断是否需要将 last_synced_at 写回数据库。
 func (r *accountRunner) shouldTouchSync(now time.Time) bool {
 	if r == nil {
@@ -138,6 +162,7 @@ type Manager struct {
 	files      *filesystem.Service
 	locker     *lock.Locker
 	nc         *nats.Conn
+	hub        *broadcast.Hub
 	tgCreds    *settings.Group[Credentials]
 	receive    *conversation.Receive
 	backend    Backend
@@ -170,6 +195,7 @@ func NewManager(db *bun.DB, c *crypt.Crypt, files *filesystem.Service, tgCreds *
 
 var _ channel.Runner = (*Manager)(nil)
 var _ conversation.ExternalHistoryLoader = (*Manager)(nil)
+var _ conversation.ExternalMuteSyncer = (*Manager)(nil)
 
 // Name 返回后台长连接运行器名称，实现 channel.Runner。
 func (*Manager) Name() string { return "tgaccount" }
@@ -228,6 +254,9 @@ func (m *Manager) ensureSupervisor() *lock.Supervisor[string, tgSpec] {
 
 // SetNATS 绑定 NATS 连接，用于跨实例转发个人号 RPC、控制信号与交互式登录请求。
 func (m *Manager) SetNATS(nc *nats.Conn) { m.nc = nc }
+
+// SetHub 绑定实时广播中心，供 Telegram 官方客户端静音状态实时同步后刷新成员多端红标。
+func (m *Manager) SetHub(h *broadcast.Hub) { m.hub = h }
 
 // SetReceive 绑定消息入库动作（因 channel.Registry 与 conversation.Receive 存在初始化顺序依赖，由入口装配完成后注入）。
 func (m *Manager) SetReceive(r *conversation.Receive) { m.receive = r }
@@ -935,13 +964,169 @@ func (m *Manager) LoadOlderHistory(ctx context.Context, ch *channel.Channel, cha
 	}, nil
 }
 
-// syncDialogsOnReady 在 Telegram 个人号长连接就绪后自动同步最近活跃的全部单聊与群聊（排除非聊天对象）及其最新预览消息。
+// SyncMute 实现 conversation.ExternalMuteSyncer：将渠道归属成员在工作区切换的静音免打扰状态写回 Telegram 官方客户端，
+// 同步成功后更新本地 chats.peer_meta.notify_mute 以与单对话显式覆写保持一致。
+func (m *Manager) SyncMute(ctx context.Context, ch *channel.Channel, chat *conversation.ChatMeta, muted bool) error {
+	if ch == nil || ch.Kind != channel.TelegramAccount || !ch.Enabled || chat == nil || chat.ExternalChatID == "" {
+		return nil
+	}
+	cfg, err := settingsOf(ch)
+	if err != nil {
+		return err
+	}
+	if cfg.SessionCipher == "" {
+		return ErrNotConnected.New()
+	}
+	peer, ok := peerFromMeta(chat.ExternalChatID, chat.PeerMeta)
+	if !ok {
+		return ErrPeerNotFound.New()
+	}
+	if peer.AccessHash == 0 && needsAccessHash(peer.PeerType) {
+		if refreshed, ok := m.refreshPeerAccessHash(ctx, ch, peer); ok {
+			peer = refreshed
+		}
+	}
+	err = m.setPeerMutedOnce(ctx, ch, peer, muted)
+	if err != nil && tgerr.Is(err, "PEER_ID_INVALID") {
+		if refreshed, ok := m.refreshPeerAccessHash(ctx, ch, peer); ok {
+			peer = refreshed
+			err = m.setPeerMutedOnce(ctx, ch, peer, muted)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	state := MuteUnmuted
+	if muted {
+		state = MuteMuted
+	}
+	if err := m.updateChatNotifyMute(ctx, ch.TenantID, ch.ID, peer.ExternalChatID, state); err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "synced mute state to telegram", "channel_id", ch.ID, "peer", peer.ExternalChatID, "muted", muted)
+	return nil
+}
+
+// setPeerMutedOnce 通过本地长连接、跨实例 NATS RPC 或单次连接向 Telegram 写入单个对话的静音状态。
+func (m *Manager) setPeerMutedOnce(ctx context.Context, ch *channel.Channel, peer Peer, muted bool) error {
+	if cli := m.localClient(ch.ID); cli != nil {
+		return cli.SetPeerMuted(ctx, peer, muted)
+	}
+	if m.nc != nil {
+		_, err := m.requestAccountRPC(ctx, ch.ID, accountRPCRequest{Op: "set_peer_muted", Peer: peer, Muted: muted}, rpcCallTimeout)
+		return err
+	}
+	return m.withOneShotClient(ctx, ch, func(ctx context.Context, cli LiveClient) error {
+		return cli.SetPeerMuted(ctx, peer, muted)
+	})
+}
+
+// updateChatNotifyMute 更新 chats.peer_meta 中的单对话三态静音覆写标记。
+func (m *Manager) updateChatNotifyMute(ctx context.Context, tenantID, channelID, externalChatID string, state MuteState) error {
+	if state == "" {
+		state = MuteDefault
+	}
+	patch := map[string]any{peerMetaNotifyMuteKey: string(state)}
+	_, err := m.db.NewUpdate().Table("chats").
+		Set("peer_meta = COALESCE(peer_meta, '{}'::jsonb) || ?::jsonb", patch).
+		Set("updated_at = ?", database.Now()).
+		Where("tenant_id = ? AND channel_id = ? AND external_chat_id = ?", tenantID, channelID, externalChatID).
+		Exec(ctx)
+	return errors.Wrap(err, "persist telegram chat notify mute state")
+}
+
+// handleNotifyUpdate 处理来自 Telegram 官方客户端的实时通知静音变更：
+// 单对话变更立即更新对应会话静音状态；全局单聊/群聊默认变更重算该类别下所有未单独覆写的会话。
+func (m *Manager) handleNotifyUpdate(ctx context.Context, ch *channel.Channel, runner *accountRunner, upd NotifyUpdate) error {
+	if !ch.IsPersonal() {
+		return nil
+	}
+	ownerID := *ch.OwnerMemberID
+	switch upd.Scope {
+	case NotifyScopePeer:
+		var row struct {
+			ConversationID string                `bun:"conversation_id"`
+			Mode           conversation.ChatMode `bun:"mode"`
+		}
+		err := m.db.NewSelect().Table("chats").Column("conversation_id", "mode").
+			Where("tenant_id = ? AND channel_id = ? AND external_chat_id = ?", ch.TenantID, ch.ID, upd.ExternalChatID).
+			Scan(ctx, &row)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return errors.Wrap(err, "load telegram chat for notify update")
+		}
+		state := upd.State
+		if state == "" {
+			state = MuteDefault
+		}
+		if err := m.updateChatNotifyMute(ctx, ch.TenantID, ch.ID, upd.ExternalChatID, state); err != nil {
+			return err
+		}
+		effective := runner.getNotifyDefaults().Resolve(row.Mode == conversation.ChatGroup, state)
+		changed, err := conversation.SyncMemberMute(ctx, m.db, m.hub, ch.TenantID, ownerID, row.ConversationID, effective)
+		if err != nil {
+			return err
+		}
+		if changed {
+			slog.InfoContext(ctx, "synced telegram peer mute update", "channel_id", ch.ID, "peer", upd.ExternalChatID, "muted", effective)
+		}
+		return nil
+	case NotifyScopeUsers, NotifyScopeChats:
+		defaultMuted := upd.State == MuteMuted
+		mode := conversation.ChatDirect
+		if upd.Scope == NotifyScopeChats {
+			mode = conversation.ChatGroup
+		}
+		runner.updateNotifyDefaults(func(d *NotifyDefaults) {
+			if upd.Scope == NotifyScopeChats {
+				d.ChatsMuted = defaultMuted
+			} else {
+				d.UsersMuted = defaultMuted
+			}
+		})
+		var convIDs []string
+		err := m.db.NewSelect().Table("chats").Column("conversation_id").
+			Where("tenant_id = ? AND channel_id = ? AND mode = ? AND COALESCE(peer_meta->>?, ?) = ?",
+				ch.TenantID, ch.ID, mode, peerMetaNotifyMuteKey, string(MuteDefault), string(MuteDefault)).
+			Scan(ctx, &convIDs)
+		if err != nil {
+			return errors.Wrap(err, "load telegram chats inheriting notify defaults")
+		}
+		if len(convIDs) == 0 {
+			return nil
+		}
+		states := make(map[string]bool, len(convIDs))
+		for _, id := range convIDs {
+			states[id] = defaultMuted
+		}
+		changed, err := conversation.SyncMemberMutes(ctx, m.db, m.hub, ch.TenantID, ownerID, states)
+		if err != nil {
+			return err
+		}
+		if changed > 0 {
+			slog.InfoContext(ctx, "synced telegram default notify update", "channel_id", ch.ID, "scope", upd.Scope, "muted", defaultMuted, "changed", changed)
+		}
+		return nil
+	default:
+		return nil
+	}
+}
+
+// syncDialogsOnReady 在 Telegram 个人号长连接就绪后自动同步全局通知默认规则、最近活跃的单聊与群聊、静音状态及其最新预览消息。
 func (m *Manager) syncDialogsOnReady(ctx context.Context, ch *channel.Channel, runner *accountRunner, cli LiveClient) {
 	if m.receive == nil || cli == nil {
 		return
 	}
 	syncCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
+	defaults, err := cli.GetNotifyDefaults(syncCtx)
+	if err != nil {
+		slog.WarnContext(ctx, "load telegram notify defaults failed", "channel_id", ch.ID, "error", err)
+	} else if runner != nil {
+		runner.setNotifyDefaults(defaults)
+	}
 	dialogs, err := cli.ListDialogs(syncCtx, 100)
 	if err != nil {
 		slog.WarnContext(ctx, "initial telegram dialogs sync failed", "channel_id", ch.ID, "error", err)
@@ -950,6 +1135,7 @@ func (m *Manager) syncDialogsOnReady(ctx context.Context, ch *channel.Channel, r
 	sys := identity.Subject{Type: identity.System, ID: "tgaccount:" + ch.ID, Tenant: ch.TenantID}
 	syncCfg := runner.getSync()
 	synced := 0
+	muteStates := make(map[string]bool, len(dialogs))
 	for _, entry := range dialogs {
 		if syncCtx.Err() != nil {
 			return
@@ -961,7 +1147,13 @@ func (m *Manager) syncDialogsOnReady(ctx context.Context, ch *channel.Channel, r
 			from = peer.ExternalChatID
 			fromName = peer.Title
 		}
-		if _, _, err := m.receive.EnsureExternalChat(syncCtx, sys, conversation.EnsureExternalChatParams{
+		notifyMute := entry.NotifyMute
+		if notifyMute == "" {
+			notifyMute = MuteDefault
+		}
+		peerMeta := peer.toMetaMap()
+		peerMeta[peerMetaNotifyMuteKey] = string(notifyMute)
+		convID, _, err := m.receive.EnsureExternalChat(syncCtx, sys, conversation.EnsureExternalChatParams{
 			ChannelID:      ch.ID,
 			ExternalChatID: peer.ExternalChatID,
 			IsGroup:        peer.IsGroup,
@@ -969,10 +1161,14 @@ func (m *Manager) syncDialogsOnReady(ctx context.Context, ch *channel.Channel, r
 			From:           from,
 			FromName:       fromName,
 			LastMessageAt:  entry.LastMessageAt,
-			PeerMeta:       peer.toMetaMap(),
-		}); err != nil {
+			PeerMeta:       peerMeta,
+		})
+		if err != nil {
 			slog.WarnContext(ctx, "ensure telegram external chat failed", "channel_id", ch.ID, "peer", peer.ExternalChatID, "error", err)
 			continue
+		}
+		if convID != "" {
+			muteStates[convID] = defaults.Resolve(peer.IsGroup, notifyMute)
 		}
 		if entry.LastMessage != nil {
 			if added, err := m.ingestMessage(syncCtx, ch, syncCfg, runner, peer, *entry.LastMessage, true); err != nil {
@@ -982,7 +1178,17 @@ func (m *Manager) syncDialogsOnReady(ctx context.Context, ch *channel.Channel, r
 			}
 		}
 	}
-	slog.InfoContext(ctx, "telegram personal account dialogs synced", "channel_id", ch.ID, "dialogs", len(dialogs), "previews_imported", synced)
+	mutesChanged := 0
+	if ch.IsPersonal() && len(muteStates) > 0 {
+		n, err := conversation.SyncMemberMutes(syncCtx, m.db, m.hub, ch.TenantID, *ch.OwnerMemberID, muteStates)
+		if err != nil {
+			slog.WarnContext(ctx, "sync initial telegram dialog mutes failed", "channel_id", ch.ID, "error", err)
+		} else {
+			mutesChanged = n
+		}
+	}
+	slog.InfoContext(ctx, "telegram personal account dialogs synced",
+		"channel_id", ch.ID, "dialogs", len(dialogs), "previews_imported", synced, "mutes_changed", mutesChanged)
 }
 
 func (m *Manager) localClient(channelID string) LiveClient {
@@ -1213,8 +1419,8 @@ func (m *Manager) runAccount(runCtx context.Context, id string, spec tgSpec, rea
 	}
 	defer cleanupSubs()
 
-	runErr := m.backend.RunAccount(runCtx, spec.creds, storage,
-		func(msgCtx context.Context, msg IncomingMessage) error {
+	runErr := m.backend.RunAccount(runCtx, spec.creds, storage, AccountCallbacks{
+		OnMessage: func(msgCtx context.Context, msg IncomingMessage) error {
 			peer := msg.Peer
 			if peer.ExternalChatID == "" {
 				peer.ExternalChatID = msg.ExternalChatID
@@ -1231,7 +1437,10 @@ func (m *Manager) runAccount(runCtx context.Context, id string, spec tgSpec, rea
 			_, ingestErr := m.ingestMessage(msgCtx, &ch, runner.getSync(), runner, peer, msg, false)
 			return ingestErr
 		},
-		func(cli LiveClient) {
+		OnNotify: func(notifyCtx context.Context, upd NotifyUpdate) error {
+			return m.handleNotifyUpdate(notifyCtx, &ch, runner, upd)
+		},
+		OnReady: func(cli LiveClient) {
 			runner.setClient(cli)
 			ready()
 			if m.nc != nil {
@@ -1259,7 +1468,7 @@ func (m *Manager) runAccount(runCtx context.Context, id string, spec tgSpec, rea
 			slog.InfoContext(runCtx, "telegram personal account connected", "channel_id", id)
 			go m.syncDialogsOnReady(runCtx, &ch, runner, cli)
 		},
-	)
+	})
 	if stopRequested.Load() {
 		return fmt.Errorf("%w: %w", lock.ErrStop, errCtrlStopped)
 	}
@@ -1364,6 +1573,32 @@ func (m *Manager) ingestMessage(ctx context.Context, ch *channel.Channel, syncCf
 		from = peer.ExternalChatID + ":unknown"
 		fromName = peer.Title
 	}
+	peerMeta := peer.toMetaMap()
+	var ownerMuted *bool
+	if !backfill && ch.IsPersonal() {
+		exists, err := m.db.NewSelect().Table("chats").
+			Where("tenant_id = ? AND channel_id = ? AND external_chat_id = ?", ch.TenantID, ch.ID, peer.ExternalChatID).
+			Exists(ctx)
+		if err != nil {
+			return false, errors.Wrap(err, "check existing telegram chat before ingest")
+		}
+		if !exists {
+			override := MuteDefault
+			if runner != nil {
+				if cli := runner.getClient(); cli != nil {
+					if state, err := cli.GetPeerMuteState(ctx, peer); err != nil {
+						slog.WarnContext(ctx, "load telegram peer mute state for new chat failed", "channel_id", ch.ID, "peer", peer.ExternalChatID, "error", err)
+					} else if state != "" {
+						override = state
+					}
+				}
+			}
+			peerMeta[peerMetaNotifyMuteKey] = string(override)
+			effective := runner.getNotifyDefaults().Resolve(peer.IsGroup, override)
+			ownerMuted = &effective
+		}
+	}
+
 	createdAt := msg.CreatedAt
 	sys := identity.Subject{Type: identity.System, ID: "tgaccount:" + ch.ID, Tenant: ch.TenantID}
 	rec, err := m.receive.Handle(ctx, sys, conversation.ReceiveParams{
@@ -1379,7 +1614,8 @@ func (m *Manager) ingestMessage(ctx context.Context, ch *channel.Channel, syncCf
 		Text:                msg.Text,
 		IncomingAttachments: incomingAtts,
 		Backfill:            backfill,
-		PeerMeta:            peer.toMetaMap(),
+		PeerMeta:            peerMeta,
+		OwnerMuted:          ownerMuted,
 	})
 	if errors.Is(err, contact.ErrBlocked) {
 		slog.InfoContext(ctx, "drop inbound tgaccount message from blocked contact", "channel_id", ch.ID, "from", from)

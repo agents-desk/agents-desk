@@ -72,6 +72,7 @@ type accountRPCRequest struct {
 	MaxBytes   int64               `json:"max_bytes,omitempty"`
 	OffsetID   int                 `json:"offset_id,omitempty"`
 	Limit      int                 `json:"limit,omitempty"`
+	Muted      bool                `json:"muted,omitempty"`
 }
 
 type accountRPCResponse struct {
@@ -337,6 +338,10 @@ func (m *Manager) handleAccountRPC(ctx context.Context, ch *channel.Channel, cli
 			resp.Error = encodeRPCError(err)
 		} else {
 			resp.History = history
+		}
+	case "set_peer_muted":
+		if err := cli.SetPeerMuted(callCtx, req.Peer, req.Muted); err != nil {
+			resp.Error = encodeRPCError(err)
 		}
 	default:
 		resp.Error = encodeRPCError(errors.Newf("tgaccount: unknown rpc op %q", req.Op))
