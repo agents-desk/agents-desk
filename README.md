@@ -49,23 +49,18 @@ go tool tenon add deploy --user <ssh用户> --host <服务器IP>
 每套独立部署实例放在 `deploy/targets/<目标名>/` 下（新增合作方或环境时复制 `deploy/example/` 即可，也可通过环境变量 `TENON_DEPLOY_TARGETS` 指向外部私有运维仓库）。每个目标包含：
 
 - `target.yaml`：声明该实例的主机/角色与远端 `instance` 名（留空默认 `agents-desk`；合作方需要独立名称时可改为任意标识，systemd unit、用户、目录、二进制与运维命令均按 `instance` 隔离）。
-- `config.yaml`：该实例的独立生产配置（同目录存在时自动以 `0640` 权限同步并传入 `--config`），未显式填写的超时、健康探针过滤（`/livez`、`/readyz`）等项均由框架默认值补全：
+- `config.yaml`：该实例的独立生产配置（同目录存在时自动以 `0640` 权限同步并作为唯一 `--config` 传入）；生产默认参数（监听 `127.0.0.1:8080`、信任同机回环反代 `127.0.0.1/32` 与 `::1/128`、超时、健康探针过滤与日志级别）由框架及应用 `Config.SetDefaults` 提供，此处仅填本实例必要差异项与凭据：
 
 ```yaml
 http:
-  addr: "127.0.0.1:8080"                # 仅监听本机回环，由同机 Nginx 反向代理转发
-  public_url: "https://example.com"     # 应用对外的访问地址，按需填写
-  client_ip:
-    trusted_proxies:
-      - "127.0.0.1/32"                  # 同机 Nginx 反代网段，用于还原客户端真实 IP
+  public_url: "https://example.com"     # 该实例对外的访问地址，按需填写
+  # 同机部署多实例或反代网段不同时再覆写 addr / client_ip.trusted_proxies
   access_log:
     disabled: true                      # 反向代理已记录访问日志时可关闭应用访问日志；也可改为 logs.levels.http: warn 只记 4xx/5xx
 
 # 按项目实际配置结构填写依赖项（仅保留项目 Config 中声明的字段；密码含 @ 等特殊字符需 URL 编码，例如 @ 写为 %40）
-# logs:
-#   level: info
+# 可观测性：telemetry.service 留空时自动取远端二进制名（即 target 的 instance 名），多实例上报自动隔离
 # telemetry:
-#   service: agents-desk
 #   endpoint: https://o2.example.com/api/default
 #   headers:
 #     Authorization: Basic <base64(user:password)>
@@ -73,8 +68,6 @@ http:
 #   browser:
 #     site: https://o2.example.com
 #     client_token: <openobserve-rum-client-token>
-#     organization: default
-#     environment: production
 # database:
 #   dsn: postgres://<db_user>:<db_pass>@<db_host>:5432/<db_name>?sslmode=disable
 # crypt:

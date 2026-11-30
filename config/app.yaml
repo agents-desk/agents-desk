@@ -1,80 +1,34 @@
-# 应用的配置，见 Tenon 文档的 configuration.md。开发时 tenon dev 再叠加 .tenon/dev.yaml：其中是前端开发服务器的地址。
-# ${VAR:-默认值} 读取环境变量，生产环境用环境变量覆盖开发时的默认值；本机的覆盖写在 config/local.yaml，不提交。
+# 开发环境覆盖配置，见 Tenon 文档的 configuration.md。
+# 生产环境推荐的默认值定义在 internal/bootstrap/config.go 的 SetDefaults 中，此处仅列出本地开发需要覆盖或由 .env 提供的项。
+# 本机个人覆盖写在 config/local.yaml（不提交）；开发时 tenon dev 会再叠加 .tenon/dev.yaml。
 http:
   addr: ":8081"
-  # 应用对外的地址：生成工作区的地址、聊天插件的嵌入代码等链接时使用。
   public_url: ${APP_URL:-http://localhost:8081}
-  drain_delay: ${HTTP_DRAIN_DELAY:-8s}
-  read_timeout: ${HTTP_READ_TIMEOUT:-120s}
-  write_timeout: ${HTTP_WRITE_TIMEOUT:-60s}
+  access_log:
+    disabled: false
 
-# 日志级别默认 info；输出到终端时为文本格式，写入容器或文件时为 JSON。
 logs:
   level: ${LOG_LEVEL:-info}
-
-# 可观测性（OpenObserve / OpenTelemetry）：endpoint 与 browser 留空时不推送；填写后前后端自动生效。
-telemetry:
-  service: agents-desk
-  endpoint: ${OTLP_ENDPOINT:-}
-  version: ${APP_VERSION:-}
-  # 推送到 OpenObserve 时按需取消注释并填写（生产配置写在 config/prod.yaml）：
-  # endpoint: https://o2.example.com/api/default
-  # headers:
-  #   Authorization: Basic <base64(user:password)>
-  # browser:
-  #   site: https://o2.example.com
-  #   client_token: <openobserve-rum-client-token>
-  #   organization: default
-  #   environment: production
 
 # 本机开发复用共享常驻 PostgreSQL，通过 .env 中的 DATABASE_URL 指定项目或 worktree 的独立数据库。
 database:
   dsn: ${DATABASE_URL:-postgres://postgres:postgres@127.0.0.1:5432/agents_desk?sslmode=disable}
-  max_conns: ${DB_MAX_CONNS:-25}
-  slow_query: ${DB_SLOW_QUERY:-500ms}
 
-# 可选：只读排障数据库连接串（建议使用 pg_read_all_data 角色），供 /ops/mcp 只读排障查询。
-ops_dsn: ${OPS_DSN:-}
-
-# 本机开发复用共享常驻 NATS（开启 JetStream），通过 .env 中的 NATS_URL 覆盖。
+# 本机开发复用共享常驻 NATS（开启 JetStream），通过 .env 中的 NATS_URL 与 QUEUE_STREAM 隔离各项目或 worktree。
 nats:
   url: ${NATS_URL:-nats://127.0.0.1:4222}
 
-# 队列 stream 区分共用一套 NATS 的应用与 worktree，可通过 .env 中的 QUEUE_STREAM 覆盖。
 queue:
   stream: ${QUEUE_STREAM:-agents_desk_jobs}
-  replicas: ${QUEUE_REPLICAS:-1}
 
-# 应用密钥：32 字节随机数的 base64（openssl rand -base64 32），必填：生产环境用环境变量 APP_KEY，本机写在 config/local.yaml。
-# 它派生登录验证码的密钥，加密保存聊天插件的身份验证密钥，以后也用于签名链接。
+# 应用密钥：32 字节随机数的 base64（openssl rand -base64 32），本机写在 config/local.yaml 或 .env 的 APP_KEY。
 crypt:
   key: ${APP_KEY}
 
-# 平台管理员的登录有效期
-admin_token:
-  lifetime: 12h
-  idle_timeout: 2h
-# 坐席每天都在工作区端工作，登录保持得更久：最长 30 天，7 天没有使用就失效。
-member_token:
-  lifetime: 720h
-  idle_timeout: 168h
-# 客户在聊天插件中的令牌：浏览器保存它，客户隔很久再来也能看到之前的会话；最长一年，90 天没有使用就失效，之后聊天窗口重新建立会话。
-contact_token:
-  lifetime: 8760h
-  idle_timeout: 2160h
-
-# 上传的文件（头像、会话附件、导出表格等）。默认存在本地目录 storage/files，由应用在 /storage/ 下提供访问；
-# 生产环境改用 S3：配置 disks.s3 并把 default_disk 改为 s3，前端自动启用 S3 客户端直传与分片上传。
+# 开发环境默认使用本地目录存储上传文件，由应用在 /storage/ 下提供访问。
 filesystem:
   default_disk: ${FILES_DISK:-local}
-  max_upload_size: 256MiB
   disks:
     local:
       root: ${FILES_ROOT:-storage/files}
       public_url: /storage
-
-# 图片缩略图服务（imgproxy）：未配置 url 时（开发环境）缩略图原样返回原图地址；生产环境建议配合 key 和 salt 签名访问。
-imgproxy:
-  url: ${IMGPROXY_URL:-}
-  key: ${IMGPROXY_KEY:-}
-  salt: ${IMGPROXY_SALT:-}
