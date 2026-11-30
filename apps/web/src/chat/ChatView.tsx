@@ -31,14 +31,12 @@ import { useOs } from "@mantine/hooks"
 import { notifications } from "@mantine/notifications"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
-  IconArrowUpLeft,
   IconCheckbox,
   IconLanguage,
   IconLayoutSidebarRight,
   IconLock,
   IconPaperclip,
   IconPencil,
-  IconSlash,
   IconTrash,
   IconUsersGroup,
   IconX,
@@ -379,8 +377,6 @@ export function ChatView({
           editing={editingItem}
           onClearEditing={() => setEditingItem(null)}
           botCommands={botCommands}
-          onSendCommand={canLoadBotCommands ? handleSendBotCommand : undefined}
-          sendingCommand={sendBotCommand.isPending}
           onTyping={notifyTyping}
         />
       </Box>
@@ -963,16 +959,12 @@ function ChatComposer({
   editing,
   onClearEditing,
   botCommands,
-  onSendCommand,
-  sendingCommand,
   onTyping,
 }: {
   chat: ConversationChatDTO
   editing?: ConversationItemDTO | null
   onClearEditing?: () => void
   botCommands: ConversationExternalBotCommand[]
-  onSendCommand?: (command: string) => void
-  sendingCommand?: boolean
   onTyping: () => void
 }): ReactNode {
   const t = useT()
@@ -1141,8 +1133,6 @@ function ChatComposer({
   const textRef = useRef(text)
   textRef.current = text
   const caretRef = useRef(text.length)
-  const botMenuManualRef = useRef(false)
-  const fillCommandRef = useRef<(cmd: ConversationExternalBotCommand) => void>(() => {})
 
   const triggerRules = useMemo(
     () => [
@@ -1173,7 +1163,7 @@ function ChatComposer({
         trigger: "/",
         enabled: canUseBotCommands,
         items: (q) => {
-          if (!botMenuManualRef.current && !isLeadingSlashTrigger(textRef.current, caretRef.current)) {
+          if (!isLeadingSlashTrigger(textRef.current, caretRef.current)) {
             return []
           }
           return matchBotCommands(botCommands, q)
@@ -1199,67 +1189,14 @@ function ChatComposer({
                 </Text>
               )}
             </Stack>
-            <Tooltip label={t("chat.bot_commands_fill")} openDelay={300}>
-              <Box
-                component="span"
-                role="button"
-                aria-label={t("chat.bot_commands_fill")}
-                style={{
-                  flex: "none",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  width: 22,
-                  height: 22,
-                  borderRadius: "var(--mantine-radius-xs)",
-                  color: "var(--mantine-color-dimmed)",
-                }}
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  fillCommandRef.current(cmd)
-                }}
-              >
-                <IconArrowUpLeft size={14} />
-              </Box>
-            </Tooltip>
           </Group>
         ),
-        onSelect: (cmd, { replace, close }) => {
-          botMenuManualRef.current = false
-          const formatted = formatBotCommand(cmd, botCommands)
-          const cur = textRef.current
-          const canDirectSend =
-            Boolean(onSendCommand) &&
-            !sendingCommand &&
-            attachmentInputs.length === 0 &&
-            (cur.trim() === "" || isLeadingSlashTrigger(cur, cur.length))
-          if (canDirectSend && onSendCommand) {
-            clearDraft(chat.id)
-            setText("")
-            preview.reset()
-            close()
-            if (mobile.isMobile) mobile.collapse()
-            onSendCommand(formatted)
-            return
-          }
-          replace(`${formatted} `)
+        onSelect: (cmd, { replace }) => {
+          replace(`${formatBotCommand(cmd, botCommands)} `)
         },
       }),
     ],
-    [
-      attachmentInputs.length,
-      botCommands,
-      canUseBotCommands,
-      chat.id,
-      mentionCandidates,
-      mobile,
-      multiBotGroup,
-      onSendCommand,
-      preview,
-      sendingCommand,
-      t,
-    ],
+    [botCommands, canUseBotCommands, mentionCandidates, multiBotGroup],
   )
 
   const handleTextChange = useCallback(
@@ -1276,44 +1213,6 @@ function ChatComposer({
     onChange: handleTextChange,
     rules: triggerRules,
   })
-
-  useEffect(() => {
-    if (!trigger.opened) {
-      botMenuManualRef.current = false
-    }
-  }, [trigger.opened])
-
-  // 将选中的机器人命令填入输入框（带尾随空格）而不立即发送，供用户继续补充参数（对应 Telegram 桌面端 Tab 行为）
-  const fillBotCommand = useCallback(
-    (cmd: ConversationExternalBotCommand) => {
-      botMenuManualRef.current = false
-      const formatted = `${formatBotCommand(cmd, botCommands)} `
-      const cur = textRef.current
-      const el = area.current
-      const caret = el?.selectionStart ?? caretRef.current
-      let next: string
-      let nextCaret: number
-      if (isLeadingSlashTrigger(cur, caret)) {
-        next = formatted + cur.slice(caret)
-        nextCaret = formatted.length
-      } else {
-        const safeCaret = Math.max(0, Math.min(caret, cur.length))
-        next = cur.slice(0, safeCaret) + formatted + cur.slice(safeCaret)
-        nextCaret = safeCaret + formatted.length
-      }
-      caretRef.current = nextCaret
-      handleTextChange(next)
-      trigger.close()
-      requestAnimationFrame(() => {
-        const target = area.current
-        if (!target) return
-        target.focus()
-        target.setSelectionRange(nextCaret, nextCaret)
-      })
-    },
-    [botCommands, handleTextChange, trigger],
-  )
-  fillCommandRef.current = fillBotCommand
 
   const switchMode = useCallback(
     (nextMode: DraftMode) => {
@@ -1449,7 +1348,6 @@ function ChatComposer({
               </Group>
             ) : undefined
           }
-          empty={trigger.activeRule?.id === "bot-command" ? t("chat.bot_commands_empty") : undefined}
         />
         {hasHead && (
           <Group gap="xs" className="inbox-composer-head" data-tn-density="inspector" wrap="wrap">
@@ -1502,7 +1400,6 @@ function ChatComposer({
               classNames={{ input: "inbox-composer-input" }}
               value={text}
               onChange={(e) => {
-                botMenuManualRef.current = false
                 const nextVal = e.currentTarget.value
                 const caret = e.currentTarget.selectionStart
                 textRef.current = nextVal
@@ -1515,12 +1412,6 @@ function ChatComposer({
                 if (isExternal && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "i") {
                   e.preventDefault()
                   switchMode(replyMode === "reply" ? "note" : "reply")
-                  return
-                }
-                if (trigger.opened && trigger.activeRule?.id === "bot-command" && e.key === "Tab" && trigger.items.length > 0) {
-                  e.preventDefault()
-                  const active = trigger.items[trigger.activeIndex] as ConversationExternalBotCommand | undefined
-                  if (active) fillBotCommand(active)
                   return
                 }
                 if (trigger.handleKeyDown(e)) return
@@ -1554,30 +1445,6 @@ function ChatComposer({
 
         <Group gap={6} className="inbox-composer-foot" data-tn-density="dense">
           {mobile.isMobile && !hasHead && <MobileComposerCollapseButton onClick={mobile.collapse} />}
-          {canUseBotCommands && (
-            <Tooltip label={t("chat.bot_commands_menu")}>
-              <ActionIcon
-                variant={trigger.opened && trigger.activeRule?.id === "bot-command" ? "light" : "subtle"}
-                color={trigger.opened && trigger.activeRule?.id === "bot-command" ? "brand" : "gray"}
-                size="input-sm"
-                aria-label={t("chat.bot_commands_menu")}
-                onPointerDown={(e) => e.stopPropagation()}
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  if (trigger.opened && trigger.activeRule?.id === "bot-command") {
-                    botMenuManualRef.current = false
-                    trigger.close()
-                    return
-                  }
-                  botMenuManualRef.current = true
-                  caretRef.current = area.current?.selectionStart ?? textRef.current.length
-                  trigger.open("bot-command")
-                }}
-              >
-                <IconSlash size={16} />
-              </ActionIcon>
-            </Tooltip>
-          )}
           <FileButton
             resetRef={resetFile}
             multiple
