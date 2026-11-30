@@ -267,6 +267,7 @@ function TenantLayout() {
           logo={<WorkspaceBrand tenant={tenant} />}
           settings={settings}
           navWidth={200}
+          settingsNavWidth={240}
           compactQuery={NARROW_QUERY}
           railTop={<CommandSearchButton />}
           railBottom={<OperationsMenu />}

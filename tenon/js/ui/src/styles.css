@@ -127,7 +127,15 @@
     margin-inline-end: var(--mantine-spacing-sm);
   }
 
+  & .mantine-NavLink-body {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   & .mantine-NavLink-label {
+    display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -744,7 +752,7 @@
   padding-bottom: calc(8px + env(safe-area-inset-bottom));
 }
 
-/* 二级导航的链接 32px 高、13px 的字，比 Mantine 默认的 NavLink 紧凑。 */
+/* 二级导航的链接 32px 高、13px 的字，单行显示并省略溢出文字。 */
 .tn-rail-secondary .mantine-NavLink-root,
 .tn-rail-secondary-drawer .mantine-NavLink-root {
   height: 32px;
@@ -752,8 +760,25 @@
   border-radius: var(--mantine-radius-sm);
 }
 
+.tn-rail-secondary .mantine-NavLink-section,
+.tn-rail-secondary-drawer .mantine-NavLink-section {
+  flex-shrink: 0;
+}
+
+.tn-rail-secondary .mantine-NavLink-body,
+.tn-rail-secondary-drawer .mantine-NavLink-body {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tn-rail-secondary .mantine-NavLink-label,
 .tn-rail-secondary-drawer .mantine-NavLink-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--mantine-font-size-sm);
 }
 

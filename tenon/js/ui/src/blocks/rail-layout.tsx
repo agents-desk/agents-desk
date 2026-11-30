@@ -61,6 +61,7 @@ export interface RailLayoutProps {
   maxWidth?: number // 内容区的最大宽度，默认 1152；staticData.fullBleed 的页面铺满，不受它限制
   railWidth?: number // 最左侧模块图标栏的宽度，默认 56
   navWidth?: number // 二级导航的宽度，默认 260
+  settingsNavWidth?: number // 设置页二级导航的宽度，未设置时沿用 navWidth
   headerHeight?: number // 顶栏基准高度（像素），默认 52，写入 --tn-rail-header 供各栏齐平
   settingsSearch?: boolean // 是否在设置页二级导航顶部显示搜索框，默认 false
   compactQuery?: string // 窄屏抽屉模式的媒体查询，默认 "(max-width: 47.99em)"
@@ -163,6 +164,7 @@ function NavItems({ items, active, onNavigate }: { items: MenuItem[]; active: st
             : undefined
         }
         label={item.title}
+        noWrap
         leftSection={item.icon ? <Icon name={item.icon} size={16} /> : undefined}
         rightSection={<MenuBadge value={item.badge} />}
         active={active.includes(item.id)}
@@ -194,6 +196,7 @@ export function RailLayout({
   maxWidth = 1152,
   railWidth = 56,
   navWidth = 260,
+  settingsNavWidth,
   headerHeight = 52,
   settingsSearch = false,
   compactQuery = "(max-width: 47.99em)",
@@ -390,9 +393,10 @@ export function RailLayout({
     )
   }
 
+  const activeNavWidth = inSettings ? (settingsNavWidth ?? navWidth) : navWidth
   const vars = {
     "--tn-rail-rail": `${railWidth}px`,
-    "--tn-rail-secondary": `${navWidth}px`,
+    "--tn-rail-secondary": `${activeNavWidth}px`,
     "--tn-rail-header": `${headerHeight}px`,
   } as CSSProperties
   const rail = (
