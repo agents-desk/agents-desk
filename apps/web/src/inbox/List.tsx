@@ -340,73 +340,35 @@ export function ConversationList({ search, openId, go, open }: ListProps): React
             }
           />
 
-          {/* 独立筛选工具条：搜索框、状态/筛选/排序、摘要胶囊、脏状态保存条，260px 最小栏宽下也不挤压 */}
+          {/* 独立筛选工具条：首行放置搜索框与筛选/排序操作，次行独占展示状态或搜索范围分段切换 */}
           {!viewMissing && (
             <PaneToolbar gap={6}>
-              <TextInput
-                variant="filled"
-                value={draftQ}
-                onChange={(e) => setDraftQ(e.currentTarget.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape" && draftQ) {
-                    e.stopPropagation()
-                    clearSearch()
+              <Group gap={4} wrap="nowrap">
+                <TextInput
+                  variant="filled"
+                  style={{ flex: 1, minWidth: 0 }}
+                  value={draftQ}
+                  onChange={(e) => setDraftQ(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && draftQ) {
+                      e.stopPropagation()
+                      clearSearch()
+                    }
+                  }}
+                  placeholder={t("inbox.search_placeholder")}
+                  aria-label={t("inbox.search_placeholder")}
+                  leftSection={<IconSearch size={14} stroke={1.6} />}
+                  rightSection={
+                    draftQ ? (
+                      <CloseButton size="xs" aria-label={t("common.clear_search")} onClick={clearSearch} />
+                    ) : undefined
                   }
-                }}
-                placeholder={t("inbox.search_placeholder")}
-                aria-label={t("inbox.search_placeholder")}
-                leftSection={<IconSearch size={14} stroke={1.6} />}
-                rightSection={
-                  draftQ ? (
-                    <CloseButton size="xs" aria-label={t("common.clear_search")} onClick={clearSearch} />
-                  ) : undefined
-                }
-              />
-
-              {searching ? (
-                <SegmentedControl
-                  fullWidth
-                  value={search.scope ?? "all"}
-                  onChange={(v) => go({ scope: v as SearchScope })}
-                  data={[
-                    { value: "all", label: t("inbox.search_scope_all") },
-                    { value: "current", label: t("inbox.search_scope_current") },
-                  ]}
                 />
-              ) : (
-                <Group gap={4} wrap="nowrap">
-                  {/* 状态：普通收件箱切换地址中的状态；视图和高级筛选中改筛选条件里的状态（多了“全部”）。@我 与垃圾箱不按状态筛选。 */}
-                  {(filterMode || (search.box !== "mentions" && search.box !== "spam")) && (
-                    <SegmentedControl
-                      style={{ flex: 1, minWidth: 0 }}
-                      value={filterMode ? (activeFilter.statuses?.length === 1 ? activeFilter.statuses[0] : activeFilter.statuses?.length ? "" : "all") : search.status}
-                      onChange={(v) =>
-                        filterMode
-                          ? updateFilter({ ...activeFilter, statuses: v === "all" ? undefined : [v as ConversationStatus] })
-                          : go({ status: v as InboxSearch["status"] })
-                      }
-                      data={[
-                        ...(filterMode ? [{ value: "all", label: t("inbox.status_all") }] : []),
-                        { value: "open", label: t("inbox.status_open") },
-                        { value: "snoozed", label: t("inbox.status_snoozed") },
-                        { value: "closed", label: t("inbox.status_closed") },
-                      ]}
-                    />
-                  )}
 
-                  <Popover opened={filterOpen} onChange={setFilterOpen} position="bottom-end" width={312} shadow="md" withinPortal>
-                    <Popover.Target>
-                      {!filterMode && (search.box === "mentions" || search.box === "spam") ? (
-                        <Button
-                          variant="subtle"
-                          color="gray"
-                          leftSection={<IconFilter size={14} />}
-                          style={{ flex: 1 }}
-                          onClick={() => setFilterOpen((o) => !o)}
-                        >
-                          {t("views.filter_button")}
-                        </Button>
-                      ) : (
+                {!searching && (
+                  <>
+                    <Popover opened={filterOpen} onChange={setFilterOpen} position="bottom-end" width={312} shadow="md" withinPortal>
+                      <Popover.Target>
                         <Tooltip label={t("views.filter_button")} openDelay={300}>
                           <Indicator disabled={filterCount === 0} size={7} offset={3}>
                             <ActionIcon
@@ -421,46 +383,78 @@ export function ConversationList({ search, openId, go, open }: ListProps): React
                             </ActionIcon>
                           </Indicator>
                         </Tooltip>
-                      )}
-                    </Popover.Target>
-                    <Popover.Dropdown p="sm">
-                      <ScrollArea.Autosize mah={420} offsetScrollbars="y">
-                        <FilterFields value={filterMode ? activeFilter : filterFromSearch(search)} onChange={updateFilter} compact />
-                      </ScrollArea.Autosize>
-                      {filterMode && filterCount > 0 && (
-                        <Group justify="flex-end" mt="xs" pt="xs" style={{ borderTop: "1px solid var(--tn-border)" }}>
-                          <Button size="compact-xs" variant="subtle" color="gray" onClick={() => updateFilter({})}>
-                            {t("views.clear_filters")}
-                          </Button>
-                        </Group>
-                      )}
-                    </Popover.Dropdown>
-                  </Popover>
+                      </Popover.Target>
+                      <Popover.Dropdown p="sm">
+                        <ScrollArea.Autosize mah={420} offsetScrollbars="y">
+                          <FilterFields value={filterMode ? activeFilter : filterFromSearch(search)} onChange={updateFilter} compact />
+                        </ScrollArea.Autosize>
+                        {filterMode && filterCount > 0 && (
+                          <Group justify="flex-end" mt="xs" pt="xs" style={{ borderTop: "1px solid var(--tn-border)" }}>
+                            <Button size="compact-xs" variant="subtle" color="gray" onClick={() => updateFilter({})}>
+                              {t("views.clear_filters")}
+                            </Button>
+                          </Group>
+                        )}
+                      </Popover.Dropdown>
+                    </Popover>
 
-                  {(search.view || (search.box !== "mentions" && search.box !== "spam")) && (
-                    <Menu position="bottom-end" withinPortal>
-                      <Menu.Target>
-                        <Tooltip label={`${t("inbox.sort")} · ${sortLabel}`} openDelay={300}>
-                          <ActionIcon variant="subtle" color="gray" size="input-sm" aria-label={t("inbox.sort")} style={{ flex: "none" }}>
-                            <IconArrowsSort size={16} />
-                          </ActionIcon>
-                        </Tooltip>
-                      </Menu.Target>
-                      <Menu.Dropdown>
-                        <Menu.Label>{t("inbox.sort")}</Menu.Label>
-                        {(["waiting", "recent"] as const).map((mode) => (
-                          <Menu.Item
-                            key={mode}
-                            rightSection={search.sort === mode ? <IconCheck size={14} color="var(--mantine-primary-color-filled)" /> : undefined}
-                            onClick={() => go({ sort: mode })}
-                          >
-                            {t(mode === "waiting" ? "inbox.sort_waiting" : "inbox.sort_recent")}
-                          </Menu.Item>
-                        ))}
-                      </Menu.Dropdown>
-                    </Menu>
-                  )}
-                </Group>
+                    {(search.view || (search.box !== "mentions" && search.box !== "spam")) && (
+                      <Menu position="bottom-end" withinPortal>
+                        <Menu.Target>
+                          <Tooltip label={`${t("inbox.sort")} · ${sortLabel}`} openDelay={300}>
+                            <ActionIcon variant="subtle" color="gray" size="input-sm" aria-label={t("inbox.sort")} style={{ flex: "none" }}>
+                              <IconArrowsSort size={16} />
+                            </ActionIcon>
+                          </Tooltip>
+                        </Menu.Target>
+                        <Menu.Dropdown>
+                          <Menu.Label>{t("inbox.sort")}</Menu.Label>
+                          {(["waiting", "recent"] as const).map((mode) => (
+                            <Menu.Item
+                              key={mode}
+                              rightSection={search.sort === mode ? <IconCheck size={14} color="var(--mantine-primary-color-filled)" /> : undefined}
+                              onClick={() => go({ sort: mode })}
+                            >
+                              {t(mode === "waiting" ? "inbox.sort_waiting" : "inbox.sort_recent")}
+                            </Menu.Item>
+                          ))}
+                        </Menu.Dropdown>
+                      </Menu>
+                    )}
+                  </>
+                )}
+              </Group>
+
+              {searching ? (
+                <SegmentedControl
+                  fullWidth
+                  value={search.scope ?? "all"}
+                  onChange={(v) => go({ scope: v as SearchScope })}
+                  data={[
+                    { value: "all", label: t("inbox.search_scope_all") },
+                    { value: "current", label: t("inbox.search_scope_current") },
+                  ]}
+                />
+              ) : (
+                /* 状态：普通收件箱切换地址中的状态；视图和高级筛选中改筛选条件里的状态（含“全部”）。@我 与垃圾箱按筛选条件启用后才显示状态栏。 */
+                (filterMode || (search.box !== "mentions" && search.box !== "spam")) && (
+                  <SegmentedControl
+                    fullWidth
+                    className="inbox-status-segmented"
+                    value={filterMode ? (activeFilter.statuses?.length === 1 ? activeFilter.statuses[0] : activeFilter.statuses?.length ? "" : "all") : search.status}
+                    onChange={(v) =>
+                      filterMode
+                        ? updateFilter({ ...activeFilter, statuses: v === "all" ? undefined : [v as ConversationStatus] })
+                        : go({ status: v as InboxSearch["status"] })
+                    }
+                    data={[
+                      ...(filterMode ? [{ value: "all", label: t("inbox.status_all") }] : []),
+                      { value: "open", label: t("inbox.status_open") },
+                      { value: "snoozed", label: t("inbox.status_snoozed") },
+                      { value: "closed", label: t("inbox.status_closed") },
+                    ]}
+                  />
+                )
               )}
 
               {!searching && <FilterSummaryChips filter={activeFilter} onChange={updateFilter} />}
