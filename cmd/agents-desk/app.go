@@ -28,6 +28,7 @@ import (
 	"github.com/go-tenon/tenon/v2/filesystem"
 	"github.com/go-tenon/tenon/v2/filesystem/local"
 	"github.com/go-tenon/tenon/v2/filesystem/s3"
+	"github.com/go-tenon/tenon/v2/frontend"
 	"github.com/go-tenon/tenon/v2/hashing"
 	"github.com/go-tenon/tenon/v2/identity"
 	"github.com/go-tenon/tenon/v2/imgproxy"
@@ -119,8 +120,7 @@ type App struct {
 	ops         *operation.Service  // 后台长任务状态与进度
 	exporter    *exports.Service    // 后台表格导出服务
 	defaultDisk filesystem.Disk     // 默认文件存储磁盘，用于运行环境自检
-	privateDisk filesystem.Disk     // 私有文件存储磁盘，用于运行环境自检
-	s3Disk      *s3.Disk            // 公开 S3 磁盘，用于检查 public_url 可达性
+	s3Disk      *s3.Disk            // S3 磁盘，用于检查 public_url、直传 CORS 与条件写入
 	localDisk   *local.Disk         // 本地磁盘，在 /storage/ 下提供访问；没有配置本地磁盘时为空
 	locker      *lock.Locker        // 多个实例之间的锁：协调翻译和自动化等任务的互斥执行
 
@@ -150,7 +150,6 @@ func (a *App) downstream() conversation.Downstream {
 		Media: conversation.Media{
 			Files:           a.files,
 			Images:          a.images,
-			Crypt:           a.crypt,
 			Attachments:     a.attachmentsSettings,
 			ServerMaxUpload: a.cfg.Filesystem.MaxUploadSize,
 		},
@@ -429,26 +428,6 @@ func open(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
 		}
 		disks["s3"] = s3Disk
 	}
-	// 私有磁盘仅用于会话附件和导出文件，严格禁止挂载到公开 /storage/*。
-	if cfg.Filesystem.Disks.LocalPrivate.Root != "" {
-		privCfg := cfg.Filesystem.Disks.LocalPrivate
-		privCfg.Private = true
-		privDisk, err := local.Open(privCfg)
-		if err != nil {
-			return nil, err
-		}
-		stack.MustAdd("files:local_private", func(context.Context) error { return privDisk.Close() })
-		disks["local_private"] = privDisk
-	}
-	if cfg.Filesystem.Disks.S3Private.Bucket != "" {
-		privCfg := cfg.Filesystem.Disks.S3Private
-		privCfg.Private = true
-		s3Priv, err := s3.Open(ctx, privCfg)
-		if err != nil {
-			return nil, err
-		}
-		disks["s3_private"] = s3Priv
-	}
 	files, err := filesystem.New(db, cfg.Filesystem, disks)
 	if err != nil {
 		return nil, err
@@ -461,7 +440,7 @@ func open(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
 	llmSettings, translationSettings, businessPolicy := llm.NewGroup(db, keys), translation.NewGroup(db), business.NewPolicyGroup(db)
 	featureStore := flags.NewStore(db)
 	ops := operation.New(db)
-	exporter := exports.New(db, ops, files, exports.WithDisk(files.PrivateDisk()))
+	exporter := exports.New(db, ops, files)
 
 	locker := lock.New(pglock.New(db))
 	tgClient := telegram.NewClient(outbound.New(outbound.Options{Timeout: 2 * time.Minute}))
@@ -496,7 +475,7 @@ func open(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
 		alertNotifier:      adminnotify.NewAlertNotifier(db, hub, pglimit.New(db, "admin:alert", ratelimit.Config{Rate: 1, Interval: 15 * time.Minute, Burst: 1})),
 		ops:                ops, exporter: exporter,
 		translator: tr,
-		files:      files, images: images, defaultDisk: disks[cfg.Filesystem.DefaultDisk], privateDisk: disks[cfg.Filesystem.PrivateDisk], s3Disk: s3Disk, localDisk: localDisk, locker: locker,
+		files:      files, images: images, defaultDisk: disks[cfg.Filesystem.DefaultDisk], s3Disk: s3Disk, localDisk: localDisk, locker: locker,
 		channels:   registry(hub, keys, files, tgClient, tgMgr, wecomMgr),
 		runners:    []channel.Runner{tgMgr, wecomMgr},
 		telegram:   tgClient,
@@ -688,13 +667,12 @@ func (a *App) doctor() []doctor.Group {
 	if a.defaultDisk != nil {
 		groups = append(groups, filesystem.Doctor(a.defaultDisk))
 	}
-	if a.privateDisk != nil && a.cfg.Filesystem.PrivateDisk != a.cfg.Filesystem.DefaultDisk {
-		privGroup := filesystem.Doctor(a.privateDisk)
-		privGroup.Name = "storage_private"
-		groups = append(groups, privGroup)
-	}
 	if a.s3Disk != nil {
-		groups = append(groups, s3.Doctor(a.s3Disk))
+		if origin := frontend.Origin(a.cfg.HTTP.PublicURL); origin != "" {
+			groups = append(groups, s3.Doctor(a.s3Disk, origin))
+		} else {
+			groups = append(groups, s3.Doctor(a.s3Disk))
+		}
 	}
 	opsDB := a.opsDB
 	if opsDB == nil {

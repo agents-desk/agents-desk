@@ -1,3 +1,4 @@
+import { uploadFile } from "@go-tenon/client"
 import { Button, Group, Stack, TextInput } from "@mantine/core"
 import { useForm } from "@mantine/form"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -59,7 +60,7 @@ function BasicForm({ profile }: { profile: { name: string; avatar_file_id?: stri
           label={t("profile.avatar")}
           name={form.values.name}
           previewUrl={preview}
-          onUpload={(file) => api.file.upload({ file })}
+          onUpload={(file) => uploadFile(file, api.file)}
           onChange={({ id, url }) => {
             form.setFieldValue("avatar_file_id", id)
             form.clearFieldError("avatar_file_id")

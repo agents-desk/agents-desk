@@ -63,19 +63,15 @@ contact_token:
   lifetime: 8760h
   idle_timeout: 2160h
 
-# 上传的文件（头像、会话附件等）。默认存在本地目录 storage/files，由应用在 /storage/ 下提供访问；多台服务器或需要 CDN 时
-# 改用 S3：配置 disks.s3，并把 default_disk 改为 s3，见 Tenon 文档的 libraries/filesystem.md。
+# 上传的文件（头像、会话附件、导出表格等）。默认存在本地目录 storage/files，由应用在 /storage/ 下提供访问；
+# 生产环境改用 S3：配置 disks.s3 并把 default_disk 改为 s3，前端自动启用 S3 客户端直传与分片上传。
 filesystem:
   default_disk: ${FILES_DISK:-local}
-  private_disk: ${FILES_PRIVATE_DISK:-local_private}
-  max_upload_size: 50MiB
+  max_upload_size: 256MiB
   disks:
     local:
       root: ${FILES_ROOT:-storage/files}
       public_url: /storage
-    local_private:
-      root: ${FILES_PRIVATE_ROOT:-storage/private}
-      private: true
 
 # 图片缩略图服务（imgproxy）：未配置 url 时（开发环境）缩略图原样返回原图地址；生产环境建议配合 key 和 salt 签名访问。
 imgproxy:

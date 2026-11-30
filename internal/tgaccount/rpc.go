@@ -336,7 +336,6 @@ func (m *Manager) handleAccountRPC(ctx context.Context, ch *channel.Channel, cli
 		}
 		owner := identity.Subject{Type: identity.System, ID: string(channel.TelegramAccount) + ":" + ch.ID, Tenant: ch.TenantID}
 		uploaded, upErr := m.files.Upload(callCtx, owner, filesystem.FileInput{
-			Disk:        m.files.PrivateDisk(),
 			Filename:    filename,
 			ContentType: contentType,
 			Size:        size,

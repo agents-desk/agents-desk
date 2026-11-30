@@ -146,7 +146,7 @@ func TestConnectorUTF16CaptionAndLongTextSplitting(t *testing.T) {
 	imgData := testPNGBytes(t)
 	sub := identity.Subject{Type: member.Type, ID: tn.OwnerID, Tenant: tn.ID}
 	up, err := env.Files.Upload(ctx, sub, filesystem.FileInput{
-		Disk: env.Files.PrivateDisk(), Filename: "tiny.png", ContentType: "image/png", Size: int64(len(imgData)),
+		Filename: "tiny.png", ContentType: "image/png", Size: int64(len(imgData)),
 	}, bytes.NewReader(imgData))
 	if err != nil {
 		t.Fatal(err)

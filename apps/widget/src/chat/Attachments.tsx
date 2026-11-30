@@ -19,8 +19,10 @@ import {
   IconRefresh,
   IconX,
 } from "@tabler/icons-react"
+import { type FileClient, uploadFile } from "@go-tenon/client"
 import { formatFileSize, type UploadQueueItem, useT } from "@go-tenon/ui/core"
 import type { ReactNode } from "react"
+import { authed, widgetApi } from "../api"
 import { delegatesOpenLink, openLink } from "../host"
 import { collectMessageMedia, type MediaGalleryItem, toMediaGalleryItem } from "./media"
 
@@ -74,19 +76,42 @@ export function toOptimisticAttachment(m: WidgetUploadedMedia): ConversationAtta
     size: m.file.size,
     duration_ms: m.durationMs,
     url: m.file.url,
-    download_url: m.file.url,
     thumb_url: kind === "image" ? m.file.url : undefined,
   }
 }
 
-/** uploadWidgetMediaFile 上传媒体文件：音频提取时长，视频封面与元数据由服务端 ffmpeg 后台任务统一生成。 */
-export async function uploadWidgetMediaFile(file: File, upload: (f: File) => Promise<UploadedFile>): Promise<WidgetUploadedMedia> {
+/** widgetFileClient 为访客文件上传客户端的所有控制面调用包装自动令牌续签。 */
+const widgetFileClient: FileClient<UploadedFile, Blob> = {
+  prepare: (body) => authed(() => widgetApi.file.prepare(body)),
+  signPut: (id) => authed(() => widgetApi.file.signPut(id)),
+  multipartCreate: (id) => authed(() => widgetApi.file.multipartCreate(id)),
+  multipartSignPart: (id, uploadId, number) => authed(() => widgetApi.file.multipartSignPart(id, uploadId, number)),
+  multipartComplete: (id, uploadId, body) => authed(() => widgetApi.file.multipartComplete(id, uploadId, body)),
+  multipartAbort: (id, uploadId) => authed(() => widgetApi.file.multipartAbort(id, uploadId)),
+  upload: (form) => authed(() => widgetApi.file.upload(form)),
+}
+
+/**
+ * uploadWidgetMediaFile 上传访客媒体文件（优先 S3 直传与并发分片，本地磁盘透明降级）：
+ * 音频提取时长，视频封面与元数据由服务端 ffmpeg 后台任务统一生成，并透传取消信号与上传进度。
+ */
+export async function uploadWidgetMediaFile(
+  file: File,
+  options?: { signal?: AbortSignal; onProgress?: (progress: number) => void },
+): Promise<WidgetUploadedMedia> {
+  const send = () =>
+    uploadFile(file, widgetFileClient, {
+      signal: options?.signal,
+      onProgress: options?.onProgress
+        ? ({ loaded, total }) => options.onProgress?.(total > 0 ? loaded / total : 1)
+        : undefined,
+    })
   const isAudio = file.type.startsWith("audio/") || /\.(ogg|oga|opus|mp3|m4a|wav|aac|flac)$/i.test(file.name)
   if (isAudio) {
-    const [uploaded, durationMs] = await Promise.all([upload(file), probeAudioDuration(file)])
+    const [uploaded, durationMs] = await Promise.all([send(), probeAudioDuration(file)])
     return { file: uploaded, durationMs }
   }
-  return { file: await upload(file) }
+  return { file: await send() }
 }
 
 /** probeAudioDuration 读取音频时长（毫秒）。 */
@@ -213,7 +238,9 @@ export function WidgetAttachmentStrip({
               <Text size="xs" c={it.status === "error" ? "red" : "dimmed"} truncate>
                 {it.status === "error"
                   ? (it.error ?? formatFileSize(it.file.size))
-                  : [dur, formatFileSize(it.file.size)].filter(Boolean).join(" · ")}
+                  : it.status === "uploading" && it.progress !== undefined && it.progress > 0 && it.progress < 1
+                    ? `${Math.round(it.progress * 100)}% · ${formatFileSize(it.file.size)}`
+                    : [dur, formatFileSize(it.file.size)].filter(Boolean).join(" · ")}
               </Text>
             </Box>
             {it.status === "error" && (
@@ -325,7 +352,7 @@ export function WidgetMessageAttachments({
       {files.length > 0 && (
         <Stack gap={4}>
           {files.map((f) => {
-            const href = f.download_url || f.url || undefined
+            const href = f.url || undefined
             return (
               <a
                 key={f.id}

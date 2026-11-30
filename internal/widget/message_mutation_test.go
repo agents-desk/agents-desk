@@ -42,7 +42,7 @@ func TestWidgetBidirectionalEditAndDelete(t *testing.T) {
 	defer memberSub.Close()
 
 	recv := conversation.NewReceive(env.DB, reg, down)
-	send := NewSendMessage(env.DB, recv, env.Crypt)
+	send := NewSendMessage(env.DB, recv)
 	in := f.in(t, f.widget.ID)
 	sent, err := send.Handle(in, visitorSub, MessageBody{ClientID: "c1", Text: "访客初稿"})
 	if err != nil {

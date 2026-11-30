@@ -245,7 +245,6 @@ func TestEvictCachedMediaSharedFileGuard(t *testing.T) {
 	conv1 := f.receive(t, "cust-v1", "视频消息 1", "v-1")
 	conv2 := f.receive(t, "cust-v2", "视频消息 2", "v-2")
 	up, err := env.Files.Upload(ctx, sys, filesystem.FileInput{
-		Disk:        env.Files.PrivateDisk(),
 		Filename:    "demo.mp4",
 		ContentType: "video/mp4",
 		Size:        16,

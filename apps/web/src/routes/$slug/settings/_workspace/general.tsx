@@ -1,3 +1,4 @@
+import { uploadFile } from "@go-tenon/client"
 import { Button, Group, NumberInput, Stack, TextInput } from "@mantine/core"
 import { useForm } from "@mantine/form"
 import { createFileRoute, useRouter } from "@tanstack/react-router"
@@ -63,7 +64,7 @@ function General(): ReactNode {
             previewUrl={preview}
             size={56}
             radius="md"
-            onUpload={(file) => api.file.upload({ file })}
+            onUpload={(file) => uploadFile(file, api.file)}
             onChange={({ id, url }) => {
               form.setFieldValue("logo_file_id", id)
               form.clearFieldError("logo_file_id")

@@ -157,6 +157,12 @@ export const required = {
     groupUpdate: ["channels:manage"],
   },
   file: {
+    multipartAbort: ["conversations:reply"],
+    multipartComplete: ["conversations:reply"],
+    multipartCreate: ["conversations:reply"],
+    multipartSignPart: ["conversations:reply"],
+    prepare: ["conversations:reply"],
+    signPut: ["conversations:reply"],
     upload: ["conversations:reply"],
   },
   generation: {

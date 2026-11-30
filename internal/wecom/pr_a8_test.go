@@ -175,7 +175,6 @@ func TestWeComUploadMediaValidation(t *testing.T) {
 
 	payload := append([]byte("%PDF-1.4\n"), bytes.Repeat([]byte("A"), uploadChunkBytes+128)...)
 	uploaded, err := env.Files.Upload(ctx, sub, filesystem.FileInput{
-		Disk:        env.Files.PrivateDisk(),
 		Filename:    "report.pdf",
 		ContentType: "application/pdf",
 		Size:        int64(len(payload)),

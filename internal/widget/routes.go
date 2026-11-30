@@ -171,7 +171,7 @@ func RegisterVisitorRoutes(api *rest.API, requireContact func(*huma.Operation), 
 	contactIntakeOp := route(requireContact, "contact-intake", http.MethodPost, "/contact/intake", "提交商务沟通开场留资资料")
 	contactLangOp := route(requireContact, "contact-language", http.MethodPut, "/contact/language", "更新访客冷启动语言偏好")
 
-	sendMessage := NewSendMessage(db, receive, down.Media.Crypt)
+	sendMessage := NewSendMessage(db, receive)
 	editMessage := conversation.NewEditMessageByContact(db, down)
 	deleteMessages := conversation.NewDeleteMessagesByContact(db, down)
 	leaveEmail := NewLeaveEmail(db, down)

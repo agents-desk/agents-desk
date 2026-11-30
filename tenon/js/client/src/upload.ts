@@ -1,5 +1,7 @@
-// 上传：按客户端协议把文件直传到对象存储，文件不经过应用服务器。
+// 上传：优先按客户端协议把文件直传到对象存储（小文件单次 PUT，大文件自动并发分片），
+// 服务端磁盘不支持直传（如本地开发磁盘）且客户端提供 upload 回退时自动透明降级。
 
+import { isApiErrorLike } from "./errors"
 import { type AbortSignalLike, abortError, type BlobLike, type FetchLike, globalFetch } from "./fetch"
 
 /** 对象存储的签名请求，与服务端 filesystem.SignedRequest 的 JSON 相同。 */
@@ -23,16 +25,16 @@ export interface UploadedPart {
 }
 
 /**
- * 直传的各个步骤，通常是生成客户端的方法，因为接口的路径由应用决定：
+ * 直传的各个步骤，适合自定义接口路径时手动装配：
  *
  *	{
  *	  prepare: (input) => api.file.prepare(input),
- *	  sign: (id) => api.file.sign(id),
+ *	  sign: (id) => api.file.signPut(id),
  *	  multipart: {
- *	    create: (id) => api.file.multipart(id),
- *	    signPart: (id, uploadId, n) => api.file.signPart(id, uploadId, n),
- *	    complete: (id, uploadId, parts) => api.file.completeMultipart(id, uploadId, { parts }),
- *	    abort: (id, uploadId) => api.file.abortMultipart(id, uploadId),
+ *	    create: (id) => api.file.multipartCreate(id),
+ *	    signPart: (id, uploadId, n) => api.file.multipartSignPart(id, uploadId, n),
+ *	    complete: (id, uploadId, parts) => api.file.multipartComplete(id, uploadId, { parts }),
+ *	    abort: (id, uploadId) => api.file.multipartAbort(id, uploadId),
  *	  },
  *	}
  */
@@ -50,6 +52,20 @@ export interface UploadSteps<F extends { id: string }> {
   }
 }
 
+/**
+ * FileClient 是 fileapi.Register 生成的客户端 file 分组（例如 api.file）的形状：
+ * 支持直传（prepare / signPut / multipart*）与可选的本地磁盘回退上传（upload）。
+ */
+export interface FileClient<F extends { id: string } = { id: string }, B extends BlobLike = BlobLike> {
+  prepare(body: { filename: string; content_type?: string; size: number }): Promise<F>
+  signPut(id: string): Promise<SignedRequest>
+  multipartCreate(id: string): Promise<Multipart>
+  multipartSignPart(id: string, uploadId: string, number: number): Promise<SignedRequest>
+  multipartComplete(id: string, uploadId: string, body: { parts: UploadedPart[] }): Promise<F>
+  multipartAbort(id: string, uploadId: string): Promise<unknown>
+  upload?(form: { file: B }): Promise<F>
+}
+
 /** uploadFile 的选项。 */
 export interface UploadOptions {
   /** 发送到对象存储的 fetch，默认是全局的 fetch。签名的地址已经带有凭据，不需要 Authorization。 */
@@ -58,7 +74,7 @@ export interface UploadOptions {
   signal?: AbortSignalLike
   /** 进度：单次上传在完成时调用一次，分片上传每完成一片调用一次。 */
   onProgress?: (progress: { loaded: number; total: number }) => void
-  /** 文件大于这个字节数时分片上传，默认 64 MiB。 */
+  /** 文件大于这个字节数时分片上传，默认 16 MiB（与服务端 minPartSize 一致）。 */
   multipartThreshold?: number
   /** 同时上传的分片数，默认 4。 */
   concurrency?: number
@@ -77,25 +93,71 @@ export class UploadError extends Error {
   }
 }
 
+/** 记录服务端磁盘不支持直传的 FileClient 实例，避免本地开发环境下每次上传重复探测。 */
+const unsupportedDirectClients = new WeakSet<object>()
+
+function isFileClient<F extends { id: string }, B extends BlobLike>(
+  target: UploadSteps<F> | FileClient<F, B>,
+): target is FileClient<F, B> {
+  return "signPut" in target && typeof target.signPut === "function"
+}
+
 /**
- * 把 file 直传到对象存储，返回登记的文件（仍是 temporary 状态，交给业务接口确认后才保留）。
- * 小文件签名一次，用一个请求上传；大于 multipartThreshold 且提供了 multipart 时分片上传，记下每片的 ETag，最后合并。
- * 一片失败时重新签名并重传，仍然失败或被取消时放弃分片会话。对象存储的 CORS 要允许 PUT 和请求头
- * Content-Type、If-None-Match，并暴露 ETag 响应头。
+ * 把 file 上传到文件存储，返回登记的 temporary 文件记录（交给业务接口确认后转为 ready）：
+ * - 直接传入 fileapi.Register 生成的 api.file 客户端（FileClient）或自定义 UploadSteps；
+ * - 小文件签名一次以单次 PUT 直传对象存储，大于 multipartThreshold（默认 16 MiB）自动并发分片上传；
+ * - 传入带 upload 方法的 FileClient 且服务端返回 filesystem.direct_upload_unsupported（如本地磁盘）时，透明降级为服务端上传。
  */
-export async function uploadFile<F extends { id: string }>(
-  file: BlobLike,
-  steps: UploadSteps<F>,
+export async function uploadFile<F extends { id: string }, B extends BlobLike>(
+  file: B,
+  target: UploadSteps<F> | FileClient<F, B>,
   options: UploadOptions = {},
 ): Promise<F> {
   const send = options.fetch ?? globalFetch()
   const { signal } = options
   const total = file.size
-  const prepared = await steps.prepare({
-    filename: file.name ?? "file",
-    content_type: file.type || undefined,
-    size: total,
-  })
+  if (signal?.aborted) throw abortError()
+
+  const client = isFileClient(target) ? target : undefined
+  const steps: UploadSteps<F> = isFileClient(target)
+    ? {
+        prepare: (body) => target.prepare(body),
+        sign: (id) => target.signPut(id),
+        multipart: {
+          create: (id) => target.multipartCreate(id),
+          signPart: (id, uploadId, n) => target.multipartSignPart(id, uploadId, n),
+          complete: (id, uploadId, parts) => target.multipartComplete(id, uploadId, { parts }),
+          abort: (id, uploadId) => target.multipartAbort(id, uploadId),
+        },
+      }
+    : target
+
+  const fallbackUpload = async (): Promise<F> => {
+    if (!client?.upload) throw new Error("upload: direct upload is not supported and no server fallback is configured")
+    const record = await client.upload({ file })
+    options.onProgress?.({ loaded: total, total })
+    return record
+  }
+
+  if (client?.upload && unsupportedDirectClients.has(client)) {
+    return await fallbackUpload()
+  }
+
+  let prepared: F
+  try {
+    prepared = await steps.prepare({
+      filename: file.name ?? "file",
+      content_type: file.type || undefined,
+      size: total,
+    })
+  } catch (err) {
+    if (client?.upload && isApiErrorLike(err) && err.code === "filesystem.direct_upload_unsupported") {
+      unsupportedDirectClients.add(client)
+      if (signal?.aborted) throw abortError()
+      return await fallbackUpload()
+    }
+    throw err
+  }
   if (signal?.aborted) throw abortError()
 
   const put = async (req: SignedRequest, body: unknown, part?: number) => {
@@ -104,7 +166,7 @@ export async function uploadFile<F extends { id: string }>(
     return res
   }
 
-  if (!steps.multipart || total <= (options.multipartThreshold ?? 64 << 20)) {
+  if (!steps.multipart || total <= (options.multipartThreshold ?? 16 << 20)) {
     await put(await steps.sign(prepared.id), file)
     options.onProgress?.({ loaded: total, total })
     return prepared

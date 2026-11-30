@@ -48,15 +48,11 @@ queue:
 crypt:
   key: "replace-with-openssl-rand-base64-32"
 
-# 上传文件存储：单机使用本地绝对路径（归属服务用户），多机改用 S3；私有盘专用于会话附件和导出文件。
+# 上传文件存储：推荐使用 S3（开启客户端直传与分片上传，经 public_url 公开访问）；单机也可使用本地目录。
 filesystem:
   default_disk: local
-  private_disk: local_private
-  max_upload_size: 50MiB
+  max_upload_size: 256MiB
   disks:
     local:
       root: /opt/agents-desk/storage/files
       public_url: /storage
-    local_private:
-      root: /opt/agents-desk/storage/private
-      private: true

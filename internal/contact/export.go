@@ -3,20 +3,17 @@ package contact
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 
 	"github.com/go-tenon/tenon/v2/broadcast"
 	"github.com/go-tenon/tenon/v2/database"
 	"github.com/go-tenon/tenon/v2/identity"
-	"github.com/go-tenon/tenon/v2/operation"
 	"github.com/go-tenon/tenon/v2/queue"
 	"github.com/go-tenon/tenon/v2/sheet"
 	"github.com/go-tenon/tenon/v2/sheet/exports"
@@ -104,17 +101,6 @@ func (a *QueueExport) Handle(ctx context.Context, sub identity.Subject, format s
 	return exp, err
 }
 
-// formatContactExportProgress 在导出完成且结果存于私有盘时补充工作区成员鉴权下载地址。
-func formatContactExportProgress(ctx context.Context, exp *exports.Export) exports.Progress {
-	out := *exp
-	if out.Status == operation.StatusCompleted && out.FileID != uuid.Nil && out.URL == "" {
-		if slug := chi.URLParamFromCtx(ctx, "slug"); slug != "" {
-			out.URL = "/t/" + url.PathEscape(slug) + "/api/contacts/exports/" + out.ID.String() + "/download"
-		}
-	}
-	return out.Progress(ctx)
-}
-
 // HTTP 处理 POST /t/{slug}/api/contacts/exports。
 func (a *QueueExport) HTTP(ctx context.Context, in *ExportStartInput) (*ExportOutput, error) {
 	sub, _ := identity.FromContext(ctx)
@@ -131,13 +117,13 @@ func (a *QueueExport) HTTP(ctx context.Context, in *ExportStartInput) (*ExportOu
 	if err != nil {
 		return nil, err
 	}
-	return &ExportOutput{Body: formatContactExportProgress(ctx, exp)}, nil
+	return &ExportOutput{Body: exp.Progress(ctx)}, nil
 }
 
 // Progress 处理 GET /t/{slug}/api/contacts/exports/{id}/progress：推送导出进度 SSE 事件直到完成或失败。
 func (a *QueueExport) Progress(ctx context.Context, in *ExportProgressInput) (*huma.StreamResponse, error) {
 	sub, _ := identity.FromContext(ctx)
-	return a.exporter.ProgressSSE(ctx, a.hub, sub, in.ID, exports.ProgressOptions{Format: formatContactExportProgress})
+	return a.exporter.ProgressSSE(ctx, a.hub, sub, in.ID)
 }
 
 // Job 是队列 worker 的处理函数：严格按发起人所在工作区和可见范围导出联系人及标签、自定义属性列。
