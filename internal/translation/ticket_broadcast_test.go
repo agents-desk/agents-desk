@@ -26,7 +26,7 @@ import (
 )
 
 // TestTicketBroadcastDedupAndNoteTranslation 验证 TK3：
-//   - 客户可见工单发布公开进度后，3 个关联会话涉及 2 种客户语言（hi-Latn 与 en）仅调用 1 次模型批量翻译，
+//   - 客户可见工单发布公开进度后，3 个关联会话涉及 2 种客户语言（hi-Latn 与 en）按语言去重仅调用 2 次翻译接口，
 //     分别投递到各自会话、保留中文原文、不篡改原会话负责人，且重试幂等不重复发送；
 //   - 工单内部备注（Note）支持跨语言成员自动/按需补译，且不污染客户语言。
 func TestTicketBroadcastDedupAndNoteTranslation(t *testing.T) {
@@ -114,14 +114,14 @@ func TestTicketBroadcastDedupAndNoteTranslation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 执行广播任务：3 个会话、2 种目标语言（en、hi-Latn），应仅调用 1 次模型
+	// 执行广播任务：3 个会话、2 种目标语言（en、hi-Latn），按语言去重仅调用 2 次翻译接口（不按 3 个会话重复调用）
 	broadcaster := NewTicketBroadcast(env.DB, locker, translator, down)
 	appended := conversation.Appended{TenantID: tn.ID, ConversationID: tk.ID, ItemID: pub.ID, Seq: pub.Seq}
 	if err := broadcaster.Handle(ctx, appended); err != nil {
 		t.Fatalf("首次广播失败：%v", err)
 	}
-	if got := len(model.requests); got != 1 {
-		t.Fatalf("应按语言去重仅调用 1 次模型，实际调用 %d 次", got)
+	if got := len(model.requests); got != 2 {
+		t.Fatalf("应按 2 种客户语言去重调用 2 次翻译接口，实际调用 %d 次", got)
 	}
 
 	// 验证每个关联会话均收到对应语言的公开进度消息，保留原文且不篡改负责人
@@ -163,7 +163,7 @@ func TestTicketBroadcastDedupAndNoteTranslation(t *testing.T) {
 	if err := broadcaster.Handle(ctx, appended); err != nil {
 		t.Fatalf("重试广播失败：%v", err)
 	}
-	if got := len(model.requests); got != 1 {
+	if got := len(model.requests); got != 2 {
 		t.Fatalf("重试广播不应重复调用模型，实际 %d 次", got)
 	}
 

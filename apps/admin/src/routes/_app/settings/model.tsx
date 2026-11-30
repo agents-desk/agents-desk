@@ -56,6 +56,7 @@ const emptySettings: LlmSettings = {
 interface ModelSlotSpec {
   callType: LlmCallType
   field: keyof LlmSettings["models"]
+  preferredTypes: string[]
   labelKey:
     | "model.chat_label"
     | "model.fast_router_label"
@@ -77,6 +78,7 @@ const modelSlots: ModelSlotSpec[] = [
   {
     callType: "chat",
     field: "chat",
+    preferredTypes: ["text", "chat"],
     labelKey: "model.chat_label",
     descKey: "model.chat_description",
     placeholder: "chat-pro",
@@ -84,6 +86,7 @@ const modelSlots: ModelSlotSpec[] = [
   {
     callType: "fast_router",
     field: "fast_router",
+    preferredTypes: ["text", "chat", "decision"],
     labelKey: "model.fast_router_label",
     descKey: "model.fast_router_description",
     placeholder: "router-fast",
@@ -91,13 +94,15 @@ const modelSlots: ModelSlotSpec[] = [
   {
     callType: "translation",
     field: "translation",
+    preferredTypes: ["translation"],
     labelKey: "model.translation_label",
     descKey: "model.translation_description",
-    placeholder: "translate-fast",
+    placeholder: "auto-translate",
   },
   {
     callType: "embedding",
     field: "embedding",
+    preferredTypes: ["embedding"],
     labelKey: "model.embedding_label",
     descKey: "model.embedding_description",
     placeholder: "embed-large",
@@ -105,6 +110,7 @@ const modelSlots: ModelSlotSpec[] = [
   {
     callType: "rerank",
     field: "rerank",
+    preferredTypes: ["rerank"],
     labelKey: "model.rerank_label",
     descKey: "model.rerank_description",
     placeholder: "rerank-v3",
@@ -112,6 +118,7 @@ const modelSlots: ModelSlotSpec[] = [
   {
     callType: "transcribe",
     field: "transcribe",
+    preferredTypes: ["transcription"],
     labelKey: "model.transcribe_label",
     descKey: "model.transcribe_description",
     placeholder: "whisper-1",
@@ -144,8 +151,19 @@ function ModelSettings() {
     if (current.data) load(current.data)
   }, [current.data])
 
-  const modelOptions = useMemo(() => gatewayModels.map((m) => m.id), [gatewayModels])
   const modelById = useMemo(() => new Map(gatewayModels.map((m) => [m.id, m])), [gatewayModels])
+  const optionsForSlot = (preferredTypes: string[]) => {
+    const matched: string[] = []
+    const others: string[] = []
+    for (const m of gatewayModels) {
+      if (m.type && preferredTypes.includes(m.type)) {
+        matched.push(m.id)
+      } else {
+        others.push(m.id)
+      }
+    }
+    return [...matched, ...others]
+  }
 
   const baseURL = form.values.gateway.base_url.trim()
   const configuredSlots = modelSlots.filter((s) => form.values.models[s.field].trim() !== "")
@@ -357,7 +375,7 @@ function ModelSettings() {
                       <Autocomplete
                         aria-label={t(slot.labelKey)}
                         placeholder={slot.placeholder}
-                        data={modelOptions}
+                        data={optionsForSlot(slot.preferredTypes)}
                         maxDropdownHeight={240}
                         value={value}
                         error={fieldError}

@@ -125,35 +125,20 @@ func (a *TestModel) Handle(ctx context.Context, req TestModelRequest) (TestModel
 			detail = truncateRunes(strings.TrimSpace(reply), maxDetailPreviewRunes)
 		}
 	case Translation:
-		// 复现翻译业务的真实请求参数：关闭思考 + 严格 JSON Schema 输出。
-		temp := 0.2
-		var out struct {
-			Text string `json:"text"`
-		}
-		out, err = ai.CompleteJSON[struct {
-			Text string `json:"text"`
-		}](probeCtx, oa, ai.CompleteRequest{
-			Messages: []ai.Message{
-				{Role: ai.RoleSystem, Content: "Translate the user text into Simplified Chinese and return JSON matching the schema."},
-				{Role: ai.RoleUser, Content: "Hello"},
-			},
-			Temperature:     &temp,
-			ReasoningEffort: "none",
-			JSONSchema: &ai.JSONSchema{
-				Name:   "translation_probe",
-				Strict: true,
-				Schema: map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"text": map[string]any{"type": "string"},
-					},
-					"required":             []string{"text"},
-					"additionalProperties": false,
-				},
-			},
+		// 复现翻译业务的统一翻译协议 POST /v1/translate。
+		var out *TranslateResponse
+		out, err = doTranslate(probeCtx, hc, baseURL, req.Gateway.APIKey, model, TranslateRequest{
+			Text:       []string{"Hello"},
+			SourceLang: "en",
+			TargetLang: "zh-CN",
 		})
 		if err == nil {
-			detail = truncateRunes(strings.TrimSpace(out.Text), maxDetailPreviewRunes)
+			text := strings.TrimSpace(out.Translations[0].Text)
+			if text == "" {
+				err = fmt.Errorf("empty translation text returned")
+			} else {
+				detail = truncateRunes(text, maxDetailPreviewRunes)
+			}
 		}
 	case Embedding:
 		var vecs [][]float32

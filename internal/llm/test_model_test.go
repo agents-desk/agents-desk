@@ -136,20 +136,17 @@ func TestTestModel(t *testing.T) {
 			w.Header().Set("X-Omirouter-Request-Id", "req-probe-ok")
 			switch r.URL.Path {
 			case "/v1/chat/completions":
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"choices": []any{map[string]any{"message": map[string]any{"content": "OK"}}},
+				})
+			case "/v1/translate":
 				raw, _ := io.ReadAll(r.Body)
-				var body map[string]any
-				_ = json.Unmarshal(raw, &body)
-				switch body["model"] {
-				case "translate-fast":
-					translationBody = body
-					_ = json.NewEncoder(w).Encode(map[string]any{
-						"choices": []any{map[string]any{"message": map[string]any{"content": `{"text":"你好"}`}}},
-					})
-				default:
-					_ = json.NewEncoder(w).Encode(map[string]any{
-						"choices": []any{map[string]any{"message": map[string]any{"content": "OK"}}},
-					})
-				}
+				_ = json.Unmarshal(raw, &translationBody)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"translations": []any{
+						map[string]any{"detected_source_language": "en", "text": "你好"},
+					},
+				})
 			case "/v1/embeddings":
 				_ = json.NewEncoder(w).Encode(map[string]any{
 					"data": []any{map[string]any{"index": 0, "embedding": []float32{0.1, 0.2, 0.3, 0.4}}},
@@ -175,7 +172,7 @@ func TestTestModel(t *testing.T) {
 		}{
 			{llm.Chat, "chat-pro", "OK"},
 			{llm.FastRouter, "router-fast", "OK"},
-			{llm.Translation, "translate-fast", "你好"},
+			{llm.Translation, "auto-translate", "你好"},
 			{llm.Embedding, "embed-large", "4 dim"},
 			{llm.Rerank, "rerank-v3", "#0 (0.912)"},
 			{llm.Transcribe, "whisper-1", ""},
@@ -189,13 +186,13 @@ func TestTestModel(t *testing.T) {
 				t.Fatalf("%s 结果不匹配：%+v", tc.callType, res)
 			}
 		}
-		// 确认翻译探针与生产翻译请求一致：带 reasoning_effort="none" 和 strict json_schema。
-		if translationBody["reasoning_effort"] != "none" {
-			t.Fatalf("翻译探针缺少 reasoning_effort=none：%+v", translationBody)
+		// 确认翻译探针调用统一翻译协议 POST /v1/translate 并携带正确参数。
+		if translationBody["model"] != "auto-translate" || translationBody["source_lang"] != "en" || translationBody["target_lang"] != "zh-CN" {
+			t.Fatalf("翻译探针请求体异常：%+v", translationBody)
 		}
-		rf, _ := translationBody["response_format"].(map[string]any)
-		if rf == nil || rf["type"] != "json_schema" {
-			t.Fatalf("翻译探针缺少 json_schema：%+v", translationBody)
+		texts, _ := translationBody["text"].([]any)
+		if len(texts) != 1 || texts[0] != "Hello" {
+			t.Fatalf("翻译探针缺少 text=[Hello]：%+v", translationBody)
 		}
 	})
 

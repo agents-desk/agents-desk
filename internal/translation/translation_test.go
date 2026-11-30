@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/go-tenon/tenon/v2/broadcast"
 	"github.com/go-tenon/tenon/v2/broadcast/broadcasttest"
@@ -34,24 +35,38 @@ import (
 	"agents-desk/internal/tenant"
 )
 
-// fakeModel 是 OpenAI 兼容的 /chat/completions 的替身：按 schema 的名字回答，记下收到的请求。
+// fakeTranslateReq 是 fakeModel 收到的单次 POST /v1/translate 请求。
+type fakeTranslateReq struct {
+	Model        string              `json:"model"`
+	Text         []string            `json:"text"`
+	SourceLang   string              `json:"source_lang"`
+	TargetLang   string              `json:"target_lang"`
+	Context      string              `json:"context"`
+	Formality    string              `json:"formality"`
+	Terms        []llm.TranslateTerm `json:"terms"`
+	Literal      bool                `json:"literal"`
+	SpeakerHint  string              `json:"speaker_hint"`
+	Instructions string              `json:"instructions"`
+}
+
+// fakeModel 是统一翻译网关 POST /v1/translate 的替身，记录收到的每次请求并按目标语言返回确定性译文。
 type fakeModel struct {
 	mu          sync.Mutex
-	requests    []map[string]any
+	requests    []fakeTranslateReq
 	status      int    // 不为 0 时按这个状态码失败
 	language    string // 识别出的语言
-	replyNeeded *bool  // 为非 nil 时控制 reply_translation 返回的 needed 值
+	replyNeeded *bool  // 为 false 时模拟输入文本本身已属于目标语言（detected_source_language == target_lang）
 }
 
 func (f *fakeModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	var body map[string]any
+	var body fakeTranslateReq
 	data, _ := io.ReadAll(r.Body)
 	_ = json.Unmarshal(data, &body)
 	f.mu.Lock()
 	f.requests = append(f.requests, body)
-	status, lang, replyNeeded := f.status, f.language, f.replyNeeded
+	status, detectedLang, replyNeeded := f.status, f.language, f.replyNeeded
 	f.mu.Unlock()
-	if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer test-key" {
+	if r.URL.Path != "/v1/translate" || r.Header.Get("Authorization") != "Bearer test-key" {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
@@ -61,106 +76,99 @@ func (f *fakeModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"error":{"message":"overloaded"}}`))
 		return
 	}
-	format := body["response_format"].(map[string]any)["json_schema"].(map[string]any)
-	var answer string
-	switch format["name"] {
-	case "incoming_translation", "fill_translation":
-		// 按请求中的目标语言作答：中文和英文是固定的译文，其他语言是带语言标签的文字
-		known := map[string]string{"en": "My order has not arrived", "zh-CN": "我的订单还没到"}
-		props := map[string]any{}
-		if tr, ok := format["schema"].(map[string]any)["properties"].(map[string]any)["translations"].(map[string]any); ok {
-			props = tr["properties"].(map[string]any)
+
+	source := body.SourceLang
+	if source == "" {
+		source = detectedLang
+		// 中文成员回复非中文客户时，测试里的 f.language 停留在客户语言；若正文含汉字且发言者先验为中文，则识别为该中文标签。
+		if replyNeeded == nil && strings.HasPrefix(body.SpeakerHint, "zh") && len(body.Text) > 0 && containsHan(body.Text[0]) {
+			source = body.SpeakerHint
 		}
-		translations := map[string]string{}
-		for target := range props {
-			translations[target] = known[target]
-			if translations[target] == "" {
-				translations[target] = "[" + target + "] my order has not arrived"
-			}
-		}
-		payload := map[string]any{"translations": translations}
-		if format["name"] == "incoming_translation" {
-			payload["language"] = lang
-		}
-		out, _ := json.Marshal(payload)
-		answer = string(out)
-	case "reply_translation":
-		needed := true
-		if replyNeeded != nil {
-			needed = *replyNeeded
-		}
-		if needed {
-			answer = `{"needed":true,"translation":"Main aapka order check kar raha hoon"}`
-		} else {
-			msgs := body["messages"].([]any)
-			orig := msgs[1].(map[string]any)["content"].(string)
-			out, _ := json.Marshal(map[string]any{"needed": false, "translation": orig})
-			answer = string(out)
-		}
-	case "back_translation":
-		answer = `{"translation":"我正在查您的订单"}`
-	case "ticket_meta_translation":
-		titleProps := map[string]any{}
-		if tr, ok := format["schema"].(map[string]any)["properties"].(map[string]any)["titles"].(map[string]any); ok {
-			titleProps = tr["properties"].(map[string]any)
-		}
-		titles, descs := map[string]string{}, map[string]string{}
-		for target := range titleProps {
-			titles[target] = "[" + target + "] ticket title"
-			descs[target] = "[" + target + "] ticket desc"
-		}
-		payload := map[string]any{"titles": titles, "descriptions": descs}
-		if _, hasLang := format["schema"].(map[string]any)["properties"].(map[string]any)["language"]; hasLang {
-			payload["language"] = lang
-		}
-		out, _ := json.Marshal(payload)
-		answer = string(out)
-	case "note_translation":
-		props := map[string]any{}
-		if tr, ok := format["schema"].(map[string]any)["properties"].(map[string]any)["translations"].(map[string]any); ok {
-			props = tr["properties"].(map[string]any)
-		}
-		translations := map[string]string{}
-		for target := range props {
-			translations[target] = "[" + target + "] contact note"
-		}
-		payload := map[string]any{"translations": translations}
-		if _, hasLang := format["schema"].(map[string]any)["properties"].(map[string]any)["language"]; hasLang {
-			payload["language"] = lang
-		}
-		out, _ := json.Marshal(payload)
-		answer = string(out)
 	}
-	resp := map[string]any{
-		"choices": []any{map[string]any{"message": map[string]any{"content": answer}}},
-		"usage": map[string]any{"prompt_tokens": 120, "completion_tokens": 30, "cost": 0.00042,
-			"completion_tokens_details": map[string]any{"reasoning_tokens": 4}},
+	items := make([]llm.TranslateItem, len(body.Text))
+	for i, src := range body.Text {
+		switch {
+		case body.TargetLang == "":
+			items[i] = llm.TranslateItem{DetectedSourceLanguage: source, Text: src}
+		case replyNeeded != nil && !*replyNeeded:
+			items[i] = llm.TranslateItem{DetectedSourceLanguage: body.TargetLang, Text: src}
+		case source == "und":
+			items[i] = llm.TranslateItem{DetectedSourceLanguage: "und", Text: src}
+		case body.Literal:
+			items[i] = llm.TranslateItem{DetectedSourceLanguage: source, Text: "我正在查您的订单"}
+		case len(body.Text) == 2 && i == 0:
+			items[i] = llm.TranslateItem{DetectedSourceLanguage: source, Text: "[" + body.TargetLang + "] ticket title"}
+		case len(body.Text) == 2 && i == 1:
+			items[i] = llm.TranslateItem{DetectedSourceLanguage: source, Text: "[" + body.TargetLang + "] ticket desc"}
+		case strings.Contains(src, "Cliente VIP"):
+			items[i] = llm.TranslateItem{DetectedSourceLanguage: source, Text: "[" + body.TargetLang + "] contact note"}
+		default:
+			var translated string
+			switch body.TargetLang {
+			case "zh-CN":
+				translated = "我的订单还没到"
+			case "en":
+				translated = "My order has not arrived"
+			case "hi-Latn":
+				translated = "Main aapka order check kar raha hoon"
+			default:
+				translated = "[" + body.TargetLang + "] my order has not arrived"
+			}
+			items[i] = llm.TranslateItem{DetectedSourceLanguage: source, Text: translated}
+		}
+	}
+	resp := llm.TranslateResponse{
+		Translations: items,
+		Usage: &llm.TranslateUsage{
+			PromptTokens:     120,
+			CompletionTokens: 30,
+			ReasoningTokens:  4,
+			Cost:             0.00042,
+		},
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-// last 返回最后一次请求中 system 提示的文字。
-func (f *fakeModel) lastSystem() string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	msgs := f.requests[len(f.requests)-1]["messages"].([]any)
-	return msgs[0].(map[string]any)["content"].(string)
+// containsHan 报告文本中是否包含汉字，供测试替身区分中文坐席回复与外语客户消息。
+func containsHan(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) {
+			return true
+		}
+	}
+	return false
 }
 
-// last 返回最后一次 schema 名为 name 的请求中 system 提示和 user 消息的文字。
-func (f *fakeModel) last(name string) (system, user string) {
+// lastReq 返回最后一次收到的翻译请求。
+func (f *fakeModel) lastReq() fakeTranslateReq {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.requests[len(f.requests)-1]
+}
+
+// since 返回从下标 n 开始收到的所有翻译请求副本。
+func (f *fakeModel) since(n int) []fakeTranslateReq {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if n >= len(f.requests) {
+		return nil
+	}
+	out := make([]fakeTranslateReq, len(f.requests)-n)
+	copy(out, f.requests[n:])
+	return out
+}
+
+// lastWhere 返回最后一次满足条件的翻译请求。
+func (f *fakeModel) lastWhere(fn func(fakeTranslateReq) bool) fakeTranslateReq {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for i := len(f.requests) - 1; i >= 0; i-- {
-		r := f.requests[i]
-		if r["response_format"].(map[string]any)["json_schema"].(map[string]any)["name"] != name {
-			continue
+		if fn(f.requests[i]) {
+			return f.requests[i]
 		}
-		msgs := r["messages"].([]any)
-		return msgs[0].(map[string]any)["content"].(string), msgs[1].(map[string]any)["content"].(string)
 	}
-	return "", ""
+	return fakeTranslateReq{}
 }
 
 func (f *fakeModel) count() int {
@@ -276,11 +284,12 @@ func TestIncoming(t *testing.T) {
 	if err != nil || c.Language != "hi-Latn" || c.Contact.Language != "hi-Latn" {
 		t.Fatalf("会话和联系人的语言：%+v %v", c, err)
 	}
-	if !strings.Contains(f.model.lastSystem(), "en, zh-CN") {
-		t.Errorf("目标语言：%s", f.model.lastSystem())
+	reqs := f.model.since(0)
+	if len(reqs) != 2 || reqs[0].SourceLang != "" || reqs[0].TargetLang != "en" || reqs[1].SourceLang != "hi-Latn" || reqs[1].TargetLang != "zh-CN" {
+		t.Errorf("目标语言与两阶段源语传递异常：%+v", reqs)
 	}
 	var call llm.Call
-	if err := f.env.DB.NewSelect().Model(&call).Where("target_id = ?", p.ItemID).Scan(ctx); err != nil {
+	if err := f.env.DB.NewSelect().Model(&call).Where("target_id = ?", p.ItemID).OrderExpr("created_at ASC").Limit(1).Scan(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if call.CallType != llm.Translation || call.Model != "test-model" || call.PromptTokens != 120 || call.CompletionTokens != 30 || call.ReasoningTokens != 4 ||
@@ -396,21 +405,19 @@ func TestPreviewAndReply(t *testing.T) {
 	if err != nil || !got.Needed || got.From != "zh-CN" || got.Language != "hi-Latn" || got.Translation == "" || got.BackTranslation == "" {
 		t.Fatalf("预览：%+v %v", got, err)
 	}
-	system, _ := f.model.last("reply_translation")
-	for _, want := range []string{"translate it into hi-Latn", toneHint[Friendly], `"AgentsPay": keep it exactly as written`, `"提现": in hi-Latn always translate it as "withdrawal"`,
-		"<history>\nCustomer: mera order abhi tak nahi aaya\n</history>"} {
-		if !strings.Contains(system, want) {
-			t.Errorf("提示中没有 %q：\n%s", want, system)
-		}
+	replyReq := f.model.lastWhere(func(r fakeTranslateReq) bool { return !r.Literal && r.TargetLang == "hi-Latn" })
+	if replyReq.Formality != "less" || replyReq.SpeakerHint != "zh-CN" || replyReq.Context != "Customer: mera order abhi tak nahi aaya" {
+		t.Errorf("回复翻译请求参数异常：%+v", replyReq)
 	}
-	if strings.Contains(system, "优惠券") {
-		t.Errorf("没有出现在文字中的术语不进提示：\n%s", system)
+	wantTerms := []llm.TranslateTerm{{Source: "AgentsPay", Target: "AgentsPay"}, {Source: "提现", Target: "withdrawal"}}
+	if !slices.Equal(replyReq.Terms, wantTerms) {
+		t.Errorf("回复翻译术语表异常：got=%+v want=%+v", replyReq.Terms, wantTerms)
 	}
-	// 盲回译：模型只看到译文，看不到成员的原文和会话
-	backSystem, backUser := f.model.last("back_translation")
-	if backUser != got.Translation || got.BackTranslation != "我正在查您的订单" || !strings.Contains(backSystem, "from hi-Latn into zh-CN") ||
-		strings.Contains(backSystem+backUser, "提现") || strings.Contains(backSystem, "<history>") {
-		t.Fatalf("回译的请求：%q %q", backSystem, backUser)
+	// 盲回译：模型只看到译文，显式开启 literal=true 且不传原文和会话上下文
+	backReq := f.model.lastWhere(func(r fakeTranslateReq) bool { return r.Literal })
+	if len(backReq.Text) != 1 || backReq.Text[0] != got.Translation || got.BackTranslation != "我正在查您的订单" ||
+		backReq.SourceLang != "hi-Latn" || backReq.TargetLang != "zh-CN" || backReq.Context != "" || len(backReq.Terms) != 0 {
+		t.Fatalf("回译的请求：%+v", backReq)
 	}
 	// 手动选择和成员相同的语言：不调用模型
 	before := f.model.count()
@@ -526,8 +533,9 @@ func TestFill(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if f.model.count() != before+1 || !strings.Contains(f.model.lastSystem(), "written in hi-Latn into each of these languages: ja.") {
-		t.Fatalf("补日语调用了 %d 次：%s", f.model.count()-before, f.model.lastSystem())
+	lastFill := f.model.lastReq()
+	if f.model.count() != before+1 || lastFill.SourceLang != "hi-Latn" || lastFill.TargetLang != "ja" {
+		t.Fatalf("补日语调用了 %d 次：%+v", f.model.count()-before, lastFill)
 	}
 	if tr, _ := f.item(t, p.ItemID).Derived["translations"].(map[string]any); tr["ja"] == nil || tr["zh-CN"] == nil {
 		t.Fatalf("补日语后的译文：%+v", tr)
@@ -673,8 +681,8 @@ func TestCustomerLanguage(t *testing.T) {
 	say("hi-Latn", "mera order nahi aaya")
 	p := say("hi-Latn", "kab tak aayega")
 	// 识别和翻译带上之前的消息作参考
-	if system, user := f.model.last("incoming_translation"); user != "kab tak aayega" || !strings.Contains(system, "<history>\nCustomer: mera order nahi aaya\n</history>") {
-		t.Fatalf("识别时的会话上下文：%q %q", system, user)
+	if last := f.model.lastReq(); len(last.Text) != 1 || last.Text[0] != "kab tak aayega" || last.Context != "Customer: mera order nahi aaya" {
+		t.Fatalf("识别时的会话上下文：%+v", last)
 	}
 	ok := say("und", "ok")
 	if languageOf(p) != "hi-Latn" {
@@ -683,8 +691,8 @@ func TestCustomerLanguage(t *testing.T) {
 	if it := f.item(t, ok.ItemID); it.Derived["language"] != "und" || len(it.Derived["translations"].(map[string]any)) != 0 {
 		t.Fatalf("ok 的派生内容：%+v", it.Derived)
 	}
-	if !strings.Contains(f.model.lastSystem(), "This speaker usually writes in hi-Latn") {
-		t.Errorf("识别时的参考语言：%s", f.model.lastSystem())
+	if last := f.model.lastReq(); last.SpeakerHint != "hi-Latn" {
+		t.Errorf("识别时的参考语言：%+v", last)
 	}
 	say("en", "Payment failed: insufficient balance")
 	if languageOf(p) != "hi-Latn" {
@@ -731,8 +739,8 @@ func TestPrimaryLanguages(t *testing.T) {
 	if err := job.Job(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(f.model.lastSystem(), "these languages: zh-CN.") {
-		t.Fatalf("收到时的目标语言：%s", f.model.lastSystem())
+	if last := f.model.lastReq(); f.model.count() != 1 || last.TargetLang != "zh-CN" {
+		t.Fatalf("收到时的目标语言：count=%d req=%+v", f.model.count(), last)
 	}
 	tr, _ := f.item(t, p.ItemID).Derived["translations"].(map[string]any)
 	if tr["zh-CN"] == nil || tr["en"] != nil {
@@ -801,8 +809,8 @@ func TestHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "<history>\nCustomer: message 3\nCustomer: message 4\nCustomer: message 5\nCustomer: message 6\nCustomer: message 7\nSupport: 我在查\n</history>"
-	if !strings.HasSuffix(got, want) {
+	want := "Customer: message 3\nCustomer: message 4\nCustomer: message 5\nCustomer: message 6\nCustomer: message 7\nSupport: 我在查"
+	if got != want {
 		t.Fatalf("最近的消息：%q", got)
 	}
 	// 某条消息之前的：不含它自己和之后的
@@ -819,7 +827,7 @@ func TestHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := strings.Split(strings.TrimSuffix(got[strings.Index(got, "<history>\n")+len("<history>\n"):], "\n</history>"), "\n")
+	lines := strings.Split(got, "\n")
 	total := 0
 	for _, l := range lines {
 		if n := len([]rune(l)); n > len("Customer: ")+historyEach+1 {
@@ -880,8 +888,8 @@ func TestUnifiedComposerTranslation(t *testing.T) {
 	if err != nil || !chatPreview.Needed || chatPreview.Language != "en" || chatPreview.BackTranslation == "" {
 		t.Fatalf("内部聊天预览应自动推断目标语言 en 并返回盲回译：%+v %v", chatPreview, err)
 	}
-	if sys, _ := f.model.last("reply_translation"); !strings.Contains(sys, toneHint[Formal]) {
-		t.Fatalf("单次语气覆盖 formal 未注入提示词：%s", sys)
+	if req := f.model.lastWhere(func(r fakeTranslateReq) bool { return !r.Literal && r.TargetLang == "en" }); req.Formality != "more" {
+		t.Fatalf("单次语气覆盖 formal 未映射为 formality=more：%+v", req)
 	}
 
 	// 3. 内部聊天发送附带人工校对译文：写入 derived.translations 与 verified_language，后台自动翻译不覆盖，补译日语仅译日语
@@ -991,16 +999,16 @@ func TestBusinessPolicyTranslationOverrides(t *testing.T) {
 	if _, _, err := f.translator.ReplyText(ctx, f.system.Tenant, recA.ConversationID, "您好，报价已整理好", "zh-CN", "en"); err != nil {
 		t.Fatal(err)
 	}
-	if sys, _ := f.model.last("reply_translation"); !strings.Contains(sys, toneHint[Formal]) {
-		t.Fatalf("Link A 应继承工作区商务默认语气 formal，实际 prompt：%s", sys)
+	if req := f.model.lastReq(); req.Formality != "more" {
+		t.Fatalf("Link A 应继承工作区商务默认语气 formal（formality=more），实际：%+v", req)
 	}
 
 	// 3. Link B 渠道覆写语气为 friendly -> 覆盖工作区商务默认语气
 	if _, _, err := f.translator.ReplyText(ctx, f.system.Tenant, recB.ConversationID, "您好，欢迎交流", "zh-CN", "en"); err != nil {
 		t.Fatal(err)
 	}
-	if sys, _ := f.model.last("reply_translation"); !strings.Contains(sys, toneHint[Friendly]) {
-		t.Fatalf("Link B 应使用渠道覆写语气 friendly，实际 prompt：%s", sys)
+	if req := f.model.lastReq(); req.Formality != "less" {
+		t.Fatalf("Link B 应使用渠道覆写语气 friendly（formality=less），实际：%+v", req)
 	}
 
 	// 4. Link C 显式关闭自动翻译 -> 入站预译与出站自动翻译均跳过模型调用
@@ -1116,11 +1124,10 @@ func TestEditRecallHistoryExternalGroupAndCrossTenantMentions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f.model.count() != beforeCalls+1 {
-		t.Fatalf("编辑后重译应调用模型 1 次")
+		t.Fatalf("编辑后中文备注重译应跳过同语 zh-CN 仅对 en 调用模型 1 次，实际 %d 次", f.model.count()-beforeCalls)
 	}
-	_, lastUser := f.model.last("incoming_translation")
-	if lastUser != "备注修改后 v2" {
-		t.Fatalf("重译应使用最新修订正文，实际 %q", lastUser)
+	if last := f.model.lastReq(); len(last.Text) != 1 || last.Text[0] != "备注修改后 v2" {
+		t.Fatalf("重译应使用最新修订正文，实际 %+v", last)
 	}
 
 	// 删除后调用 Incoming.Job 不再调用模型
@@ -1173,9 +1180,8 @@ func TestEditRecallHistoryExternalGroupAndCrossTenantMentions(t *testing.T) {
 	}); err != nil || !needed || resolvedLang != "hi-Latn" {
 		t.Fatalf("AutoTranslateFunc 应读取 external_groups.language=hi-Latn 并翻译：lang=%q needed=%v err=%v", resolvedLang, needed, err)
 	}
-	sysPrompt, _ := f.model.last("reply_translation")
-	if !strings.Contains(sysPrompt, "Customer: mera order pending hai") || !strings.Contains(sysPrompt, "Customer: kab milega?") {
-		t.Fatalf("外部群 history 应将 ExternalUserActor 标注为 Customer，实际 prompt=%s", sysPrompt)
+	if req := f.model.lastReq(); !strings.Contains(req.Context, "Customer: mera order pending hai") || !strings.Contains(req.Context, "Customer: kab milega?") {
+		t.Fatalf("外部群 history 应将 ExternalUserActor 标注为 Customer，实际 context=%q", req.Context)
 	}
 	_ = grpRec1
 }
@@ -1260,7 +1266,53 @@ func TestTelegramAccountAutoTranslateToggle(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if f.model.count() != callsBeforeMsg2+1 {
-		t.Fatalf("开启会话 auto_translate=true 后新消息应触发入站翻译，实际调用 %d 次", f.model.count()-callsBeforeMsg2)
+	if f.model.count() != callsBeforeMsg2+2 {
+		t.Fatalf("开启会话 auto_translate=true 后新消息应触发入站翻译（en/zh-CN 各 1 次），实际调用 %d 次", f.model.count()-callsBeforeMsg2)
+	}
+}
+
+// TestTranslateFields 验证 Widget 命名文案批量本地化：按目标语言一次发送 text 数组、跳过与源语同语的目标、
+// 忽略空白字段并附带工作区语气与术语表。
+func TestTranslateFields(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := setup(t, true)
+	settings := NewSettingsActions(f.env.DB, NewGroup(f.env.DB), f.translator)
+	if _, err := settings.SaveTone(ctx, f.agent, Friendly); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settings.SaveGlossary(ctx, f.agent, []Term{{Term: "AgentsDesk", Keep: true}}); err != nil {
+		t.Fatal(err)
+	}
+
+	before := f.model.count()
+	res, err := f.translator.TranslateFields(ctx, f.system.Tenant, "channel", f.ch.ID, "zh-CN", []string{"zh-Hans", "en", "hi-Latn"}, map[string]string{
+		"greeting": "欢迎使用 AgentsDesk",
+		"title":    "在线客服",
+		"empty":    "   ",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.model.count() - before; got != 2 {
+		t.Fatalf("跳过同语 zh-Hans 后应对 en/hi-Latn 各发起 1 次批量调用，实际 %d 次", got)
+	}
+	if _, hasSame := res["zh-Hans"]; hasSame {
+		t.Fatalf("同语目标不应出现在结果中：%+v", res)
+	}
+	if res["en"]["greeting"] == "" || res["en"]["title"] == "" || res["hi-Latn"]["greeting"] == "" || res["hi-Latn"]["title"] == "" {
+		t.Fatalf("批量翻译结果缺少字段：%+v", res)
+	}
+	if _, hasEmpty := res["en"]["empty"]; hasEmpty {
+		t.Fatalf("空白字段不应参与翻译：%+v", res["en"])
+	}
+	reqs := f.model.since(before)
+	for _, r := range reqs {
+		if r.SourceLang != "zh-CN" || r.Formality != "less" || len(r.Text) != 2 || r.Text[0] != "欢迎使用 AgentsDesk" || r.Text[1] != "在线客服" {
+			t.Fatalf("批量字段翻译请求参数异常：%+v", r)
+		}
+		if !slices.Equal(r.Terms, []llm.TranslateTerm{{Source: "AgentsDesk", Target: "AgentsDesk"}}) {
+			t.Fatalf("批量字段翻译术语表异常：%+v", r.Terms)
+		}
 	}
 }
