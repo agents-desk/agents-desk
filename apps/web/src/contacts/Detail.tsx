@@ -18,13 +18,14 @@ import {
   TextInput,
   Tooltip,
 } from "@mantine/core"
-import { type QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { IconArrowUpRight, IconBan, IconCheck, IconCopy, IconExternalLink, IconGitMerge, IconInfoCircle, IconPencil, IconShieldCheck, IconStar, IconTrash, IconX } from "@tabler/icons-react"
 import { confirm, formatTimeZoneLocal, formatTimeZoneOffset, Inspector, InspectorField, InspectorSection, InspectorSkeleton, listTimeZones, notifyError, notifySuccess, PaneBody, PaneHeader, prefetchQueries, type PreloadQuery, StatusDot, useCan, useLanguage, useNarrow, useT, useTimeZone } from "@go-tenon/ui"
 import { type ReactNode, useEffect, useMemo, useState } from "react"
 import { kit, tenantApi } from "../api"
 import { previewSummary } from "../inbox/Attachments"
+import { ChannelIcon, channelColor } from "../inbox/channel-badge"
 import { useMembers } from "../inbox/data"
 import { activity, conversationStatusColor } from "../inbox/format"
 import { LanguageSelect } from "../LanguageSelect"
@@ -56,8 +57,11 @@ export function ContactDetailPanel({ slug, id, onClose }: { slug: string; id: st
   const detail = useQuery(kit.queries.contact.get(id))
   const translation = useQuery(kit.queries.translation.settings())
   const translating = translation.data?.enabled ?? false
-  const conversations = useQuery(contactConversationsQuery(id))
-  const contactTickets = useContactTickets(can("conversations:read") ? id : undefined)
+  const canReadConversations = can("conversations:read")
+  const conversations = useQuery({ ...contactConversationsQuery(id), enabled: canReadConversations })
+  const contactTickets = useContactTickets(canReadConversations ? id : undefined)
+  const { list: members } = useMembers()
+  const memberNameById = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members])
 
   const update = useMutation({
     mutationFn: (body: ContactUpdateBody) => tenantApi.contact.update(id, body),
@@ -279,83 +283,134 @@ export function ContactDetailPanel({ slug, id, onClose }: { slug: string; id: st
             onSetOwners={(body) => setOwners.mutateAsync(body)}
           />
 
-          {/* 3. 历史会话流 */}
-          <InspectorSection
-            title={t("contacts.conversations")}
-            extra={
-              <Badge size="xs" variant="light" color="gray" radius="sm">
-                {c.conversation_count}
-              </Badge>
-            }
-          >
-            {conversations.isPending ? (
-              <Center py="md">
-                <Loader size="xs" />
-              </Center>
-            ) : (conversations.data?.items.length ?? 0) === 0 ? (
-              <Text size="xs" c="dimmed">
-                {t("contacts.no_conversations")}
-              </Text>
-            ) : (
-              <Stack gap={8}>
-                {conversations.data?.items.map((conv) => (
-                  <Link
-                    key={conv.id}
-                    to="/$slug/inbox/$id"
-                    params={{ slug, id: conv.id }}
-                    search={{ box: "all", status: conv.status, sort: "waiting" }}
-                    className="ct-conv"
-                  >
-                    <Box p="xs">
-                      <Group justify="space-between" wrap="nowrap" mb={4}>
-                        <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-                          <StatusDot color={conversationStatusColor[conv.status]} />
-                          <Text size="xs" fw={500}>
-                            {t(`inbox.status_${conv.status}` as const)}
+          {/* 3. 历史会话流（同时覆盖服务型会话与个人商务聊天） */}
+          {canReadConversations && (
+            <InspectorSection
+              title={t("contacts.conversations")}
+              extra={
+                <Badge size="xs" variant="light" color="gray" radius="sm">
+                  {c.conversation_count}
+                </Badge>
+              }
+            >
+              {conversations.isPending ? (
+                <Center py="md">
+                  <Loader size="xs" />
+                </Center>
+              ) : (conversations.data?.items.length ?? 0) === 0 ? (
+                <Text size="xs" c="dimmed">
+                  {t("contacts.no_conversations")}
+                </Text>
+              ) : (
+                <Stack gap={8}>
+                  {conversations.data?.items.map((conv) => {
+                    const isChat = conv.kind === "chat"
+                    const ownerName = conv.channel?.owner_member_id ? memberNameById.get(conv.channel.owner_member_id) : undefined
+                    const status = conv.status ?? "open"
+                    const body = (
+                      <Box p="xs">
+                        <Group justify="space-between" wrap="nowrap" mb={4}>
+                          <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+                            {isChat ? (
+                              <>
+                                {conv.channel && (
+                                  <Text span c={channelColor(conv.channel.kind)} style={{ display: "inline-flex", flex: "none" }}>
+                                    <ChannelIcon kind={conv.channel.kind} size={12} />
+                                  </Text>
+                                )}
+                                <Text size="xs" fw={500} truncate>
+                                  {conv.channel?.name || t("chat.business_type_direct")}
+                                </Text>
+                                {ownerName && (
+                                  <Badge size="xs" variant="light" color="brand" style={{ flex: "none" }}>
+                                    {ownerName}
+                                  </Badge>
+                                )}
+                                {conv.unread_count > 0 && (
+                                  <Badge
+                                    size="xs"
+                                    circle={conv.unread_count < 10}
+                                    variant="filled"
+                                    color="red"
+                                    px={conv.unread_count < 10 ? 0 : 5}
+                                    style={{ flex: "none", fontVariantNumeric: "tabular-nums" }}
+                                  >
+                                    {conv.unread_count > 99 ? "99+" : conv.unread_count}
+                                  </Badge>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <StatusDot color={conversationStatusColor[status]} />
+                                <Text size="xs" fw={500} style={{ flex: "none" }}>
+                                  {t(`inbox.status_${status}` as const)}
+                                </Text>
+                                {conv.channel && (
+                                  <Group gap={4} wrap="nowrap" style={{ minWidth: 0 }}>
+                                    <Text span size="xs" c="dimmed" style={{ display: "inline-flex", flex: "none" }}>
+                                      <ChannelIcon kind={conv.channel.kind} size={11} />
+                                    </Text>
+                                    <Text size="xs" c="dimmed" truncate>
+                                      {conv.channel.name}
+                                    </Text>
+                                  </Group>
+                                )}
+                                {conv.rating && (
+                                  <Text size="xs" c="yellow" style={{ flex: "none" }}>
+                                    {"★".repeat(conv.rating.score)}
+                                  </Text>
+                                )}
+                              </>
+                            )}
+                          </Group>
+                          <Text size="xs" c="dimmed" style={{ flex: "none", fontVariantNumeric: "tabular-nums" }}>
+                            {activity(conv.last_message_at, ui, t, zone)}
                           </Text>
-                          {conv.channel && (
-                            <Text size="xs" c="dimmed" truncate>
-                              · {conv.channel.name}
-                            </Text>
-                          )}
-                          {conv.rating && (
-                            <Text size="xs" c="yellow">
-                              {"★".repeat(conv.rating.score)}
-                            </Text>
-                          )}
                         </Group>
-                        <Text size="xs" c="dimmed" style={{ flex: "none", fontVariantNumeric: "tabular-nums" }}>
-                          {activity(conv.last_message_at, ui, t, zone)}
-                        </Text>
-                      </Group>
-                      <Group justify="space-between" align="flex-end" gap="xs" wrap="nowrap">
-                        <Text
-                          size="sm"
-                          c={conv.preview || conv.preview_attachment ? undefined : "dimmed"}
-                          lineClamp={2}
-                          style={{ flex: 1, minWidth: 0 }}
-                        >
-                          {previewSummary(conv.preview, conv.preview_attachment, t) || "—"}
-                        </Text>
-                        <Text
-                          size="xs"
-                          fw={500}
-                          c="brand"
-                          style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 2 }}
-                        >
-                          <span>{t("contacts.open_in_inbox")}</span>
-                          <IconArrowUpRight size={12} />
-                        </Text>
-                      </Group>
-                    </Box>
-                  </Link>
-                ))}
-              </Stack>
-            )}
-          </InspectorSection>
+                        <Group justify="space-between" align="flex-end" gap="xs" wrap="nowrap">
+                          <Text
+                            size="sm"
+                            c={conv.preview || conv.preview_attachment ? undefined : "dimmed"}
+                            lineClamp={2}
+                            style={{ flex: 1, minWidth: 0 }}
+                          >
+                            {previewSummary(conv.preview, conv.preview_attachment, t) || "—"}
+                          </Text>
+                          <Text
+                            size="xs"
+                            fw={500}
+                            c="brand"
+                            style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 2 }}
+                          >
+                            <span>{t("contacts.open_in_inbox")}</span>
+                            <IconArrowUpRight size={12} />
+                          </Text>
+                        </Group>
+                      </Box>
+                    )
+                    return isChat ? (
+                      <Link key={conv.id} to="/$slug/chat/$id" params={{ slug, id: conv.id }} className="ct-conv">
+                        {body}
+                      </Link>
+                    ) : (
+                      <Link
+                        key={conv.id}
+                        to="/$slug/inbox/$id"
+                        params={{ slug, id: conv.id }}
+                        search={{ box: "all", status, sort: "waiting" }}
+                        className="ct-conv"
+                      >
+                        {body}
+                      </Link>
+                    )
+                  })}
+                </Stack>
+              )}
+            </InspectorSection>
+          )}
 
           {/* 4. 关联工单 */}
-          {can("conversations:read") && (
+          {canReadConversations && (
             <InspectorSection
               title={t("tickets.contact_section")}
               extra={
@@ -944,10 +999,7 @@ function IdentitiesSection({ identities }: { identities: ContactIdentityDTO[] })
 
 /** contactConversationsQuery 是联系人档案中“会话”一栏的查询（档案与预取共用）。 */
 function contactConversationsQuery(id: string) {
-  return queryOptions({
-    queryKey: [...kit.queries.conversation.key(), "contact-detail", id],
-    queryFn: () => tenantApi.conversation.list({ contact_id: id, per_page: 30, sort: "recent" }),
-  })
+  return kit.queries.contact.conversations(id, { per_page: 30 })
 }
 
 /** contactQueries 是打开联系人 id 的档案要用的查询：档案、会话和关联工单（路由 loader 与预取共用）。 */

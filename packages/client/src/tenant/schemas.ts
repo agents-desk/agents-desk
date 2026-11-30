@@ -223,6 +223,23 @@ export const schemas = {
         "$ref": "#/components/schemas/ContactBlockBody"
       },
     },
+    conversations: {
+      query: {
+        "properties": {
+          "cursor": {
+            "type": "string"
+          },
+          "per_page": {
+            "default": 20,
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+    },
     exportStart: {
       body: {
         "$ref": "#/components/schemas/ContactExportStartInputBody"
@@ -415,10 +432,6 @@ export const schemas = {
             "$ref": "#/components/schemas/ChannelAudience"
           },
           "channel_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "contact_id": {
             "format": "uuid",
             "type": "string"
           },

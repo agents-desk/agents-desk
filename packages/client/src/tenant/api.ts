@@ -970,6 +970,36 @@ export interface ConversationChatUnreadDTO {
   unread_messages: number
 }
 
+export interface ConversationContactConversationDTO {
+  /** 会话所属渠道（个人商务渠道附带 owner_member_id） */
+  channel?: ChannelSummary
+  /** 聊天模式（direct 或 group）；仅 kind=chat 时给出 */
+  chat_mode?: ChatMode
+  /** 聊天范围（external 或 internal）；仅 kind=chat 时给出 */
+  chat_scope?: ChatScope
+  created_at: string
+  id: string
+  /** 会话类型：service（服务型会话）或 chat（外部商务聊天） */
+  kind: ConversationKind
+  last_message_at: string
+  /** 最近一条消息的文字摘要（非本人消息优先显示我的语言译文） */
+  preview: string
+  /** 最近一条消息附带图片或文件时的摘要 */
+  preview_attachment?: ConversationPreviewAttachment
+  /** 最近一条消息的 ID，仅在还缺当前成员语言译文时给出 */
+  preview_item_id?: string
+  /** 最近一条消息对当前成员是否还缺译文 */
+  preview_untranslated?: boolean
+  /** 客户最近一次的评价；仅服务型会话且已评价时给出 */
+  rating?: ConversationRating
+  /** 服务型会话的状态（open、snoozed 或 closed）；chat 为空 */
+  status?: ConversationStatus
+  /** 是否有当前成员尚未读到的消息或内部备注 */
+  unread: boolean
+  /** 当前成员未读消息条数 */
+  unread_count: number
+}
+
 export interface ConversationContent {
   /** 系统事件的数据 */
   data?: Record<string, unknown>
@@ -1715,6 +1745,12 @@ export interface CursorContactDTO {
 
 export interface CursorConversationChatDTO {
   items: ConversationChatDTO[]
+  /** Pass as cursor to fetch the next page. Absent on the last page. */
+  next_cursor?: string
+}
+
+export interface CursorConversationContactConversationDTO {
+  items: ConversationContactConversationDTO[]
   /** Pass as cursor to fetch the next page. Absent on the last page. */
   next_cursor?: string
 }
@@ -3588,6 +3624,14 @@ export interface ChatListInput {
   q?: string
 }
 
+/** contact-conversations 的参数。 */
+export interface ContactConversationsInput {
+  /** Opaque cursor from next_cursor of the previous page. Omit for the first page. */
+  cursor?: string
+  /** Items per page. */
+  per_page?: number
+}
+
 /** contact-export-progress 推送的事件，按 event 区分。 */
 export type ContactExportProgressEvent =
   | { event: "progress"; data: Progress; id?: string }
@@ -3655,8 +3699,6 @@ export interface ConversationListInput {
   handling_mode?: ConversationHandlingMode
   /** 只列出来自这个渠道的会话 */
   channel_id?: string
-  /** 只列出这个联系人的会话，不按状态筛选，例如详情中的“最近的会话” */
-  contact_id?: string
   /** 只列出这个外部群的会话，不按状态筛选 */
   external_group_id?: string
   /** 只列出该服务对象类型的会话（customer/partner/internal） */
@@ -4385,6 +4427,13 @@ export function createClient(options: ClientOptions) {
       block: (id: string, body: ContactBlockBody): Promise<ContactDetailDTO> =>
         rt.request<ContactDetailDTO>({ method: "POST", path: `/contacts/${encodeURIComponent(id)}/block`, body }),
       /**
+       * 列出联系人的全部会话
+       *
+       * GET /contacts/{id}/conversations
+       */
+      conversations: (id: string, input: ContactConversationsInput = {}): Promise<CursorConversationContactConversationDTO> =>
+        rt.request<CursorConversationContactConversationDTO>({ method: "GET", path: `/contacts/${encodeURIComponent(id)}/conversations`, query: { "cursor": input["cursor"], "per_page": input["per_page"] } }),
+      /**
        * 删除或匿名化联系人
        *
        * DELETE /contacts/{id}
@@ -4617,7 +4666,7 @@ export function createClient(options: ClientOptions) {
        * GET /conversations
        */
       list: (input: ConversationListInput = {}): Promise<CursorConversationDTO> =>
-        rt.request<CursorConversationDTO>({ method: "GET", path: `/conversations`, query: { "assignee_id": input["assignee_id"], "assignee_type": input["assignee_type"], "audience": input["audience"], "channel_id": input["channel_id"], "contact_id": input["contact_id"], "cursor": input["cursor"], "external_group_id": input["external_group_id"], "filter": input["filter"], "handling_mode": input["handling_mode"], "inbox": input["inbox"], "per_page": input["per_page"], "priority": input["priority"], "sort": input["sort"], "status": input["status"], "tag_id": input["tag_id"], "team_id": input["team_id"], "view_id": input["view_id"] } }),
+        rt.request<CursorConversationDTO>({ method: "GET", path: `/conversations`, query: { "assignee_id": input["assignee_id"], "assignee_type": input["assignee_type"], "audience": input["audience"], "channel_id": input["channel_id"], "cursor": input["cursor"], "external_group_id": input["external_group_id"], "filter": input["filter"], "handling_mode": input["handling_mode"], "inbox": input["inbox"], "per_page": input["per_page"], "priority": input["priority"], "sort": input["sort"], "status": input["status"], "tag_id": input["tag_id"], "team_id": input["team_id"], "view_id": input["view_id"] } }),
       /**
        * 标记为垃圾会话
        *

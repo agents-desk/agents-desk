@@ -297,11 +297,10 @@ export function timelineQuery(queryClient: QueryClient, id: string, focusSeq?: n
   })
 }
 
-/** useContactHistory 读取联系人的会话（详情中的“最近的会话”），包括已关闭的。 */
+/** useContactHistory 读取联系人的全部可见会话（服务型会话与外部商务聊天），按最近消息倒序。 */
 export function useContactHistory(contactId: string | undefined) {
   return useQuery({
-    queryKey: [...kit.queries.conversation.key(), "contact-history", contactId],
-    queryFn: () => tenantApi.conversation.list({ contact_id: contactId, per_page: 10, sort: "recent" }),
+    ...kit.queries.contact.conversations(contactId ?? "", { per_page: 10 }),
     enabled: !!contactId,
   })
 }

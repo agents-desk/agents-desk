@@ -69,7 +69,8 @@ export function Details({ c, onClose, onOpen }: { c: ConversationDTO; onClose: (
   const contactAttrs = useAttributes("contact")
   const contactHistory = useContactHistory(c.contact?.id)
   const groupHistory = useGroupHistory(c.external_group?.id)
-  const history = c.external_group ? groupHistory : contactHistory
+  const historyPending = c.external_group ? groupHistory.isPending : contactHistory.isPending
+  const historyItems = c.external_group ? (groupHistory.data?.items ?? []) : (contactHistory.data?.items ?? [])
   const convTickets = useConversationTickets(c.id)
   const [createTicketOpen, setCreateTicketOpen] = useState(false)
   const [linkTicketOpen, setLinkTicketOpen] = useState(false)
@@ -208,7 +209,7 @@ export function Details({ c, onClose, onOpen }: { c: ConversationDTO; onClose: (
       : memberOptions
   const assigneeValue = c.assignee ? `${c.assignee.type}:${c.assignee.id}` : null
   const primaryBotId = c.assignee?.type === "bot" ? c.assignee.id : bots[0]?.id
-  const others = (history.data?.items ?? []).filter((x) => x.id !== c.id)
+  const others = historyItems.filter((x) => x.id !== c.id)
   const location = contactDetail.data?.location || c.contact?.location || ""
   const timeZone = contactDetail.data?.time_zone || c.contact?.time_zone || ""
   const localTime = formatTimeZoneLocal(timeZone)
@@ -826,7 +827,7 @@ export function Details({ c, onClose, onOpen }: { c: ConversationDTO; onClose: (
               ) : undefined
             }
           >
-            {history.isPending ? (
+            {historyPending ? (
               <Skeleton height={60} radius="sm" />
             ) : others.length === 0 ? (
               <Text size="xs" c="dimmed">
@@ -834,21 +835,38 @@ export function Details({ c, onClose, onOpen }: { c: ConversationDTO; onClose: (
               </Text>
             ) : (
               <Stack gap={4}>
-                {others.map((x) => (
-                  <UnstyledButton key={x.id} onClick={() => onOpen(x.id)} className="inbox-history" px={6} py={5} style={{ width: "100%" }}>
-                    <Text size="sm" truncate>
-                      {previewSummary(x.preview, x.preview_attachment, t) || "—"}
-                    </Text>
-                    <Group gap={5} wrap="nowrap" mt={2}>
-                      {x.channel && <ChannelIcon kind={x.channel.kind} size={11} />}
-                      <Text size="xs" c="dimmed" truncate>
-                        {[x.channel?.name, t(`inbox.status_${x.status}` as const), activity(x.last_message_at, language, t, zone)]
-                          .filter(Boolean)
-                          .join(" · ")}
+                {others.map((x) => {
+                  const isChat = x.kind === "chat"
+                  const statusLabel = isChat
+                    ? t("chat.business_type_direct")
+                    : x.status
+                      ? t(`inbox.status_${x.status}` as const)
+                      : ""
+                  return (
+                    <UnstyledButton
+                      key={x.id}
+                      onClick={() =>
+                        isChat ? void navigate({ to: "/$slug/chat/$id", params: { slug, id: x.id } }) : onOpen(x.id)
+                      }
+                      className="inbox-history"
+                      px={6}
+                      py={5}
+                      style={{ width: "100%" }}
+                    >
+                      <Text size="sm" truncate>
+                        {previewSummary(x.preview, x.preview_attachment, t) || "—"}
                       </Text>
-                    </Group>
-                  </UnstyledButton>
-                ))}
+                      <Group gap={5} wrap="nowrap" mt={2}>
+                        {x.channel && <ChannelIcon kind={x.channel.kind} size={11} />}
+                        <Text size="xs" c="dimmed" truncate>
+                          {[x.channel?.name, statusLabel, activity(x.last_message_at, language, t, zone)]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </Text>
+                      </Group>
+                    </UnstyledButton>
+                  )
+                })}
               </Stack>
             )}
           </InspectorSection>

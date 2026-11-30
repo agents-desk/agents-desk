@@ -61,7 +61,6 @@ type ListInput struct {
 	AssigneeID      string           `query:"assignee_id" format:"uuid" doc:"只列出负责人是这位成员或机器人的会话"`
 	HandlingMode    HandlingMode     `query:"handling_mode" doc:"只列出这个接待控制模式的会话"`
 	ChannelID       string           `query:"channel_id" format:"uuid" doc:"只列出来自这个渠道的会话"`
-	ContactID       string           `query:"contact_id" format:"uuid" doc:"只列出这个联系人的会话，不按状态筛选，例如详情中的“最近的会话”"`
 	ExternalGroupID string           `query:"external_group_id" format:"uuid" doc:"只列出这个外部群的会话，不按状态筛选"`
 	Audience        channel.Audience `query:"audience" doc:"只列出该服务对象类型的会话（customer/partner/internal）"`
 	Priority        Priority         `query:"priority" doc:"只列出这个优先级的会话"`
@@ -209,9 +208,6 @@ func buildServiceListQuery(ctx context.Context, db bun.IDB, sub identity.Subject
 		}
 		pred, args := buildFilterPredicate(sub, *activeFilter, attrDefs)
 		q = q.Where(pred, args...)
-		if in.ContactID != "" {
-			q = q.Where("conversation.contact_id = ?", in.ContactID)
-		}
 		if in.ExternalGroupID != "" {
 			q = q.Where("conversation.external_group_id = ?", in.ExternalGroupID)
 		}
@@ -232,11 +228,8 @@ func buildServiceListQuery(ctx context.Context, db bun.IDB, sub identity.Subject
 		case InboxUnassigned:
 			q = q.Where("conversation.team_id IS NULL AND conversation.assignee_type = ''")
 		}
-		if in.Inbox != InboxMentions && in.Inbox != InboxSpam && in.ContactID == "" && in.ExternalGroupID == "" {
+		if in.Inbox != InboxMentions && in.Inbox != InboxSpam && in.ExternalGroupID == "" {
 			q = q.Where("conversation.status = ?", status)
-		}
-		if in.ContactID != "" {
-			q = q.Where("conversation.contact_id = ?", in.ContactID)
 		}
 		if in.ExternalGroupID != "" {
 			q = q.Where("conversation.external_group_id = ?", in.ExternalGroupID)
