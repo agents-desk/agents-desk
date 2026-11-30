@@ -56,6 +56,16 @@
   }
 }
 
+/* 会话列表状态分段切换：按文案宽度自适应分配剩余空间并允许窄栏收缩 */
+.tn-pane-toolbar .mantine-SegmentedControl-root.inbox-status-segmented {
+  --sc-padding-sm: 4px 8px;
+}
+
+.inbox-status-segmented .mantine-SegmentedControl-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 /* 视图临时微调后的脏状态提示条与自定义属性条件卡片 */
 .inbox-view-dirty {
   border-radius: var(--mantine-radius-sm);
