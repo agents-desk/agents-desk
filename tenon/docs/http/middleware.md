@@ -213,8 +213,8 @@ router.Use(
 
 ```yaml
 http:
-  addr: ${HTTP_ADDR:-:8080} # host:port
-  public_url: ${APP_URL:-http://localhost:8080} # 应用对外的访问地址，用于拼接邮件链接和回调地址；可留空
+  addr: 127.0.0.1:8080      # host:port；默认仅监听本机回环，由同机反向代理转发
+  public_url: ""            # 应用对外的访问地址，用于拼接邮件链接和回调地址；可留空
   read_header_timeout: 5s
   read_timeout: 30s
   write_timeout: 30s        # SSE 推送时不受它限制
@@ -225,7 +225,7 @@ http:
   request_id:
     header: X-Request-ID    # 见请求 ID
   client_ip:
-    trusted_proxies: []     # 见可信代理
+    trusted_proxies: [127.0.0.1/32, "::1/128"] # 见可信代理；默认信任同机回环反代
   access_log:
     disabled: false         # 设为 true 时关闭应用访问日志，由反向代理统一记录
     ignore_paths: [/livez, /readyz] # 见访问日志

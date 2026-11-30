@@ -1,19 +1,41 @@
 // 登录表单（LoginForm）与两步邮箱验证码重置密码表单（ForgotPasswordForm）。
 // 放在 CenteredAuthLayout、SplitAuthLayout 等认证页布局中，字段错误显示在输入框下，全局错误显示在表单顶部。
 
-import { Anchor, Button, Group, PasswordInput, Stack, Text, TextInput } from "@mantine/core"
-import { IconLock, IconMail } from "@tabler/icons-react"
-import { type FormEvent, type ReactNode, useState } from "react"
+import { Alert, Anchor, Button, Group, PasswordInput, PinInput, Stack, Text, TextInput } from "@mantine/core"
+import { IconAlertTriangle, IconLock, IconMail } from "@tabler/icons-react"
+import { type FormEvent, type ReactNode, useEffect, useState } from "react"
 import { useApp } from "../app/app"
 import { notifySuccess } from "../components/feedback"
 import { FormError } from "../components/form/form"
 import { serverErrors } from "../components/form/rules"
 import { useText } from "../i18n/i18n"
+import {
+  asTwoFactorChallenge,
+  RecoveryCodesPanel,
+  TotpQrStep,
+  type TwoFactorCodesData,
+  type TwoFactorLoginResult,
+  type TwoFactorSetupData,
+  toErrorInfo,
+} from "./two-factor"
+
+/** LoginForm 当前所处的登录步骤。 */
+export type LoginFormStep = "credentials" | "two_factor" | "enroll" | "recovery_codes"
 
 /** LoginForm 的选项。 */
 export interface LoginFormProps {
-  /** 调用应用的登录接口：服务端写入会话 cookie。成功后用会话的 load 读取身份。 */
+  /** 调用应用的登录接口：一步登录时写入会话 cookie，需二次验证或强制绑定时返回对应的挑战对象。 */
   login: (values: { email: string; password: string }) => Promise<unknown>
+  /** 提交两步认证验证码或恢复码，验证通过后服务端写入会话 cookie。 */
+  verifyTwoFactor?: (values: { pending: string; code: string }) => Promise<unknown>
+  /** 强制开启两步认证时提交 6 位动态码，服务端启用两步认证并写入会话 cookie，返回 8 个恢复码。 */
+  completeEnroll?: (values: { enroll: string; code: string }) => Promise<TwoFactorCodesData>
+  /** 外部（例如 DevSignIn）触发的两步认证或强制绑定挑战。 */
+  challenge?: TwoFactorLoginResult | null
+  /** 步骤切换时的通知回调。 */
+  onStepChange?: (step: LoginFormStep) => void
+  /** 返回账号密码输入时的回调，用于清理外部传入的 challenge。 */
+  onResetChallenge?: () => void
   /** 登录前想去的页面（登录页的 ?redirect=），登录后回到这里。 */
   redirect?: string
   /** “忘记密码”链接，例如 <AnchorLink to="/forgot">忘记密码？</AnchorLink>。 */
@@ -30,9 +52,20 @@ export interface LoginFormProps {
   leftIcons?: boolean
 }
 
-/** 邮箱和密码登录：字段错误显示在输入框下面，其他错误（例如密码不对）显示在表单上方。 */
+type FlowState =
+  | { kind: "credentials" }
+  | { kind: "two_factor"; pending: string; useRecovery: boolean }
+  | { kind: "enroll"; enroll: string; totp: TwoFactorSetupData }
+  | { kind: "recovery_codes"; codes: string[] }
+
+/** 邮箱和密码登录：支持一步登录、两步认证验证码/恢复码输入及强制首次绑定谷歌验证器。 */
 export function LoginForm({
   login,
+  verifyTwoFactor,
+  completeEnroll,
+  challenge,
+  onStepChange,
+  onResetChallenge,
   redirect,
   forgot,
   emailLabel,
@@ -45,14 +78,37 @@ export function LoginForm({
   const t = useText()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
+  const [code, setCode] = useState("")
+  const [flow, setFlow] = useState<FlowState>({ kind: "credentials" })
   const [errors, setErrors] = useState<ReturnType<typeof serverErrors>>({ fields: {} })
   const [pending, setPending] = useState(false)
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    setPending(true)
+
+  useEffect(() => {
+    const c = asTwoFactorChallenge(challenge)
+    if (!c) return
+    setCode("")
     setErrors({ fields: {} })
+    if (c.status === "two_factor_required" && c.pending) {
+      setFlow({ kind: "two_factor", pending: c.pending, useRecovery: false })
+    } else if (c.status === "enroll_required" && c.enroll && c.totp) {
+      setFlow({ kind: "enroll", enroll: c.enroll, totp: c.totp })
+    }
+  }, [challenge])
+
+  useEffect(() => {
+    onStepChange?.(flow.kind)
+  }, [flow.kind, onStepChange])
+
+  const backToCredentials = () => {
+    setFlow({ kind: "credentials" })
+    setCode("")
+    setErrors({ fields: {} })
+    onResetChallenge?.()
+  }
+
+  const finishSignIn = async () => {
+    setPending(true)
     try {
-      await login({ email, password })
       await app.session.signIn()
       await app.redirectAfterSignIn(redirect)
     } catch (err) {
@@ -61,8 +117,184 @@ export function LoginForm({
       setPending(false)
     }
   }
+
+  const submitCredentials = async (e: FormEvent) => {
+    e.preventDefault()
+    setPending(true)
+    setErrors({ fields: {} })
+    try {
+      const result = await login({ email, password })
+      const next = asTwoFactorChallenge(result)
+      if (next?.status === "two_factor_required" && next.pending) {
+        setCode("")
+        setFlow({ kind: "two_factor", pending: next.pending, useRecovery: false })
+        return
+      }
+      if (next?.status === "enroll_required" && next.enroll && next.totp) {
+        setCode("")
+        setFlow({ kind: "enroll", enroll: next.enroll, totp: next.totp })
+        return
+      }
+      await app.session.signIn()
+      await app.redirectAfterSignIn(redirect)
+    } catch (err) {
+      setErrors(serverErrors(err))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const submitTwoFactor = async (e: FormEvent) => {
+    e.preventDefault()
+    if (flow.kind !== "two_factor" || !verifyTwoFactor) return
+    const trimmed = code.trim()
+    if (!trimmed) {
+      setErrors({
+        fields: {},
+        form: toErrorInfo(
+          flow.useRecovery ? t("tenon.two_factor.recovery_code_required") : t("tenon.two_factor.code_required"),
+        ),
+      })
+      return
+    }
+    setPending(true)
+    setErrors({ fields: {} })
+    try {
+      await verifyTwoFactor({ pending: flow.pending, code: trimmed })
+      await app.session.signIn()
+      await app.redirectAfterSignIn(redirect)
+    } catch (err) {
+      setErrors(serverErrors(err))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const submitEnroll = async (totpCode: string) => {
+    if (flow.kind !== "enroll" || !completeEnroll) return
+    setPending(true)
+    setErrors({ fields: {} })
+    try {
+      const res = await completeEnroll({ enroll: flow.enroll, code: totpCode })
+      setFlow({ kind: "recovery_codes", codes: res.recovery_codes })
+    } catch (err) {
+      setErrors(serverErrors(err))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const codeError = errors.fields.code ? toErrorInfo(errors.fields.code, errors.form?.requestId) : errors.form
+
+  if (flow.kind === "two_factor") {
+    return (
+      <form onSubmit={submitTwoFactor} noValidate>
+        <Stack gap="md">
+          <FormError error={codeError} />
+          <Text size="sm" c="dimmed">
+            {flow.useRecovery
+              ? t("tenon.two_factor.verify_recovery_description")
+              : t("tenon.two_factor.verify_description")}
+          </Text>
+          {flow.useRecovery ? (
+            <TextInput
+              label={t("tenon.two_factor.recovery_code_label")}
+              placeholder={t("tenon.two_factor.recovery_code_placeholder")}
+              required
+              autoFocus
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(e) => {
+                setCode(e.currentTarget.value)
+                if (errors.form || errors.fields.code) setErrors({ fields: {} })
+              }}
+            />
+          ) : (
+            <Stack gap={6} align="center">
+              <Text size="sm" fw={500}>
+                {t("tenon.two_factor.code_label")}
+              </Text>
+              <PinInput
+                length={6}
+                type="number"
+                oneTimeCode
+                autoFocus
+                value={code}
+                onChange={(v) => {
+                  setCode(v)
+                  if (errors.form || errors.fields.code) setErrors({ fields: {} })
+                }}
+              />
+            </Stack>
+          )}
+          <Button type="submit" loading={pending} fullWidth size={submitSize} mt="xs">
+            {t("tenon.two_factor.verify_submit")}
+          </Button>
+          <Group justify="space-between" wrap="wrap" gap="xs">
+            <Anchor
+              component="button"
+              type="button"
+              size="xs"
+              c="dimmed"
+              onClick={() => {
+                setCode("")
+                setErrors({ fields: {} })
+                setFlow({ ...flow, useRecovery: !flow.useRecovery })
+              }}
+            >
+              {flow.useRecovery ? t("tenon.two_factor.use_totp_code") : t("tenon.two_factor.use_recovery_code")}
+            </Anchor>
+            <Anchor component="button" type="button" size="xs" c="dimmed" onClick={backToCredentials}>
+              {t("tenon.two_factor.back_to_login")}
+            </Anchor>
+          </Group>
+        </Stack>
+      </form>
+    )
+  }
+
+  if (flow.kind === "enroll") {
+    return (
+      <Stack gap="md">
+        <Alert color="deep-orange" variant="light" icon={<IconAlertTriangle size={16} />}>
+          {t("tenon.two_factor.enroll_notice")}
+        </Alert>
+        <TotpQrStep
+          setup={flow.totp}
+          onSubmit={submitEnroll}
+          submitLabel={t("tenon.two_factor.confirm_enable")}
+          submitSize={submitSize}
+          loading={pending}
+          error={codeError}
+          onCodeChange={() => {
+            if (errors.form || errors.fields.code) setErrors({ fields: {} })
+          }}
+          secondaryAction={
+            <Anchor component="button" type="button" size="xs" c="dimmed" onClick={backToCredentials}>
+              {t("tenon.two_factor.back_to_login")}
+            </Anchor>
+          }
+        />
+      </Stack>
+    )
+  }
+
+  if (flow.kind === "recovery_codes") {
+    return (
+      <Stack gap="md">
+        <FormError error={errors.form} />
+        <RecoveryCodesPanel
+          codes={flow.codes}
+          doneLabel={t("tenon.two_factor.enroll_continue")}
+          loading={pending}
+          onDone={finishSignIn}
+        />
+      </Stack>
+    )
+  }
+
   return (
-    <form onSubmit={submit} noValidate>
+    <form onSubmit={submitCredentials} noValidate>
       <Stack gap="md">
         <FormError error={errors.form} />
         <TextInput

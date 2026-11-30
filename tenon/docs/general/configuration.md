@@ -146,7 +146,7 @@ config: invalid configuration: storage: endpoint is required
 ```
 
 - 文件中写了的字段覆盖默认值，包括显式写出的 `false`、`0` 和 `""`。
-- `SetDefaults` 先调用嵌套字段的，再调用外层的。调整框架的默认值时在根结构体上实现它，例如 `c.HTTP.Addr = ":3000"`。
+- `SetDefaults` 先调用嵌套字段的，再调用外层的。将生产环境推荐默认值写在根结构体的 `SetDefaults` 中（`http.public_url`、凭据留空由 `Validate` 拦截，`telemetry.service` 留空由框架自动取远端实例二进制名）；`config/app.yaml` 仅覆盖开发环境差异项，生产每套实例使用单独的 `deploy/targets/<instance>/config.yaml`。
 - `Validate` 子字段先于父结构体，所有错误汇总返回。跨段的检查写在根结构体的 `Validate` 中。
 - 框架的配置类型都实现了这两个方法。
 

@@ -2,7 +2,6 @@
 package bootstrap
 
 import (
-	"net/netip"
 	"time"
 
 	"github.com/go-tenon/tenon/v2/apitoken"
@@ -46,7 +45,6 @@ func (c *Config) SetDefaults() {
 	c.HTTP.DrainDelay = 8 * time.Second
 	c.HTTP.ReadTimeout = 120 * time.Second
 	c.HTTP.WriteTimeout = 60 * time.Second
-	c.HTTP.ClientIP.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
 	c.HTTP.AccessLog.Disabled = true
 
 	c.Database.MaxConns = 25

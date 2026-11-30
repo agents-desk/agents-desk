@@ -181,5 +181,5 @@ const composer = useAssistantComposer(chat)
 <a id="common-forms"></a>
 ## 账号、报表与工作台通用件
 
-- 认证与个人设置：`LoginForm`（支持 `emailLabel`、`emailPlaceholder`、`leftIcons`、`submitSize`）、`ForgotPasswordForm`、`PasswordChangeForm`、`DevSignIn`、`AvatarField` 与 `TimeZoneSelect`。
+- 认证与个人设置：`LoginForm`（支持两步认证、强制首次绑定、`emailLabel`、`emailPlaceholder`、`leftIcons`、`submitSize`）、`TwoFactorSettings`、`ForgotPasswordForm`、`PasswordChangeForm`、`DevSignIn`、`AvatarField` 与 `TimeZoneSelect`。
 - 报表与布局件：`MetricStrip`、`StatDeltaBadge`、`PeriodPicker`（支持 `compact` 模式）与 `GranularityControl`；表单/详情组：`FormSection`、`EmptyState`、`RowActions`、`InspectorSkeleton`、`useUnsavedChanges`（`ignoreSearch`）与 `useStickToBottom`。

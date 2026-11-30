@@ -35,9 +35,11 @@ func TestConfigDefaults(t *testing.T) {
 	if cfg.HTTP.WriteTimeout != 60*time.Second {
 		t.Errorf("http.write_timeout = %s, want 60s", cfg.HTTP.WriteTimeout)
 	}
-	wantProxy := netip.MustParsePrefix("127.0.0.1/32")
-	if len(cfg.HTTP.ClientIP.TrustedProxies) != 1 || cfg.HTTP.ClientIP.TrustedProxies[0] != wantProxy {
-		t.Errorf("http.client_ip.trusted_proxies = %v, want [%s]", cfg.HTTP.ClientIP.TrustedProxies, wantProxy)
+	wantV4, wantV6 := netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("::1/128")
+	if len(cfg.HTTP.ClientIP.TrustedProxies) != 2 ||
+		cfg.HTTP.ClientIP.TrustedProxies[0] != wantV4 ||
+		cfg.HTTP.ClientIP.TrustedProxies[1] != wantV6 {
+		t.Errorf("http.client_ip.trusted_proxies = %v, want [%s %s]", cfg.HTTP.ClientIP.TrustedProxies, wantV4, wantV6)
 	}
 	if !cfg.HTTP.AccessLog.Disabled {
 		t.Errorf("http.access_log.disabled = false, want true")

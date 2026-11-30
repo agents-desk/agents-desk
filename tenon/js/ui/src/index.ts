@@ -84,6 +84,7 @@ export {
 } from "./features/schedule-panel"
 export * from "./features/transfer/model"
 export * from "./features/transfer/transfer-buttons"
+export * from "./features/two-factor"
 // ———————————————————————————— theme ————————————————————————————
 export * from "./theme/format"
 export * from "./theme/provider"
