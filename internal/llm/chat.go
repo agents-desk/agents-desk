@@ -264,9 +264,9 @@ func (c *Client) recordCall(ctx context.Context, callType CallType, endpoint, mo
 		}
 	}
 	target, _ := ctx.Value(targetCtxKey{}).(Target)
-	meta := target.Meta
-	if meta == nil {
-		meta = map[string]any{}
+	meta := make(map[string]any, len(target.Meta)+2)
+	for k, v := range target.Meta {
+		meta[k] = v
 	}
 	model := modelName
 	if model == "" {
@@ -332,15 +332,39 @@ func (c *Client) recordCall(ctx context.Context, callType CallType, endpoint, mo
 				call.Cost = &cost
 			}
 		}
+		if routedModel := strings.TrimSpace(ev.Headers.Get("X-Omirouter-Model")); routedModel != "" {
+			meta["routed_model"] = routedModel
+		}
+		if routeReason := strings.TrimSpace(ev.Headers.Get("X-Omirouter-Route-Reason")); routeReason != "" {
+			meta["route_reason"] = routeReason
+		}
 	}
-	if call.Cost == nil && len(ev.ResponseBody) > 0 {
-		var costEnv struct {
+	if len(ev.ResponseBody) > 0 {
+		var usageEnv struct {
 			Usage struct {
-				Cost *float64 `json:"cost"`
+				PromptTokens     int      `json:"prompt_tokens"`
+				CachedTokens     int      `json:"cached_tokens"`
+				CompletionTokens int      `json:"completion_tokens"`
+				ReasoningTokens  int      `json:"reasoning_tokens"`
+				Cost             *float64 `json:"cost"`
 			} `json:"usage"`
 		}
-		if json.Unmarshal(ev.ResponseBody, &costEnv) == nil && costEnv.Usage.Cost != nil {
-			call.Cost = costEnv.Usage.Cost
+		if json.Unmarshal(ev.ResponseBody, &usageEnv) == nil {
+			if call.PromptTokens == 0 && usageEnv.Usage.PromptTokens > 0 {
+				call.PromptTokens = usageEnv.Usage.PromptTokens
+			}
+			if call.CachedTokens == 0 && usageEnv.Usage.CachedTokens > 0 {
+				call.CachedTokens = usageEnv.Usage.CachedTokens
+			}
+			if call.CompletionTokens == 0 && usageEnv.Usage.CompletionTokens > 0 {
+				call.CompletionTokens = usageEnv.Usage.CompletionTokens
+			}
+			if call.ReasoningTokens == 0 && usageEnv.Usage.ReasoningTokens > 0 {
+				call.ReasoningTokens = usageEnv.Usage.ReasoningTokens
+			}
+			if call.Cost == nil && usageEnv.Usage.Cost != nil {
+				call.Cost = usageEnv.Usage.Cost
+			}
 		}
 	}
 

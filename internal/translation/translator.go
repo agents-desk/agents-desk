@@ -3,13 +3,13 @@ package translation
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/go-tenon/tenon/v2/feature"
 	"github.com/go-tenon/tenon/v2/identity"
@@ -23,7 +23,10 @@ import (
 	"agents-desk/internal/llm"
 )
 
-// Translator 调用模型识别语言和翻译，按工作区与商务渠道的语气、自动翻译覆写和术语表写提示。
+// maxTargetConcurrency 是单次多目标语言翻译的最大并发网关请求数。
+const maxTargetConcurrency = 4
+
+// Translator 调用统一翻译网关（POST /v1/translate）识别语言和翻译，按工作区与商务渠道的语气、术语表和会话上下文构造请求。
 type Translator struct {
 	db             bun.IDB
 	llm            *llm.Client
@@ -32,7 +35,7 @@ type Translator struct {
 	features       *feature.Store
 }
 
-// NewTranslator 返回翻译器；client 调用平台设置中“翻译”调用类型的模型接口，s 是工作区的翻译设置。
+// NewTranslator 返回翻译器；client 调用平台设置中“翻译”调用类型的统一翻译接口，s 是工作区的翻译设置。
 func NewTranslator(db bun.IDB, client *llm.Client, s *settings.Group[Settings]) *Translator {
 	return &Translator{db: db, llm: client, settings: s, businessPolicy: business.NewPolicyGroup(db)}
 }
@@ -89,42 +92,57 @@ func (tr *Translator) EnabledFor(ctx context.Context, tenantID string) (bool, er
 	return tr.Enabled(ctx)
 }
 
-// rules 是各种翻译都遵守的规则。
-const rules = `Rules:
-- Translate the meaning faithfully and naturally. Do not add, omit or explain anything, and never answer the message yourself.
-- Keep order numbers, amounts, prices, phone numbers, URLs, email addresses, codes and emoji exactly as written.`
-
-// toneHint 是语气对应的提示。
-var toneHint = map[Tone]string{
-	Friendly: "Use a warm, friendly and polite tone, as a helpful support agent would.",
-	Neutral:  "Use a neutral, polite tone.",
-	Formal:   "Use a formal, respectful tone.",
+// toneToFormality 将工作区翻译语气映射为统一翻译协议的 formality 字段；中性语气返回空值以保持默认路由行为。
+func toneToFormality(tone Tone) string {
+	switch tone {
+	case Friendly:
+		return "less"
+	case Formal:
+		return "more"
+	default:
+		return ""
+	}
 }
 
-// glossaryHint 返回术语表中出现在 text 里的词的提示：保持原样的，以及目标语言 targets 的固定译法。没有时返回空字符串。
-func glossaryHint(glossary []Term, text string, targets []string) string {
+// glossaryTerms 提取出现在 text 中的工作区术语，转换为发往 /v1/translate 的内联术语表。
+// Keep=true 的术语映射为 Source==Target，表示保持原样不翻译；否则匹配目标语言 target 的固定译法。
+func glossaryTerms(glossary []Term, text, target string) []llm.TranslateTerm {
+	if len(glossary) == 0 || text == "" {
+		return nil
+	}
 	lower := strings.ToLower(text)
-	var lines []string
+	var terms []llm.TranslateTerm
 	for _, t := range glossary {
 		if t.Term == "" || !strings.Contains(lower, strings.ToLower(t.Term)) {
 			continue
 		}
 		if t.Keep {
-			lines = append(lines, fmt.Sprintf("- %q: keep it exactly as written, do not translate it", t.Term))
+			terms = append(terms, llm.TranslateTerm{Source: t.Term, Target: t.Term})
 			continue
 		}
-		for _, target := range targets {
-			for k, v := range t.Translations {
-				if v != "" && lang.Same(k, target) {
-					lines = append(lines, fmt.Sprintf("- %q: in %s always translate it as %q", t.Term, target, v))
-				}
+		if target == "" {
+			continue
+		}
+		for k, v := range t.Translations {
+			if v != "" && lang.Same(k, target) {
+				terms = append(terms, llm.TranslateTerm{Source: t.Term, Target: v})
+				break
 			}
 		}
 	}
-	if len(lines) == 0 {
-		return ""
+	return terms
+}
+
+// detectLanguageFromItems 从翻译响应条目中提取首个确定的源语言，并按原文实际文字补全拉丁化脚本标签。
+func detectLanguageFromItems(items []llm.TranslateItem, sourceText string) string {
+	for _, item := range items {
+		tag := strings.TrimSpace(item.DetectedSourceLanguage)
+		if tag == "" || strings.EqualFold(tag, conversation.Undetermined) {
+			continue
+		}
+		return withScript(tag, sourceText)
 	}
-	return "Glossary (always follow it):\n" + strings.Join(lines, "\n")
+	return conversation.Undetermined
 }
 
 // 会话上下文：识别和翻译时带上会话中最近的几条消息作参考，短句、指代和省略据此消歧。
@@ -135,7 +153,7 @@ const (
 )
 
 // history 返回会话 conversationID 中序号小于 before 的最近几条消息（对所有人可见、未撤回、合并最新编辑修订的有文字消息），
-// 按时间先后每行写成“Customer: ……”或“Support: ……”。before 为 0 时取最近的。没有时返回空字符串。
+// 按时间先后每行写成“Customer: ……”或“Support: ……”，直接传给 /v1/translate 的 context 字段。before 为 0 时取最近的。
 func (tr *Translator) history(ctx context.Context, tenant, conversationID string, before int64) (string, error) {
 	q := tr.db.NewSelect().TableExpr("timeline_items AS t").
 		Column("t.actor_type").
@@ -159,7 +177,7 @@ func (tr *Translator) history(ctx context.Context, tenant, conversationID string
 	if err := q.Scan(ctx, &rows); err != nil {
 		return "", errors.Wrap(err, "load conversation history")
 	}
-	var lines []string // 从最近的往前
+	var lines []string
 	total := 0
 	for _, row := range rows {
 		text := strings.Join(strings.Fields(row.Text), " ")
@@ -181,19 +199,13 @@ func (tr *Translator) history(ctx context.Context, tenant, conversationID string
 		return "", nil
 	}
 	slices.Reverse(lines)
-	return "Earlier messages in this conversation, for reference only. Use them to understand short messages, references and terms; " +
-		"never translate or answer them:\n<history>\n" + strings.Join(lines, "\n") + "\n</history>", nil
-}
-
-// incoming 是识别和翻译收到的消息时模型的回答。
-type incoming struct {
-	Language     string            `json:"language"`
-	Translations map[string]string `json:"translations"`
+	return strings.Join(lines, "\n"), nil
 }
 
 // Incoming 识别工作区 tenant 中消息 it 的语言和书写/地区变体，并翻译成 targets 中的每一种语言；targets 为空时只识别。
-// usual 是发言者常用的语言（还不知道时为空），和它之前的几条消息（history）一起作为参考。判断不出语言时返回
-// conversation.Undetermined，不翻译。返回识别出的语言（BCP 47），以及和原文不同语言的那些译文。模型没有配置时返回 llm.ErrNotConfigured。
+// usual 是发言者常用的语言（还不知道时为空），作为 speaker_hint 与最近消息上下文一起传给网关。
+// 首个目标语言在一次请求中同时完成语种识别与翻译；其余目标语言携带已识别源语言并发调用以命中专用翻译通道。
+// 判断不出语言时返回 conversation.Undetermined；模型未配置时返回 llm.ErrNotConfigured。
 func (tr *Translator) Incoming(ctx context.Context, tenant string, it *conversation.Item, usual string, targets []string) (string, map[string]string, error) {
 	s, err := tr.settings.Tenant(tenant).Get(ctx)
 	if err != nil {
@@ -204,72 +216,102 @@ func (tr *Translator) Incoming(ctx context.Context, tenant string, it *conversat
 	if err != nil {
 		return "", nil, err
 	}
-	properties := map[string]any{
-		"language": map[string]any{"type": "string", "description": `BCP 47 tag of the message's language, with script or region subtags when applicable; "und" when it cannot be told`},
-	}
-	required := []string{"language"}
-	steps := []string{
-		`1. Identify the language of the message and how it is written. Answer with a BCP 47 tag. Add a script subtag when written in an unusual script (for example "hi-Latn" for Hindi in Latin letters, "ar-Latn" for Arabic in Latin letters), and include the region subtag when there is a major regional variant (for example "pt-BR" for Brazilian Portuguese, "pt-PT" for European Portuguese, "zh-TW" for Traditional Chinese, "es-419" for Latin American Spanish). Examples: "hi-Latn", "hi", "en", "zh-Hans", "pt-BR", "ar".`,
-		`When the message is too short or does not belong to any one language, answer "und": for example "ok", "thx", "yes", emoji, numbers, order numbers, codes or links.`,
-	}
-	if usual != "" {
-		steps = append(steps, "This speaker usually writes in "+usual+". Use it only as a hint for script or regional variant; always answer with the actual language of this message.")
-	}
-	if len(targets) > 0 {
-		props := map[string]any{}
-		for _, target := range targets {
-			props[target] = map[string]any{"type": "string", "description": "the message translated into " + target + `, or "" when it needs no translation`}
+	sessionCtx := llm.WithSession(ctx, it.ConversationID)
+
+	// 仅识别源语言，不翻译。
+	if len(targets) == 0 {
+		resp, err := tr.llm.Translate(sessionCtx, llm.Target{
+			Tenant: tenant, Type: "timeline_item", ID: it.ID, Operation: "incoming",
+			Meta: map[string]any{"targets": targets},
+		}, llm.TranslateRequest{
+			Text:        []string{text},
+			Context:     earlier,
+			SpeakerHint: usual,
+		})
+		if err != nil {
+			return "", nil, err
 		}
-		properties["translations"] = map[string]any{"type": "object", "properties": props, "required": targets, "additionalProperties": false}
-		required = append(required, "translations")
-		steps = append(steps, "2. Translate the message into each of these languages: "+strings.Join(targets, ", ")+
-			`. Answer "" for a language when the message is already in it, or when the language is "und". Respect any script or region subtag in the target tag (such as "hi-Latn" or "pt-BR").`)
+		return detectLanguageFromItems(resp.Translations, text), map[string]string{}, nil
 	}
-	schema := map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
-	system := strings.Join(nonEmpty(
-		"You identify the language of messages in a multilingual customer support platform, and translate them accurately.",
-		strings.Join(steps, "\n"),
-		rules,
-		earlier,
-		glossaryHint(s.Glossary, text, targets),
-		"Reply with JSON only.",
-	), "\n\n")
-	var out incoming
-	err = tr.llm.JSON(llm.WithSession(ctx, it.ConversationID), llm.Translation, llm.Target{
+
+	// 首个目标语言：一次请求同时完成语种识别与翻译。
+	firstTarget := targets[0]
+	firstResp, err := tr.llm.Translate(sessionCtx, llm.Target{
 		Tenant: tenant, Type: "timeline_item", ID: it.ID, Operation: "incoming",
-		Meta: map[string]any{"targets": targets},
-	}, llm.JSONRequest{
-		Messages:    []llm.Message{{Role: "system", Content: system}, {Role: "user", Content: text}},
-		SchemaName:  "incoming_translation",
-		Schema:      schema,
-		NoReasoning: true,
-	}, &out)
+		Meta: map[string]any{"target": firstTarget, "targets": targets},
+	}, llm.TranslateRequest{
+		Text:        []string{text},
+		TargetLang:  firstTarget,
+		Context:     earlier,
+		SpeakerHint: usual,
+		Terms:       glossaryTerms(s.Glossary, text, firstTarget),
+	})
 	if err != nil {
 		return "", nil, err
 	}
-	if out.Language == "" || strings.EqualFold(out.Language, conversation.Undetermined) {
+	detected := detectLanguageFromItems(firstResp.Translations, text)
+	if detected == conversation.Undetermined {
 		return conversation.Undetermined, map[string]string{}, nil
 	}
-	// 书写方式按原文实际用的文字修正：模型有时会漏掉 -Latn
-	out.Language = withScript(out.Language, text)
+
 	translations := map[string]string{}
-	for _, target := range targets {
-		if t := out.Translations[target]; t != "" && !lang.Same(out.Language, target) {
-			translations[target] = t
+	if !lang.Same(detected, firstTarget) {
+		if t := strings.TrimSpace(firstResp.Translations[0].Text); t != "" {
+			translations[firstTarget] = t
 		}
 	}
-	return out.Language, translations, nil
+
+	// 其余目标语言：携带已识别源语言并发调用，使网关优先路由到专用翻译池。
+	if len(targets) > 1 {
+		var mu sync.Mutex
+		g, gctx := errgroup.WithContext(sessionCtx)
+		g.SetLimit(maxTargetConcurrency)
+		for _, target := range targets[1:] {
+			if lang.Same(detected, target) {
+				continue
+			}
+			g.Go(func() error {
+				resp, err := tr.llm.Translate(gctx, llm.Target{
+					Tenant: tenant, Type: "timeline_item", ID: it.ID, Operation: "incoming",
+					Meta: map[string]any{"source": detected, "target": target, "targets": targets},
+				}, llm.TranslateRequest{
+					Text:       []string{text},
+					SourceLang: detected,
+					TargetLang: target,
+					Context:    earlier,
+					Terms:      glossaryTerms(s.Glossary, text, target),
+				})
+				if err != nil {
+					return err
+				}
+				if t := strings.TrimSpace(resp.Translations[0].Text); t != "" {
+					mu.Lock()
+					translations[target] = t
+					mu.Unlock()
+				}
+				return nil
+			})
+		}
+		if err := g.Wait(); err != nil {
+			return "", nil, err
+		}
+	}
+	return detected, translations, nil
 }
 
-// fillResult 是补译已知语言的消息时模型的回答。
-type fillResult struct {
-	Translations map[string]string `json:"translations"`
-}
-
-// Translate 把工作区 tenant 中已知语言为 source 的消息 it 翻译成 targets 中的每一种语言，不重新识别语言，带上它之前的几条消息作参考。
-// 用于已识别过语言的消息的按需补译：识别一次就够，重新识别可能把短句判断成 und 而缺了译文。模型没有配置时返回 llm.ErrNotConfigured。
+// Translate 把工作区 tenant 中已知语言为 source 的消息 it 翻译成 targets 中的每一种语言，不重新识别语言，带上最近消息作上下文参考。
+// 显式携带 source_lang 以优先命中专用翻译池；模型未配置时返回 llm.ErrNotConfigured。
 func (tr *Translator) Translate(ctx context.Context, tenant string, it *conversation.Item, source string, targets []string) (map[string]string, error) {
 	if len(targets) == 0 {
+		return map[string]string{}, nil
+	}
+	need := make([]string, 0, len(targets))
+	for _, target := range targets {
+		if !lang.Same(source, target) {
+			need = append(need, target)
+		}
+	}
+	if len(need) == 0 {
 		return map[string]string{}, nil
 	}
 	s, err := tr.settings.Tenant(tenant).Get(ctx)
@@ -281,43 +323,37 @@ func (tr *Translator) Translate(ctx context.Context, tenant string, it *conversa
 	if err != nil {
 		return nil, err
 	}
-	props := map[string]any{}
-	for _, target := range targets {
-		props[target] = map[string]any{"type": "string", "description": "the message translated into " + target}
-	}
-	schema := map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"translations": map[string]any{"type": "object", "properties": props, "required": targets, "additionalProperties": false},
-		},
-		"required":             []string{"translations"},
-		"additionalProperties": false,
-	}
-	system := strings.Join(nonEmpty(
-		fmt.Sprintf("You translate a customer support message written in %s into each of these languages: %s. Respect any script or region subtag in each target tag (such as \"hi-Latn\" or \"pt-BR\").", source, strings.Join(targets, ", ")),
-		rules,
-		earlier,
-		glossaryHint(s.Glossary, text, targets),
-		"Reply with JSON only.",
-	), "\n\n")
-	var out fillResult
-	err = tr.llm.JSON(llm.WithSession(ctx, it.ConversationID), llm.Translation, llm.Target{
-		Tenant: tenant, Type: "timeline_item", ID: it.ID, Operation: "fill",
-		Meta: map[string]any{"source": source, "targets": targets},
-	}, llm.JSONRequest{
-		Messages:    []llm.Message{{Role: "system", Content: system}, {Role: "user", Content: text}},
-		SchemaName:  "fill_translation",
-		Schema:      schema,
-		NoReasoning: true,
-	}, &out)
-	if err != nil {
-		return nil, err
-	}
+
+	sessionCtx := llm.WithSession(ctx, it.ConversationID)
 	translations := map[string]string{}
-	for _, target := range targets {
-		if t := out.Translations[target]; t != "" && !lang.Same(source, target) {
-			translations[target] = t
-		}
+	var mu sync.Mutex
+	g, gctx := errgroup.WithContext(sessionCtx)
+	g.SetLimit(maxTargetConcurrency)
+	for _, target := range need {
+		g.Go(func() error {
+			resp, err := tr.llm.Translate(gctx, llm.Target{
+				Tenant: tenant, Type: "timeline_item", ID: it.ID, Operation: "fill",
+				Meta: map[string]any{"source": source, "target": target, "targets": targets},
+			}, llm.TranslateRequest{
+				Text:       []string{text},
+				SourceLang: source,
+				TargetLang: target,
+				Context:    earlier,
+				Terms:      glossaryTerms(s.Glossary, text, target),
+			})
+			if err != nil {
+				return err
+			}
+			if t := strings.TrimSpace(resp.Translations[0].Text); t != "" {
+				mu.Lock()
+				translations[target] = t
+				mu.Unlock()
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 	return translations, nil
 }
@@ -329,10 +365,12 @@ type TicketMetaTranslation struct {
 	Descriptions map[string]string `json:"descriptions"`
 }
 
-// TranslateTicketMeta 一次调用模型识别工单标题与描述的源语言，并将其翻译成 targets 中的每一种语言。
+// TranslateTicketMeta 识别工单标题与描述的源语言，并将其按批量文本翻译成 targets 中的每一种语言。
 // knownSource 非空时不重新识别语言，直接按已知源语言补译 targets。
 func (tr *Translator) TranslateTicketMeta(ctx context.Context, tenant, ticketID, title, description, knownSource string, targets []string) (*TicketMetaTranslation, error) {
-	if strings.TrimSpace(title) == "" && strings.TrimSpace(description) == "" {
+	trimmedTitle := strings.TrimSpace(title)
+	trimmedDesc := strings.TrimSpace(description)
+	if trimmedTitle == "" && trimmedDesc == "" {
 		return &TicketMetaTranslation{Language: conversation.Undetermined, Titles: map[string]string{}, Descriptions: map[string]string{}}, nil
 	}
 	if knownSource != "" && len(targets) == 0 {
@@ -342,72 +380,107 @@ func (tr *Translator) TranslateTicketMeta(ctx context.Context, tenant, ticketID,
 	if err != nil {
 		return nil, err
 	}
-	combined := strings.TrimSpace(title + "\n" + description)
-	properties := map[string]any{}
-	required := []string{}
-	var steps []string
-	if knownSource == "" {
-		properties["language"] = map[string]any{
-			"type":        "string",
-			"description": `BCP 47 tag of the ticket title and description (with script or region subtags such as "hi-Latn" or "pt-BR"), or "und" when it cannot be told`,
+
+	var texts []string
+	titleIdx, descIdx := -1, -1
+	if trimmedTitle != "" {
+		titleIdx = len(texts)
+		texts = append(texts, trimmedTitle)
+	}
+	if trimmedDesc != "" {
+		descIdx = len(texts)
+		texts = append(texts, trimmedDesc)
+	}
+	combined := strings.Join(texts, "\n")
+	sessionCtx := llm.WithSession(ctx, ticketID)
+
+	// 未知源语言且无目标语言：仅识别语言。
+	if knownSource == "" && len(targets) == 0 {
+		resp, err := tr.llm.Translate(sessionCtx, llm.Target{
+			Tenant: tenant, Type: "ticket", ID: ticketID, Operation: "ticket_meta",
+			Meta: map[string]any{"targets": targets},
+		}, llm.TranslateRequest{Text: texts})
+		if err != nil {
+			return nil, err
 		}
-		required = append(required, "language")
-		steps = append(steps,
-			`1. Identify the language of the ticket title and description as a BCP 47 tag (preserve script or regional variants such as "hi-Latn", "pt-BR", "zh-TW"; answer "und" if it cannot be determined).`)
+		return &TicketMetaTranslation{
+			Language:     detectLanguageFromItems(resp.Translations, combined),
+			Titles:       map[string]string{},
+			Descriptions: map[string]string{},
+		}, nil
 	}
-	if len(targets) > 0 {
-		titleProps := map[string]any{}
-		descProps := map[string]any{}
-		for _, target := range targets {
-			titleProps[target] = map[string]any{"type": "string", "description": "ticket title translated into " + target + `, or "" when unchanged or not needed`}
-			descProps[target] = map[string]any{"type": "string", "description": "ticket description translated into " + target + `, or "" when empty, unchanged, or not needed`}
-		}
-		properties["titles"] = map[string]any{"type": "object", "properties": titleProps, "required": targets, "additionalProperties": false}
-		properties["descriptions"] = map[string]any{"type": "object", "properties": descProps, "required": targets, "additionalProperties": false}
-		required = append(required, "titles", "descriptions")
-		steps = append(steps, fmt.Sprintf("2. Translate the ticket title and description into each of these languages: %s. Respect script and regional variants (such as \"hi-Latn\" or \"pt-BR\"). Return \"\" when a field is empty or already in that language.", strings.Join(targets, ", ")))
-	}
-	schema := map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
-	system := strings.Join(nonEmpty(
-		"You identify the language of a support ticket's title and description and translate them for multilingual team members and customers.",
-		strings.Join(steps, "\n"),
-		rules,
-		glossaryHint(s.Glossary, combined, targets),
-		"Reply with JSON only.",
-	), "\n\n")
-	userPayload, _ := json.Marshal(map[string]string{"title": title, "description": description})
-	var out TicketMetaTranslation
-	err = tr.llm.JSON(llm.WithSession(ctx, ticketID), llm.Translation, llm.Target{
-		Tenant: tenant, Type: "ticket", ID: ticketID, Operation: "ticket_meta",
-		Meta: map[string]any{"source": knownSource, "targets": targets},
-	}, llm.JSONRequest{
-		Messages:    []llm.Message{{Role: "system", Content: system}, {Role: "user", Content: string(userPayload)}},
-		SchemaName:  "ticket_meta_translation",
-		Schema:      schema,
-		NoReasoning: true,
-	}, &out)
-	if err != nil {
-		return nil, err
-	}
-	source := knownSource
-	if source == "" {
-		if out.Language == "" || strings.EqualFold(out.Language, conversation.Undetermined) {
-			return &TicketMetaTranslation{Language: conversation.Undetermined, Titles: map[string]string{}, Descriptions: map[string]string{}}, nil
-		}
-		source = withScript(out.Language, combined)
-	}
+
 	titles := map[string]string{}
 	descs := map[string]string{}
-	for _, target := range targets {
+	source := knownSource
+	remaining := targets
+
+	applyItems := func(target string, items []llm.TranslateItem) {
+		if lang.Same(source, target) {
+			return
+		}
+		if titleIdx >= 0 {
+			if v := strings.TrimSpace(items[titleIdx].Text); v != "" {
+				titles[target] = v
+			}
+		}
+		if descIdx >= 0 {
+			if v := strings.TrimSpace(items[descIdx].Text); v != "" {
+				descs[target] = v
+			}
+		}
+	}
+
+	// 未知源语言时，借首个目标语言在一次批量请求中同时识别源语言并翻译标题与描述。
+	if source == "" {
+		firstTarget := targets[0]
+		resp, err := tr.llm.Translate(sessionCtx, llm.Target{
+			Tenant: tenant, Type: "ticket", ID: ticketID, Operation: "ticket_meta",
+			Meta: map[string]any{"target": firstTarget, "targets": targets},
+		}, llm.TranslateRequest{
+			Text:       texts,
+			TargetLang: firstTarget,
+			Terms:      glossaryTerms(s.Glossary, combined, firstTarget),
+		})
+		if err != nil {
+			return nil, err
+		}
+		source = detectLanguageFromItems(resp.Translations, combined)
+		if source == conversation.Undetermined {
+			return &TicketMetaTranslation{Language: conversation.Undetermined, Titles: map[string]string{}, Descriptions: map[string]string{}}, nil
+		}
+		applyItems(firstTarget, resp.Translations)
+		remaining = targets[1:]
+	}
+
+	var mu sync.Mutex
+	g, gctx := errgroup.WithContext(sessionCtx)
+	g.SetLimit(maxTargetConcurrency)
+	for _, target := range remaining {
 		if lang.Same(source, target) {
 			continue
 		}
-		if v := strings.TrimSpace(out.Titles[target]); v != "" && strings.TrimSpace(title) != "" {
-			titles[target] = v
-		}
-		if v := strings.TrimSpace(out.Descriptions[target]); v != "" && strings.TrimSpace(description) != "" {
-			descs[target] = v
-		}
+		g.Go(func() error {
+			resp, err := tr.llm.Translate(gctx, llm.Target{
+				Tenant: tenant, Type: "ticket", ID: ticketID, Operation: "ticket_meta",
+				Meta: map[string]any{"source": source, "target": target, "targets": targets},
+			}, llm.TranslateRequest{
+				Text:       texts,
+				SourceLang: source,
+				TargetLang: target,
+				Terms:      glossaryTerms(s.Glossary, combined, target),
+			})
+			if err != nil {
+				return err
+			}
+			mu.Lock()
+			applyItems(target, resp.Translations)
+			mu.Unlock()
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 	return &TicketMetaTranslation{Language: source, Titles: titles, Descriptions: descs}, nil
 }
@@ -426,100 +499,85 @@ func (tr *Translator) TranslateNoteText(ctx context.Context, tenant, targetType,
 	if err != nil {
 		return "", nil, err
 	}
-	properties := map[string]any{}
-	required := []string{}
-	var steps []string
-	if knownSource == "" {
-		properties["language"] = map[string]any{
-			"type":        "string",
-			"description": `BCP 47 tag of the note text (preserve script/region subtags such as "hi-Latn" or "pt-BR"), or "und" when it cannot be told`,
+	sessionCtx := llm.WithSession(ctx, targetID)
+
+	if knownSource == "" && len(targets) == 0 {
+		resp, err := tr.llm.Translate(sessionCtx, llm.Target{
+			Tenant: tenant, Type: targetType, ID: targetID, Operation: "note_text",
+			Meta: map[string]any{"targets": targets},
+		}, llm.TranslateRequest{Text: []string{trimmed}})
+		if err != nil {
+			return "", nil, err
 		}
-		required = append(required, "language")
-		steps = append(steps, `1. Identify the language of the note as a BCP 47 tag (preserve script/region subtags such as "hi-Latn", "pt-BR", "zh-TW"; answer "und" if undetermined).`)
+		return detectLanguageFromItems(resp.Translations, trimmed), map[string]string{}, nil
 	}
-	if len(targets) > 0 {
-		props := map[string]any{}
-		for _, target := range targets {
-			props[target] = map[string]any{"type": "string", "description": "the note translated into " + target + `, or "" when it needs no translation`}
-		}
-		properties["translations"] = map[string]any{"type": "object", "properties": props, "required": targets, "additionalProperties": false}
-		required = append(required, "translations")
-		steps = append(steps, "2. Translate the note into each of these languages: "+strings.Join(targets, ", ")+`. Return "" when already in that language or "und".`)
-	}
-	schema := map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
-	system := strings.Join(nonEmpty(
-		"You identify the language of internal customer notes and translate them for multilingual team members.",
-		strings.Join(steps, "\n"),
-		rules,
-		glossaryHint(s.Glossary, trimmed, targets),
-		"Reply with JSON only.",
-	), "\n\n")
-	var out incoming
-	err = tr.llm.JSON(llm.WithSession(ctx, targetID), llm.Translation, llm.Target{
-		Tenant: tenant, Type: targetType, ID: targetID, Operation: "note_text",
-		Meta: map[string]any{"source": knownSource, "targets": targets},
-	}, llm.JSONRequest{
-		Messages:    []llm.Message{{Role: "system", Content: system}, {Role: "user", Content: trimmed}},
-		SchemaName:  "note_translation",
-		Schema:      schema,
-		NoReasoning: true,
-	}, &out)
-	if err != nil {
-		return "", nil, err
-	}
+
+	translations := map[string]string{}
 	source := knownSource
+	remaining := targets
+
 	if source == "" {
-		if out.Language == "" || strings.EqualFold(out.Language, conversation.Undetermined) {
+		firstTarget := targets[0]
+		resp, err := tr.llm.Translate(sessionCtx, llm.Target{
+			Tenant: tenant, Type: targetType, ID: targetID, Operation: "note_text",
+			Meta: map[string]any{"target": firstTarget, "targets": targets},
+		}, llm.TranslateRequest{
+			Text:       []string{trimmed},
+			TargetLang: firstTarget,
+			Terms:      glossaryTerms(s.Glossary, trimmed, firstTarget),
+		})
+		if err != nil {
+			return "", nil, err
+		}
+		source = detectLanguageFromItems(resp.Translations, trimmed)
+		if source == conversation.Undetermined {
 			return conversation.Undetermined, map[string]string{}, nil
 		}
-		source = withScript(out.Language, trimmed)
-	}
-	translations := map[string]string{}
-	for _, target := range targets {
-		if v := strings.TrimSpace(out.Translations[target]); v != "" && !lang.Same(source, target) {
-			translations[target] = v
+		if !lang.Same(source, firstTarget) {
+			if v := strings.TrimSpace(resp.Translations[0].Text); v != "" {
+				translations[firstTarget] = v
+			}
 		}
+		remaining = targets[1:]
+	}
+
+	var mu sync.Mutex
+	g, gctx := errgroup.WithContext(sessionCtx)
+	g.SetLimit(maxTargetConcurrency)
+	for _, target := range remaining {
+		if lang.Same(source, target) {
+			continue
+		}
+		g.Go(func() error {
+			resp, err := tr.llm.Translate(gctx, llm.Target{
+				Tenant: tenant, Type: targetType, ID: targetID, Operation: "note_text",
+				Meta: map[string]any{"source": source, "target": target, "targets": targets},
+			}, llm.TranslateRequest{
+				Text:       []string{trimmed},
+				SourceLang: source,
+				TargetLang: target,
+				Terms:      glossaryTerms(s.Glossary, trimmed, target),
+			})
+			if err != nil {
+				return err
+			}
+			if v := strings.TrimSpace(resp.Translations[0].Text); v != "" {
+				mu.Lock()
+				translations[target] = v
+				mu.Unlock()
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return "", nil, err
 	}
 	return source, translations, nil
 }
 
-// replyResult 是回复翻译时模型的回答：同时判断文本本身是否已经属于目标语言。
-type replyResult struct {
-	Needed      *bool  `json:"needed,omitempty"`
-	Translation string `json:"translation"`
-}
-
-// translated 是只要一段译文时模型的回答（如盲回译）。
-type translated struct {
-	Translation string `json:"translation"`
-}
-
-// translationSchema 返回只要一段译文的 JSON schema，description 说明译文是什么。
-func translationSchema(description string) map[string]any {
-	return map[string]any{
-		"type":                 "object",
-		"properties":           map[string]any{"translation": map[string]any{"type": "string", "description": description}},
-		"required":             []string{"translation"},
-		"additionalProperties": false,
-	}
-}
-
-// replyTranslationSchema 返回回复翻译的 JSON schema：包含是否需要翻译与译文。
-func replyTranslationSchema(to string) map[string]any {
-	return map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"needed":      map[string]any{"type": "boolean", "description": "false if the message is already written in " + to + " or needs no translation (such as numbers, codes, or emoji); true otherwise"},
-			"translation": map[string]any{"type": "string", "description": "the message in " + to + "; when needed is false, return the original text unchanged"},
-		},
-		"required":             []string{"needed", "translation"},
-		"additionalProperties": false,
-	}
-}
-
 // ReplyText 把成员在工作区 tenant 的会话 conversationID 中写的文字 text 翻译成目标语言 to（不做盲回译）：
-// 按文本自身的真实语言判断，不强行假设作者只用偏好语言 from 打字；若文本本身已是 to 或无需翻译，返回 needed=false 与原文。
-// 按工作区的语气（可由 toneOverride 单次覆盖）和术语表，带上会话最近的几条消息作参考。模型没有配置时返回 llm.ErrNotConfigured。
+// 由统一翻译网关按文本真实语言识别并翻译（将 from 作为 speaker_hint 先验）；若文本为语言中性或已属于目标语言 to，返回 needed=false 与原文。
+// 语气按「单次覆盖 -> 商务渠道覆写 -> 工作区商务默认 -> 工作区通用语气」解析并映射为 formality，附带术语表与会话上下文。
 func (tr *Translator) ReplyText(ctx context.Context, tenant, conversationID, text, from, to string, toneOverride ...Tone) (string, bool, error) {
 	s, err := tr.settings.Tenant(tenant).Get(ctx)
 	if err != nil {
@@ -529,7 +587,7 @@ func (tr *Translator) ReplyText(ctx context.Context, tenant, conversationID, tex
 	if len(toneOverride) > 0 && toneOverride[0] != "" {
 		chosenTone = toneOverride[0]
 	} else {
-		// 个人商务渠道按「渠道覆写 -> 工作区商务默认语气 -> 工作区通用语气」逐级回退
+		// 个人商务渠道按「渠道覆写 -> 工作区商务默认语气 -> 工作区通用语气」逐级回退。
 		bp, isBiz, err := tr.businessPolicyFor(ctx, tenant, conversationID)
 		if err != nil {
 			return "", false, err
@@ -548,50 +606,40 @@ func (tr *Translator) ReplyText(ctx context.Context, tenant, conversationID, tex
 			}
 		}
 	}
-	tone := toneHint[chosenTone]
-	if tone == "" {
-		tone = toneHint[Neutral]
-	}
 	earlier, err := tr.history(ctx, tenant, conversationID, 0)
 	if err != nil {
 		return "", false, err
 	}
 	replyTarget := llm.Target{
 		Tenant: tenant, Type: "conversation", ID: conversationID, Operation: "reply",
-		Meta: map[string]any{"from": from, "to": to},
+		Meta: map[string]any{"from": from, "to": to, "tone": string(chosenTone)},
 	}
 
-	system := strings.Join(nonEmpty(
-		"You help a team member communicate with recipients in their language.",
-		fmt.Sprintf(`Detect the actual language of the message and translate it into %s. Do not assume the message is written in %s. When %s has a script or regional subtag (for example "hi-Latn" or "pt-BR"), write in that script and regional style.`, to, from, to),
-		fmt.Sprintf(`If the message is already written in %s, or contains only language-neutral text (order numbers, codes, URLs, emoji), set needed to false and return the original text unchanged.`, to),
-		tone,
-		rules,
-		glossaryHint(s.Glossary, text, []string{to}),
-		earlier,
-		"Reply with JSON only.",
-	), "\n\n")
-	var out replyResult
-	err = tr.llm.JSON(llm.WithSession(ctx, conversationID), llm.Translation, replyTarget, llm.JSONRequest{
-		Messages:    []llm.Message{{Role: "system", Content: system}, {Role: "user", Content: text}},
-		SchemaName:  "reply_translation",
-		Schema:      replyTranslationSchema(to),
-		NoReasoning: true,
-	}, &out)
+	resp, err := tr.llm.Translate(llm.WithSession(ctx, conversationID), replyTarget, llm.TranslateRequest{
+		Text:        []string{text},
+		TargetLang:  to,
+		Context:     earlier,
+		Formality:   toneToFormality(chosenTone),
+		Terms:       glossaryTerms(s.Glossary, text, to),
+		SpeakerHint: from,
+	})
 	if err != nil {
 		return "", false, err
 	}
-	if out.Needed != nil && !*out.Needed {
+	item := resp.Translations[0]
+	detected := detectLanguageFromItems(resp.Translations, text)
+	if detected == conversation.Undetermined || lang.Same(detected, to) {
 		return text, false, nil
 	}
-	if strings.TrimSpace(out.Translation) == "" {
+	if strings.TrimSpace(item.Text) == "" || strings.TrimSpace(item.Text) == strings.TrimSpace(text) {
 		return text, false, nil
 	}
-	return out.Translation, true, nil
+	return item.Text, true, nil
 }
 
 // Reply 把成员在工作区 tenant 的会话 conversationID 中写的文字 text 翻译成 to，并把译文盲回译为成员语言 from 供其核对。
-// 若文本本身已是 to（needed=false），直接返回原文且跳过盲回译。
+// 盲回译使用 literal=true 且不传会话上下文，显式携带 source_lang=to、target_lang=from 以直达专用翻译通道。
+// 若文本本身已是 to 或无需翻译（needed=false），直接返回原文且跳过盲回译。
 func (tr *Translator) Reply(ctx context.Context, tenant, conversationID, text, from, to string, toneOverride ...Tone) (translation, back string, needed bool, err error) {
 	translatedText, needed, err := tr.ReplyText(ctx, tenant, conversationID, text, from, to, toneOverride...)
 	if err != nil {
@@ -604,32 +652,24 @@ func (tr *Translator) Reply(ctx context.Context, tenant, conversationID, text, f
 		return translatedText, "", true, nil
 	}
 
-	// 盲回译：只给译文，逐字译回成员的沟通语言 from
-	system := strings.Join([]string{
-		fmt.Sprintf("Translate this message from %s into %s literally, so that a reader can check exactly what it says. "+
-			"Keep its meaning, tone and details as they are; do not improve, correct or explain it.", to, from),
-		"Keep order numbers, amounts, prices, phone numbers, URLs, email addresses, codes and emoji exactly as written.",
-		"Reply with JSON only.",
-	}, "\n\n")
 	backTarget := llm.Target{
 		Tenant: tenant, Type: "conversation", ID: conversationID, Operation: "back_translate",
 		Meta: map[string]any{"from": to, "to": from},
 	}
-	var backOut translated
-	err = tr.llm.JSON(llm.WithSession(ctx, conversationID), llm.Translation, backTarget, llm.JSONRequest{
-		Messages:    []llm.Message{{Role: "system", Content: system}, {Role: "user", Content: translatedText}},
-		SchemaName:  "back_translation",
-		Schema:      translationSchema("the message translated back into " + from),
-		NoReasoning: true,
-	}, &backOut)
+	backResp, err := tr.llm.Translate(llm.WithSession(ctx, conversationID), backTarget, llm.TranslateRequest{
+		Text:       []string{translatedText},
+		SourceLang: to,
+		TargetLang: from,
+		Literal:    true,
+	})
 	if err != nil {
 		return "", "", false, err
 	}
-	return translatedText, backOut.Translation, true, nil
+	return translatedText, backResp.Translations[0].Text, true, nil
 }
 
-// TranslateFields 将工作区 tenant 的一组命名短文本字段（如渠道标题、问候语、名片简介、快捷话题）从 source 一次翻译为 targets 中的每一种语言。
-// 复用工作区的翻译语气与术语表；模型未配置时返回 llm.ErrNotConfigured。
+// TranslateFields 将工作区 tenant 的一组命名短文本字段（如渠道标题、问候语、名片简介、快捷话题）从 source 批量翻译为 targets 中的每一种语言。
+// 每个目标语言通过 /v1/translate 的文本数组一次批量完成，复用工作区的翻译语气与术语表；模型未配置时返回 llm.ErrNotConfigured。
 func (tr *Translator) TranslateFields(ctx context.Context, tenant, targetType, targetID, source string, targets []string, fields map[string]string) (map[string]map[string]string, error) {
 	enabled, err := tr.EnabledFor(ctx, tenant)
 	if err != nil {
@@ -641,98 +681,73 @@ func (tr *Translator) TranslateFields(ctx context.Context, tenant, targetType, t
 	if len(targets) == 0 || len(fields) == 0 {
 		return map[string]map[string]string{}, nil
 	}
+	need := make([]string, 0, len(targets))
+	for _, target := range targets {
+		if !lang.Same(source, target) {
+			need = append(need, target)
+		}
+	}
+	if len(need) == 0 {
+		return map[string]map[string]string{}, nil
+	}
 	s, err := tr.settings.Tenant(tenant).Get(ctx)
 	if err != nil {
 		return nil, err
 	}
+
 	keys := make([]string, 0, len(fields))
-	var combinedParts []string
 	for k, v := range fields {
-		trimmed := strings.TrimSpace(v)
-		if trimmed == "" {
-			continue
+		if strings.TrimSpace(v) != "" {
+			keys = append(keys, k)
 		}
-		keys = append(keys, k)
-		combinedParts = append(combinedParts, trimmed)
 	}
 	if len(keys) == 0 {
 		return map[string]map[string]string{}, nil
 	}
 	slices.Sort(keys)
+	texts := make([]string, len(keys))
+	for i, k := range keys {
+		texts[i] = strings.TrimSpace(fields[k])
+	}
+	combined := strings.Join(texts, "\n")
+	formality := toneToFormality(s.Tone)
 
-	fieldProps := map[string]any{}
-	for _, k := range keys {
-		fieldProps[k] = map[string]any{"type": "string"}
+	res := make(map[string]map[string]string, len(need))
+	var mu sync.Mutex
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(maxTargetConcurrency)
+	for _, target := range need {
+		g.Go(func() error {
+			resp, err := tr.llm.Translate(gctx, llm.Target{
+				Tenant: tenant, Type: targetType, ID: targetID, Operation: "translate_fields",
+				Meta: map[string]any{"source": source, "target": target, "targets": targets, "fields": keys},
+			}, llm.TranslateRequest{
+				Text:         texts,
+				SourceLang:   source,
+				TargetLang:   target,
+				Formality:    formality,
+				Terms:        glossaryTerms(s.Glossary, combined, target),
+				Instructions: "Localize concise, natural customer-facing chat widget copy (titles, greetings, away messages, bio and quick starter prompts).",
+			})
+			if err != nil {
+				return err
+			}
+			translated := make(map[string]string, len(keys))
+			for i, k := range keys {
+				if v := strings.TrimSpace(resp.Translations[i].Text); v != "" {
+					translated[k] = v
+				}
+			}
+			if len(translated) > 0 {
+				mu.Lock()
+				res[target] = translated
+				mu.Unlock()
+			}
+			return nil
+		})
 	}
-	langProps := map[string]any{}
-	for _, target := range targets {
-		langProps[target] = map[string]any{
-			"type":                 "object",
-			"description":          "all fields translated into " + target,
-			"properties":           fieldProps,
-			"required":             keys,
-			"additionalProperties": false,
-		}
-	}
-	schema := map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"translations": map[string]any{
-				"type":                 "object",
-				"properties":           langProps,
-				"required":             targets,
-				"additionalProperties": false,
-			},
-		},
-		"required":             []string{"translations"},
-		"additionalProperties": false,
-	}
-	system := strings.Join(nonEmpty(
-		fmt.Sprintf("You localize customer-facing chat widget copy (window titles, greetings, away messages, bio and quick starter prompts) written in %s into each of these target languages: %s. Respect every script or region subtag (such as \"hi-Latn\" for Hinglish written in Latin script, \"hi\" for Hindi in Devanagari, \"zh-TW\" for Traditional Chinese, \"zh-CN\" for Simplified Chinese).", source, strings.Join(targets, ", ")),
-		rules,
-		toneHint[s.Tone],
-		glossaryHint(s.Glossary, strings.Join(combinedParts, "\n"), targets),
-		"Keep each translation natural, concise, and appropriate for a customer-facing chat widget. Reply with JSON only.",
-	), "\n\n")
-	payloadFields := make(map[string]string, len(keys))
-	for _, k := range keys {
-		payloadFields[k] = strings.TrimSpace(fields[k])
-	}
-	userPayload, _ := json.Marshal(payloadFields)
-	var out struct {
-		Translations map[string]map[string]string `json:"translations"`
-	}
-	err = tr.llm.JSON(ctx, llm.Translation, llm.Target{
-		Tenant: tenant, Type: targetType, ID: targetID, Operation: "translate_fields",
-		Meta: map[string]any{"source": source, "targets": targets, "fields": keys},
-	}, llm.JSONRequest{
-		Messages:    []llm.Message{{Role: "system", Content: system}, {Role: "user", Content: string(userPayload)}},
-		SchemaName:  "channel_copy_translation",
-		Schema:      schema,
-		NoReasoning: true,
-	}, &out)
-	if err != nil {
+	if err := g.Wait(); err != nil {
 		return nil, err
 	}
-	res := make(map[string]map[string]string, len(targets))
-	for _, target := range targets {
-		if lang.Same(source, target) {
-			continue
-		}
-		if m := out.Translations[target]; len(m) > 0 {
-			res[target] = m
-		}
-	}
 	return res, nil
-}
-
-// nonEmpty 返回 parts 中不为空的那些。
-func nonEmpty(parts ...string) []string {
-	out := parts[:0]
-	for _, p := range parts {
-		if p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
 }
