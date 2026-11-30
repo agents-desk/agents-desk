@@ -191,12 +191,35 @@ type Manager struct {
 	botCommands   map[string]botCommandsCacheEntry
 }
 
+// ManagerOption 配置 Telegram 个人号管理器的可选运行依赖。
+type ManagerOption func(*Manager)
+
+// WithLocker 绑定分布式锁，多实例部署时保证每个 Telegram 个人号只由单个实例持有 MTProto 长连接。
+func WithLocker(l *lock.Locker) ManagerOption {
+	return func(m *Manager) { m.locker = l }
+}
+
+// WithNATS 绑定 NATS 连接，用于跨实例转发个人号 RPC、控制信号与交互式登录请求。
+func WithNATS(nc *nats.Conn) ManagerOption {
+	return func(m *Manager) { m.nc = nc }
+}
+
+// WithHub 绑定实时广播中心，供 Telegram 官方客户端静音状态实时同步后刷新成员多端红标。
+func WithHub(h *broadcast.Hub) ManagerOption {
+	return func(m *Manager) { m.hub = h }
+}
+
+// WithPolicyChecker 绑定工作区商务策略与配额校验函数。
+func WithPolicyChecker(fn func(ctx context.Context, sub identity.Subject, isReconnect bool) error) ManagerOption {
+	return func(m *Manager) { m.checkQuota = fn }
+}
+
 // NewManager 返回 Telegram 个人号管理器；backend 为空时使用纯 Go GotdBackend。
-func NewManager(db *bun.DB, c *crypt.Crypt, files *filesystem.Service, tgCreds *settings.Group[Credentials], backend Backend) *Manager {
+func NewManager(db *bun.DB, c *crypt.Crypt, files *filesystem.Service, tgCreds *settings.Group[Credentials], backend Backend, opts ...ManagerOption) *Manager {
 	if backend == nil {
 		backend = NewGotdBackend()
 	}
-	return &Manager{
+	m := &Manager{
 		db:          db,
 		crypt:       c,
 		files:       files,
@@ -206,6 +229,12 @@ func NewManager(db *bun.DB, c *crypt.Crypt, files *filesystem.Service, tgCreds *
 		runners:     map[string]*accountRunner{},
 		botCommands: map[string]botCommandsCacheEntry{},
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(m)
+		}
+	}
+	return m
 }
 
 var _ channel.Runner = (*Manager)(nil)
