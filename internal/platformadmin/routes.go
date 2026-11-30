@@ -23,10 +23,20 @@ import (
 func RegisterRoutes(api *rest.API, requireAdmin func(*huma.Operation), db *bun.DB, logins *login.Realm, tokens *apitoken.Store, files *filesystem.Service, maxUpload filesystem.ByteSize, lifetime time.Duration) {
 	s := NewSession(db, logins, tokens, files, lifetime)
 
-	op := huma.Operation{OperationID: "auth-login", Method: http.MethodPost, Path: "/auth/login", Summary: "用邮箱和密码登录", DefaultStatus: http.StatusNoContent}
+	op := huma.Operation{OperationID: "auth-login", Method: http.MethodPost, Path: "/auth/login", Summary: "用邮箱和密码登录"}
 	rest.Public()(&op)
 	rest.SameOrigin(api)(&op) // 只接受本站页面的登录，防止登录 CSRF
 	rest.Register(api, op, s.Login)
+
+	op = huma.Operation{OperationID: "auth-login-two-factor", Method: http.MethodPost, Path: "/auth/login/two-factor", Summary: "提交两步认证动态码或恢复码完成登录", DefaultStatus: http.StatusNoContent}
+	rest.Public()(&op)
+	rest.SameOrigin(api)(&op)
+	rest.Register(api, op, s.LoginTwoFactor)
+
+	op = huma.Operation{OperationID: "auth-login-enroll-two-factor", Method: http.MethodPost, Path: "/auth/login/enroll-two-factor", Summary: "确认首次强制绑定两步认证并完成登录"}
+	rest.Public()(&op)
+	rest.SameOrigin(api)(&op)
+	rest.Register(api, op, s.LoginEnrollTwoFactor)
 
 	op = huma.Operation{OperationID: "auth-logout", Method: http.MethodPost, Path: "/auth/logout", Summary: "退出登录", DefaultStatus: http.StatusNoContent}
 	requireAdmin(&op)
@@ -56,6 +66,8 @@ func RegisterRoutes(api *rest.API, requireAdmin func(*huma.Operation), db *bun.D
 	requireAdmin(&op)
 	rest.Register(api, op, account.NewChangePassword(db, logins, tokens).HTTP)
 
+	account.RegisterTwoFactorRoutes(api, requireAdmin, requireAdmin, db, logins, tokens)
+
 	fileapi.Register(api, requireAdmin, files, maxUpload)
 }
 
@@ -76,6 +88,7 @@ func RegisterManageRoutes(api *rest.API, requireManage func(*huma.Operation), db
 	rest.Register(api, route("admin-update", http.MethodPut, "/admins/{id}", "修改平台管理员"), NewUpdate(db, logins).HTTP)
 	rest.Register(api, route("admin-disable", http.MethodPost, "/admins/{id}/disable", "停用平台管理员"), NewDisable(db, logins, creds...).HTTP)
 	rest.Register(api, route("admin-enable", http.MethodPost, "/admins/{id}/enable", "启用平台管理员"), NewEnable(db, logins).HTTP)
+	rest.Register(api, route("admin-reset-two-factor", http.MethodPost, "/admins/{id}/reset-two-factor", "重置平台管理员两步认证"), NewResetTwoFactor(db, logins, creds...).HTTP)
 
 	api.Resource(rest.Resource{
 		Name:       "admin",
@@ -83,10 +96,11 @@ func RegisterManageRoutes(api *rest.API, requireManage func(*huma.Operation), db
 		Get:        "admin-get",
 		Create:     "admin-create",
 		Update:     "admin-update",
-		Columns:    []string{"name", "email", "status", "created_at"},
+		Columns:    []string{"name", "email", "status", "two_factor_enabled", "created_at"},
 		Filters:    []string{"name", "status"},
 		CreateForm: []string{"name", "email", "password"},
 		Actions: []rest.Action{
+			{Name: "reset-two-factor", Operation: "admin-reset-two-factor", Confirm: true, Danger: true, When: map[string][]string{"two_factor_enabled": {"true"}, "self": {"false"}}},
 			{Name: "disable", Operation: "admin-disable", Confirm: true, Danger: true, When: map[string][]string{"status": {string(Active)}, "self": {"false"}}},
 			{Name: "enable", Operation: "admin-enable", Confirm: true, When: map[string][]string{"status": {string(Disabled)}}},
 		},

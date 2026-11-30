@@ -33,7 +33,7 @@ func TestRoles(t *testing.T) {
 	login := func(email string) *http.Cookie {
 		t.Helper()
 		r := call(h, "POST", "/api/auth/login", `{"email":"`+email+`","password":"password"}`, nil)
-		if r.status != http.StatusNoContent {
+		if r.status != http.StatusOK {
 			t.Fatalf("登录 %s：%d %s", email, r.status, r.body)
 		}
 		return r.cookie

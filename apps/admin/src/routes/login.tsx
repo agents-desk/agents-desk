@@ -11,8 +11,10 @@ import {
   LanguageMenu,
   type LanguageOption,
   LoginForm,
+  type LoginFormStep,
   loginSearch,
   redirectIfSignedIn,
+  type TwoFactorLoginResult,
   useFavicon,
   useLanguage,
   useT,
@@ -41,8 +43,20 @@ function Login() {
   const site = useQuery(kit.queries.site.get()) // 平台名称与 Logo 来自系统设置，免登录读取
   useFavicon(site.data?.logo_url || undefined)
   const [forgot, setForgot] = useState(false)
+  const [loginStep, setLoginStep] = useState<LoginFormStep>("credentials")
+  const [challenge, setChallenge] = useState<TwoFactorLoginResult | null>(null)
   // 在桌面端（Electron 等宿主）中，用户在系统浏览器中登录；在网页中用邮箱和密码登录。
   const desktop = host()
+  const title = forgot
+    ? t("login.forgot_title")
+    : loginStep === "two_factor"
+      ? t("login.two_factor_title")
+      : loginStep === "enroll"
+        ? t("login.enroll_title")
+        : loginStep === "recovery_codes"
+          ? t("login.recovery_codes_title")
+          : t("login.title")
+  const description = forgot || loginStep !== "credentials" ? undefined : t("login.description")
   return (
     <Box pos="relative">
       <Group pos="fixed" top={14} right={20} gap="xs" wrap="nowrap" style={{ zIndex: 20 }}>
@@ -53,8 +67,8 @@ function Login() {
       <CenteredAuthLayout
         logo={brandLogo(site.data?.logo_url, site.data?.site_name, 32)}
         brand={site.data?.site_name ?? ""}
-        title={forgot ? t("login.forgot_title") : t("login.title")}
-        description={forgot ? undefined : t("login.description")}
+        title={title}
+        description={description}
       >
         {desktop ? (
           <BrowserSignIn signIn={desktop.auth.signIn} redirect={redirectTarget} />
@@ -69,6 +83,11 @@ function Login() {
           <>
             <LoginForm
               login={login}
+              verifyTwoFactor={api.auth.loginTwoFactor}
+              completeEnroll={api.auth.loginEnrollTwoFactor}
+              challenge={challenge}
+              onStepChange={setLoginStep}
+              onResetChallenge={() => setChallenge(null)}
               redirect={redirectTarget}
               submitSize="md"
               forgot={
@@ -78,9 +97,10 @@ function Login() {
               }
             />
             {/* 只在开发环境中：构建时整段连同测试账号一起去掉 */}
-            {import.meta.env.DEV && (
+            {import.meta.env.DEV && loginStep === "credentials" && (
               <DevSignIn
                 login={login}
+                onChallenge={setChallenge}
                 email="admin@example.com"
                 password="password"
                 redirect={redirectTarget}

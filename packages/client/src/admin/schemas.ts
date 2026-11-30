@@ -175,6 +175,16 @@ export const schemas = {
         "$ref": "#/components/schemas/PlatformadminLoginInputBody"
       },
     },
+    loginEnrollTwoFactor: {
+      body: {
+        "$ref": "#/components/schemas/AccountEnrollTwoFactorInputBody"
+      },
+    },
+    loginTwoFactor: {
+      body: {
+        "$ref": "#/components/schemas/AccountTwoFactorLoginInputBody"
+      },
+    },
     passwordChange: {
       body: {
         "$ref": "#/components/schemas/AccountPasswordChange"
@@ -183,6 +193,31 @@ export const schemas = {
     profileUpdate: {
       body: {
         "$ref": "#/components/schemas/AccountProfileChanges"
+      },
+    },
+    twoFactorConfirm: {
+      body: {
+        "$ref": "#/components/schemas/AccountTwoFactorCodeInputBody"
+      },
+    },
+    twoFactorDisable: {
+      body: {
+        "$ref": "#/components/schemas/AccountTwoFactorPasswordInputBody"
+      },
+    },
+    twoFactorRecoveryCodes: {
+      body: {
+        "$ref": "#/components/schemas/AccountTwoFactorPasswordInputBody"
+      },
+    },
+    twoFactorRotateConfirm: {
+      body: {
+        "$ref": "#/components/schemas/AccountTwoFactorRotateConfirmInputBody"
+      },
+    },
+    twoFactorRotateStart: {
+      body: {
+        "$ref": "#/components/schemas/AccountTwoFactorPasswordInputBody"
       },
     },
   },
@@ -430,6 +465,26 @@ export const schemas = {
 
 /** schemas 中 $ref 引用的命名类型，键是 OpenAPI 中的名称。 */
 export const components = {
+  AccountEnrollTwoFactorInputBody: {
+    "additionalProperties": false,
+    "properties": {
+      "code": {
+        "maxLength": 16,
+        "minLength": 1,
+        "type": "string"
+      },
+      "enroll": {
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "enroll",
+      "code"
+    ],
+    "type": "object"
+  },
   AccountForgotPasswordInputBody: {
     "additionalProperties": false,
     "properties": {
@@ -505,6 +560,74 @@ export const components = {
       "request_id",
       "code",
       "password"
+    ],
+    "type": "object"
+  },
+  AccountTwoFactorCodeInputBody: {
+    "additionalProperties": false,
+    "properties": {
+      "code": {
+        "maxLength": 16,
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "code"
+    ],
+    "type": "object"
+  },
+  AccountTwoFactorLoginInputBody: {
+    "additionalProperties": false,
+    "properties": {
+      "code": {
+        "maxLength": 32,
+        "minLength": 1,
+        "type": "string"
+      },
+      "pending": {
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "pending",
+      "code"
+    ],
+    "type": "object"
+  },
+  AccountTwoFactorPasswordInputBody: {
+    "additionalProperties": false,
+    "properties": {
+      "current_password": {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "current_password"
+    ],
+    "type": "object"
+  },
+  AccountTwoFactorRotateConfirmInputBody: {
+    "additionalProperties": false,
+    "properties": {
+      "code": {
+        "maxLength": 16,
+        "minLength": 1,
+        "type": "string"
+      },
+      "token": {
+        "maxLength": 256,
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "token",
+      "code"
     ],
     "type": "object"
   },
@@ -963,6 +1086,12 @@ export const components = {
         "maxLength": 36,
         "type": "string"
       },
+      "require_admin_two_factor": {
+        "type": "boolean"
+      },
+      "require_member_two_factor": {
+        "type": "boolean"
+      },
       "site_name": {
         "maxLength": 60,
         "minLength": 1,
@@ -977,7 +1106,9 @@ export const components = {
       "site_name",
       "logo_file_id",
       "support_email",
-      "default_language"
+      "default_language",
+      "require_admin_two_factor",
+      "require_member_two_factor"
     ],
     "type": "object"
   },

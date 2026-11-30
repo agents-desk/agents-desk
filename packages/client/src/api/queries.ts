@@ -40,10 +40,22 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "auth"),
       }),
+      /** POST /auth/login/enroll-two-factor */
+      loginEnrollTwoFactor: () => ({
+        mutationFn: (variables: Parameters<Client["auth"]["loginEnrollTwoFactor"]>[0]) => client.auth.loginEnrollTwoFactor(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "auth"),
+      }),
       /** GET /me/login-logs */
       loginLogs: (...args: Parameters<Client["auth"]["loginLogs"]>) => ({
         queryKey: key("auth", "loginLogs", ...args),
         queryFn: () => client.auth.loginLogs(...args),
+      }),
+      /** POST /auth/login/two-factor */
+      loginTwoFactor: () => ({
+        mutationFn: (variables: Parameters<Client["auth"]["loginTwoFactor"]>[0]) => client.auth.loginTwoFactor(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "auth"),
       }),
       /** POST /auth/logout */
       logout: () => ({
@@ -91,6 +103,47 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         mutationFn: (variables: Parameters<Client["auth"]["profileUpdate"]>[0]) => client.auth.profileUpdate(variables),
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "auth"),
+      }),
+      /** POST /me/two-factor/confirm */
+      twoFactorConfirm: () => ({
+        mutationFn: (variables: Parameters<Client["auth"]["twoFactorConfirm"]>[0]) => client.auth.twoFactorConfirm(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "auth"),
+      }),
+      /** POST /me/two-factor/disable */
+      twoFactorDisable: () => ({
+        mutationFn: (variables: Parameters<Client["auth"]["twoFactorDisable"]>[0]) => client.auth.twoFactorDisable(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "auth"),
+      }),
+      /** POST /me/two-factor/recovery-codes */
+      twoFactorRecoveryCodes: () => ({
+        mutationFn: (variables: Parameters<Client["auth"]["twoFactorRecoveryCodes"]>[0]) => client.auth.twoFactorRecoveryCodes(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "auth"),
+      }),
+      /** POST /me/two-factor/rotate/confirm */
+      twoFactorRotateConfirm: () => ({
+        mutationFn: (variables: Parameters<Client["auth"]["twoFactorRotateConfirm"]>[0]) => client.auth.twoFactorRotateConfirm(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "auth"),
+      }),
+      /** POST /me/two-factor/rotate/start */
+      twoFactorRotateStart: () => ({
+        mutationFn: (variables: Parameters<Client["auth"]["twoFactorRotateStart"]>[0]) => client.auth.twoFactorRotateStart(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "auth"),
+      }),
+      /** POST /me/two-factor/setup */
+      twoFactorSetup: () => ({
+        mutationFn: () => client.auth.twoFactorSetup(),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "auth"),
+      }),
+      /** GET /me/two-factor */
+      twoFactorStatus: (...args: Parameters<Client["auth"]["twoFactorStatus"]>) => ({
+        queryKey: key("auth", "twoFactorStatus", ...args),
+        queryFn: () => client.auth.twoFactorStatus(...args),
       }),
     },
     file: {

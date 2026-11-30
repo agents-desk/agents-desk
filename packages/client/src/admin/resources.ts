@@ -27,6 +27,7 @@ export const resources = {
       { name: "name", type: "string", required: true },
       { name: "email", type: "string", required: true },
       { name: "status", type: "string", enum: "PlatformAdminStatus", required: true },
+      { name: "two_factor_enabled", type: "boolean", required: true },
       { name: "created_at", type: "string", format: "date-time", required: true },
     ],
     filters: [
@@ -42,19 +43,20 @@ export const resources = {
       { name: "name", type: "string", required: true },
     ],
     actions: [
+      { name: "reset-two-factor", operation: ["admin", "resetTwoFactor"], permissions: ["platform-admins:manage"], confirm: true, danger: true, when: { "self": ["false"], "two_factor_enabled": ["true"] } },
       { name: "disable", operation: ["admin", "disable"], permissions: ["platform-admins:manage"], confirm: true, danger: true, when: { "self": ["false"], "status": ["active"] } },
       { name: "enable", operation: ["admin", "enable"], permissions: ["platform-admins:manage"], confirm: true, danger: false, when: { "status": ["disabled"] } },
     ],
     labels: {
       "en": {
         title: "Platform admins",
-        fields: { name: "Name", email: "Email", status: "Status", created_at: "Created", password: "Initial password" },
-        actions: { disable: "Disable", enable: "Enable" },
+        fields: { name: "Name", email: "Email", status: "Status", two_factor_enabled: "2FA", created_at: "Created", password: "Initial password" },
+        actions: { "reset-two-factor": "Reset 2FA", disable: "Disable", enable: "Enable" },
       },
       "zh-CN": {
         title: "平台管理员",
-        fields: { name: "名字", email: "邮箱", status: "状态", created_at: "创建时间", password: "初始密码" },
-        actions: { disable: "停用", enable: "启用" },
+        fields: { name: "名字", email: "邮箱", status: "状态", two_factor_enabled: "两步认证", created_at: "创建时间", password: "初始密码" },
+        actions: { "reset-two-factor": "重置两步认证", disable: "停用", enable: "启用" },
       },
     },
   },
@@ -128,6 +130,7 @@ export const resources = {
       { name: "email", type: "string", required: true },
       { name: "tenant_count", type: "integer", format: "int64", required: true },
       { name: "status", type: "string", enum: "MemberAccountStatus", required: true },
+      { name: "two_factor_enabled", type: "boolean", required: true },
       { name: "created_at", type: "string", format: "date-time", required: true },
     ],
     filters: [
@@ -139,19 +142,20 @@ export const resources = {
     updateForm: [
     ],
     actions: [
+      { name: "reset-two-factor", operation: ["admin", "memberResetTwoFactor"], permissions: ["tenants:manage"], confirm: true, danger: true, when: { "two_factor_enabled": ["true"] } },
       { name: "disable", operation: ["admin", "memberDisable"], permissions: ["tenants:manage"], confirm: true, danger: true, when: { "status": ["active"] } },
       { name: "enable", operation: ["admin", "memberEnable"], permissions: ["tenants:manage"], confirm: true, danger: false, when: { "status": ["disabled"] } },
     ],
     labels: {
       "en": {
         title: "Members",
-        fields: { name: "Name", email: "Email", tenant_count: "Workspaces", status: "Status", created_at: "Created", q: "Search members" },
-        actions: { disable: "Disable account", enable: "Enable account" },
+        fields: { name: "Name", email: "Email", tenant_count: "Workspaces", status: "Status", two_factor_enabled: "2FA", created_at: "Created", q: "Search members" },
+        actions: { "reset-two-factor": "Reset 2FA", disable: "Disable account", enable: "Enable account" },
       },
       "zh-CN": {
         title: "成员",
-        fields: { name: "名字", email: "邮箱", tenant_count: "所属工作区数", status: "在线状态", created_at: "创建时间", q: "搜索成员" },
-        actions: { disable: "停用账号", enable: "启用账号" },
+        fields: { name: "名字", email: "邮箱", tenant_count: "所属工作区数", status: "在线状态", two_factor_enabled: "两步认证", created_at: "创建时间", q: "搜索成员" },
+        actions: { "reset-two-factor": "重置两步认证", disable: "停用账号", enable: "启用账号" },
       },
     },
   },

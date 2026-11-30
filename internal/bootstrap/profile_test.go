@@ -184,7 +184,7 @@ func TestProfile(t *testing.T) {
 			if r := login("password"); r.status != http.StatusUnauthorized {
 				t.Errorf("旧密码：%d", r.status)
 			}
-			if r := login("new-password"); r.status != http.StatusNoContent {
+			if r := login("new-password"); r.status != http.StatusOK {
 				t.Errorf("新密码：%d %s", r.status, r.body)
 			}
 		})

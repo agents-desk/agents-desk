@@ -49,7 +49,7 @@ func TestLoginSetsAdminCookieAndMeReturnsPermissions(t *testing.T) {
 	req.Header.Set("Origin", "http://example.com")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
-	if rr.Code != http.StatusNoContent {
+	if rr.Code != http.StatusOK {
 		t.Fatalf("登录：status=%d body=%s", rr.Code, rr.Body.String())
 	}
 	cookies := rr.Result().Cookies()

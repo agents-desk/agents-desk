@@ -1133,6 +1133,7 @@ export const messages = {
     "login.description": "Sign in with your workspace account to continue",
     "login.email": "Email",
     "login.email_placeholder": "name@company.com",
+    "login.enroll_title": "Set up two-factor authentication",
     "login.feature_ai_desc": "Translate cross-language chats automatically with macros and context at your fingertips.",
     "login.feature_ai_title": "Live translation \u0026 AI assist",
     "login.feature_inbox_desc": "Handle web widget, Telegram, and tickets in one queue with clear routing and ownership.",
@@ -1142,7 +1143,9 @@ export const messages = {
     "login.footer_hint": "Don’t have an account yet? Ask your workspace admin to add you.",
     "login.forgot_password": "Forgot password?",
     "login.forgot_title": "Reset password",
+    "login.recovery_codes_title": "Save recovery codes",
     "login.title": "Sign in to workspace",
+    "login.two_factor_title": "Two-factor authentication",
     "login_logs.col_client": "IP / Device",
     "login_logs.col_event": "Event",
     "login_logs.col_member": "Member",
@@ -1341,9 +1344,11 @@ export const messages = {
     "profile.tab_basic": "Basic info",
     "profile.tab_login_logs": "Login history",
     "profile.tab_password": "Change password",
+    "profile.tab_two_factor": "Two-factor auth",
     "profile.title": "Title / Role",
     "profile.title_hint": "Shown on your public business card in personal business chat links",
     "profile.title_placeholder": "e.g. Account Executive / BD Director",
+    "profile.two_factor_impersonation_notice": "Two-factor authentication settings cannot be modified during an impersonation session.",
     "prompt.collect_contact": "Leave your email so we can get back to you.",
     "prompt.reply_time_closed": "We're currently outside business hours. We'll be back at {{.time}} and reply as soon as we can.",
     "prompt.reply_time_closed_unknown": "We're currently outside business hours and will reply as soon as we're back.",
@@ -3253,6 +3258,7 @@ export const messages = {
     "login.description": "使用你的工作区账号继续",
     "login.email": "邮箱",
     "login.email_placeholder": "name@company.com",
+    "login.enroll_title": "请先开启两步认证",
     "login.feature_ai_desc": "跨语言对话自动互译，快捷回复与上下文摘要助坐席高效接待。",
     "login.feature_ai_title": "实时翻译与 AI 辅助",
     "login.feature_inbox_desc": "网页插件、Telegram 与工单集中处理，自动指派与状态流转清晰可控。",
@@ -3262,7 +3268,9 @@ export const messages = {
     "login.footer_hint": "还没有账号？请联系团队工作区管理员将你加入。",
     "login.forgot_password": "忘记密码？",
     "login.forgot_title": "重置登录密码",
+    "login.recovery_codes_title": "保存恢复码",
     "login.title": "登录工作台",
+    "login.two_factor_title": "两步认证",
     "login_logs.col_client": "来源 IP / 设备",
     "login_logs.col_event": "事件",
     "login_logs.col_member": "成员",
@@ -3461,9 +3469,11 @@ export const messages = {
     "profile.tab_basic": "基本资料",
     "profile.tab_login_logs": "登录记录",
     "profile.tab_password": "修改密码",
+    "profile.tab_two_factor": "两步认证",
     "profile.title": "头衔 / 职位",
     "profile.title_hint": "显示在网页商务链接的名片中",
     "profile.title_placeholder": "例如：大客户经理 / 商务总监",
+    "profile.two_factor_impersonation_notice": "当前处于代为登录会话，不能修改成员的两步认证设置。",
     "prompt.collect_contact": "请留下你的邮箱，方便我们后续联系你。",
     "prompt.reply_time_closed": "当前为非工作时间，我们将在 {{.time}} 恢复工作后尽快回复。",
     "prompt.reply_time_closed_unknown": "当前为非工作时间，我们将在恢复工作后尽快回复。",
@@ -5376,6 +5386,7 @@ export type MessageId =
   | "login.description"
   | "login.email"
   | "login.email_placeholder"
+  | "login.enroll_title"
   | "login.feature_ai_desc"
   | "login.feature_ai_title"
   | "login.feature_inbox_desc"
@@ -5385,7 +5396,9 @@ export type MessageId =
   | "login.footer_hint"
   | "login.forgot_password"
   | "login.forgot_title"
+  | "login.recovery_codes_title"
   | "login.title"
+  | "login.two_factor_title"
   | "login_logs.col_client"
   | "login_logs.col_event"
   | "login_logs.col_member"
@@ -5584,9 +5597,11 @@ export type MessageId =
   | "profile.tab_basic"
   | "profile.tab_login_logs"
   | "profile.tab_password"
+  | "profile.tab_two_factor"
   | "profile.title"
   | "profile.title_hint"
   | "profile.title_placeholder"
+  | "profile.two_factor_impersonation_notice"
   | "prompt.collect_contact"
   | "prompt.reply_time_closed"
   | "prompt.reply_time_closed_unknown"

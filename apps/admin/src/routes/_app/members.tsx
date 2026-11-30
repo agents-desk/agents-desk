@@ -22,6 +22,11 @@ function GlobalMembers() {
             {t(v === "active" ? "overview.status_active" : "overview.status_disabled")}
           </Badge>
         ),
+        two_factor_enabled: (v) => (
+          <Badge variant="light" color={v ? "green" : "gray"}>
+            {t(v ? "two_factor.status_enabled" : "two_factor.status_disabled")}
+          </Badge>
+        ),
       }}
     />
   )

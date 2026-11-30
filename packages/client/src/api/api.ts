@@ -5,12 +5,27 @@ import { Runtime, type ClientOptions, type Download, type SessionLike, type Stre
 export * from "./errors"
 export { ApiError, isApiError, saveBlob, type ClientOptions, type Download, type SessionLike, type FieldError, type StreamOptions } from "./runtime"
 
+export interface AccountEnrollTwoFactorInputBody {
+  code: string
+  enroll: string
+}
+
 export interface AccountForgotPasswordDTO {
   request_id: string
 }
 
 export interface AccountForgotPasswordInputBody {
   email: string
+}
+
+export interface AccountLoginResult {
+  /** 待完成首次强制绑定两步认证的凭证 */
+  enroll?: string
+  /** 待完成两步认证的凭证 */
+  pending?: string
+  status: "authenticated" | "two_factor_required" | "enroll_required"
+  /** 强制绑定时生成的二维码与手动密钥 */
+  totp?: AccountTwoFactorSetup
 }
 
 export interface AccountPasswordChange {
@@ -22,6 +37,54 @@ export interface AccountResetPasswordInputBody {
   code: string
   password: string
   request_id: string
+}
+
+export interface AccountTwoFactorCodeInputBody {
+  code: string
+}
+
+export interface AccountTwoFactorCodes {
+  recovery_codes: string[]
+}
+
+export interface AccountTwoFactorLoginInputBody {
+  code: string
+  pending: string
+}
+
+export interface AccountTwoFactorPasswordInputBody {
+  current_password: string
+}
+
+export interface AccountTwoFactorRotate {
+  /** 新验证器的 PNG 二维码 Data URL */
+  qr_data_url: string
+  /** 新验证器的 base32 密钥 */
+  secret: string
+  /** 换绑确认凭证 */
+  token: string
+  /** 新验证器的 otpauth:// 标准链接 */
+  uri: string
+}
+
+export interface AccountTwoFactorRotateConfirmInputBody {
+  code: string
+  token: string
+}
+
+export interface AccountTwoFactorSetup {
+  /** PNG 格式二维码 Data URL */
+  qr_data_url: string
+  /** base32 密钥，供无法扫码时手动输入 */
+  secret: string
+  /** otpauth:// 标准链接 */
+  uri: string
+}
+
+export interface AccountTwoFactorStatus {
+  enabled: boolean
+  recovery_codes_left: number
+  required: boolean
 }
 
 export interface ErrorDetail {
@@ -283,8 +346,15 @@ export function createClient(options: ClientOptions) {
        *
        * POST /auth/login
        */
-      login: (body: MemberLoginInputBody): Promise<void> =>
-        rt.request<void>({ method: "POST", path: `/auth/login`, public: true, body }),
+      login: (body: MemberLoginInputBody): Promise<AccountLoginResult> =>
+        rt.request<AccountLoginResult>({ method: "POST", path: `/auth/login`, public: true, body }),
+      /**
+       * 确认首次强制绑定两步认证并完成登录
+       *
+       * POST /auth/login/enroll-two-factor
+       */
+      loginEnrollTwoFactor: (body: AccountEnrollTwoFactorInputBody): Promise<AccountTwoFactorCodes> =>
+        rt.request<AccountTwoFactorCodes>({ method: "POST", path: `/auth/login/enroll-two-factor`, public: true, body }),
       /**
        * 我的登录记录
        *
@@ -292,6 +362,13 @@ export function createClient(options: ClientOptions) {
        */
       loginLogs: (input: AuthLoginLogsInput = {}): Promise<OffsetLoginItem> =>
         rt.request<OffsetLoginItem>({ method: "GET", path: `/me/login-logs`, query: { "event": input["event"], "page": input["page"], "per_page": input["per_page"] } }),
+      /**
+       * 提交两步认证动态码或恢复码完成登录
+       *
+       * POST /auth/login/two-factor
+       */
+      loginTwoFactor: (body: AccountTwoFactorLoginInputBody): Promise<void> =>
+        rt.request<void>({ method: "POST", path: `/auth/login/two-factor`, public: true, body }),
       /**
        * 退出登录
        *
@@ -348,6 +425,55 @@ export function createClient(options: ClientOptions) {
        */
       profileUpdate: (body: MemberProfileChanges): Promise<MemberProfile> =>
         rt.request<MemberProfile>({ method: "PUT", path: `/me`, body }),
+      /**
+       * 确认开启两步认证并返回恢复码
+       *
+       * POST /me/two-factor/confirm
+       */
+      twoFactorConfirm: (body: AccountTwoFactorCodeInputBody): Promise<AccountTwoFactorCodes> =>
+        rt.request<AccountTwoFactorCodes>({ method: "POST", path: `/me/two-factor/confirm`, body }),
+      /**
+       * 关闭两步认证
+       *
+       * POST /me/two-factor/disable
+       */
+      twoFactorDisable: (body: AccountTwoFactorPasswordInputBody): Promise<void> =>
+        rt.request<void>({ method: "POST", path: `/me/two-factor/disable`, body }),
+      /**
+       * 重新生成一次性恢复码
+       *
+       * POST /me/two-factor/recovery-codes
+       */
+      twoFactorRecoveryCodes: (body: AccountTwoFactorPasswordInputBody): Promise<AccountTwoFactorCodes> =>
+        rt.request<AccountTwoFactorCodes>({ method: "POST", path: `/me/two-factor/recovery-codes`, body }),
+      /**
+       * 确认更换验证器设备并返回新恢复码
+       *
+       * POST /me/two-factor/rotate/confirm
+       */
+      twoFactorRotateConfirm: (body: AccountTwoFactorRotateConfirmInputBody): Promise<AccountTwoFactorCodes> =>
+        rt.request<AccountTwoFactorCodes>({ method: "POST", path: `/me/two-factor/rotate/confirm`, body }),
+      /**
+       * 校验密码并开始更换验证器设备
+       *
+       * POST /me/two-factor/rotate/start
+       */
+      twoFactorRotateStart: (body: AccountTwoFactorPasswordInputBody): Promise<AccountTwoFactorRotate> =>
+        rt.request<AccountTwoFactorRotate>({ method: "POST", path: `/me/two-factor/rotate/start`, body }),
+      /**
+       * 生成两步认证二维码与密钥
+       *
+       * POST /me/two-factor/setup
+       */
+      twoFactorSetup: (): Promise<AccountTwoFactorSetup> =>
+        rt.request<AccountTwoFactorSetup>({ method: "POST", path: `/me/two-factor/setup` }),
+      /**
+       * 读取当前账号两步认证状态
+       *
+       * GET /me/two-factor
+       */
+      twoFactorStatus: (): Promise<AccountTwoFactorStatus> =>
+        rt.request<AccountTwoFactorStatus>({ method: "GET", path: `/me/two-factor` }),
     },
     /** operationId 以 file- 开头的接口。 */
     file: {

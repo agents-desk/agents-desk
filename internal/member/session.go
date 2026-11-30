@@ -4,17 +4,20 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/uptrace/bun"
 
 	"github.com/go-tenon/tenon/v2/apitoken"
+	"github.com/go-tenon/tenon/v2/errorx"
 	"github.com/go-tenon/tenon/v2/filesystem"
 	"github.com/go-tenon/tenon/v2/filesystem/fileapi"
 	"github.com/go-tenon/tenon/v2/identity"
 	"github.com/go-tenon/tenon/v2/login"
 
+	"agents-desk/internal/account"
 	"agents-desk/internal/lang"
 )
 
@@ -29,6 +32,18 @@ type LoginInput struct {
 // SessionOutput 写入或清除成员的会话 cookie。
 type SessionOutput struct {
 	SetCookie []*http.Cookie `header:"Set-Cookie"`
+}
+
+// LoginOutput 返回成员登录阶段结果；直接登录成功时写入会话 cookie 并清除可能残留的代登 cookie。
+type LoginOutput struct {
+	SetCookie []*http.Cookie `header:"Set-Cookie"`
+	Body      account.LoginResult
+}
+
+// EnrollOutput 在强制首次绑定两步认证完成后写入会话 cookie 并返回一次性恢复码。
+type EnrollOutput struct {
+	SetCookie []*http.Cookie `header:"Set-Cookie"`
+	Body      account.TwoFactorCodes
 }
 
 // ImpersonationInfo 描述当前会话的代为登录状态。
@@ -71,11 +86,52 @@ func NewSession(db *bun.DB, logins *login.Realm, tokens *apitoken.Store, files *
 	return &Session{db: db, logins: logins, tokens: tokens, files: files, lifetime: lifetime}
 }
 
-// Login 校验邮箱和密码，签发登录 token 写进会话 cookie，并清除可能残留的独立代登 cookie。密码错误返回 401，
+// Login 校验邮箱和密码：未开启且不强制两步认证时直接签发登录 token 写进会话 cookie 并清除可能残留的独立代登 cookie；
+// 已启用两步认证时返回待验证凭证；平台强制开启且尚未绑定时返回绑定凭证与二维码。密码错误返回 401，
 // 同一个邮箱错太多次返回 429，账号停用时返回 401（ErrAccountDisabled）。登录 token 不绑定工作区，同一次登录可以进入成员所属的每个工作区。
-func (s *Session) Login(ctx context.Context, in *LoginInput) (*SessionOutput, error) {
+func (s *Session) Login(ctx context.Context, in *LoginInput) (*LoginOutput, error) {
 	out, err := s.logins.Password(ctx, login.Email(in.Body.Email), in.Body.Password)
 	if err != nil {
+		return nil, err
+	}
+	if out.Pending != "" {
+		return &LoginOutput{Body: account.LoginResult{
+			Status:  account.LoginTwoFactorRequired,
+			Pending: out.Pending,
+		}}, nil
+	}
+	if out.Enroll != "" {
+		setup, err := s.logins.EnrollTOTP(ctx, out.Enroll, strings.TrimSpace(in.Body.Email))
+		if err != nil {
+			return nil, err
+		}
+		qrDataURL, err := account.RenderTOTPQR(setup.URI)
+		if err != nil {
+			return nil, err
+		}
+		return &LoginOutput{Body: account.LoginResult{
+			Status: account.LoginEnrollRequired,
+			Enroll: out.Enroll,
+			TOTP:   &account.TwoFactorSetup{Secret: setup.Secret, URI: setup.URI, QRDataURL: qrDataURL},
+		}}, nil
+	}
+	token, err := s.tokens.Login(ctx, out.Subject, apitoken.Device{})
+	if err != nil {
+		return nil, err
+	}
+	return &LoginOutput{
+		SetCookie: SessionCookie.SetForLogin(token, s.lifetime),
+		Body:      account.LoginResult{Status: account.LoginAuthenticated},
+	}, nil
+}
+
+// LoginTwoFactor 校验谷歌验证器 6 位动态码或恢复码，通过后签发成员会话 cookie 并清除可能残留的独立代登 cookie。
+func (s *Session) LoginTwoFactor(ctx context.Context, in *account.TwoFactorLoginInput) (*SessionOutput, error) {
+	out, err := s.logins.TwoFactor(ctx, strings.TrimSpace(in.Body.Pending), strings.TrimSpace(in.Body.Code))
+	if err != nil {
+		if errors.Is(err, login.ErrInvalidCode) {
+			return nil, login.ErrInvalidCode.New(errorx.Field("code"))
+		}
 		return nil, err
 	}
 	token, err := s.tokens.Login(ctx, out.Subject, apitoken.Device{})
@@ -83,6 +139,25 @@ func (s *Session) Login(ctx context.Context, in *LoginInput) (*SessionOutput, er
 		return nil, err
 	}
 	return &SessionOutput{SetCookie: SessionCookie.SetForLogin(token, s.lifetime)}, nil
+}
+
+// LoginEnrollTwoFactor 在强制两步认证模式下确认首次绑定，启用 TOTP、签发成员会话 cookie 并返回 8 个一次性恢复码。
+func (s *Session) LoginEnrollTwoFactor(ctx context.Context, in *account.EnrollTwoFactorInput) (*EnrollOutput, error) {
+	out, codes, err := s.logins.CompleteEnroll(ctx, strings.TrimSpace(in.Body.Enroll), strings.TrimSpace(in.Body.Code))
+	if err != nil {
+		if errors.Is(err, login.ErrInvalidCode) {
+			return nil, login.ErrInvalidCode.New(errorx.Field("code"))
+		}
+		return nil, err
+	}
+	token, err := s.tokens.Login(ctx, out.Subject, apitoken.Device{})
+	if err != nil {
+		return nil, err
+	}
+	return &EnrollOutput{
+		SetCookie: SessionCookie.SetForLogin(token, s.lifetime),
+		Body:      account.TwoFactorCodes{RecoveryCodes: codes},
+	}, nil
 }
 
 // Logout 撤销这次登录的 token，并清除对应的会话 cookie；凭据撤销后由 tokens 的 Credentials 联动通知长连接复查。

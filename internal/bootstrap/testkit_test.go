@@ -104,10 +104,11 @@ func newTestApp(env *apptest.Env, opts ...testAppOption) *App {
 
 // response 是一次请求的结果：状态码、错误码和响应体。
 type response struct {
-	status int
-	code   string
-	body   string
-	cookie *http.Cookie
+	status  int
+	code    string
+	body    string
+	cookie  *http.Cookie
+	cookies []*http.Cookie
 }
 
 // call 向 h 发送请求，cookie 非空时带上它。
@@ -124,9 +125,9 @@ func call(h http.Handler, method, path, body string, cookie *http.Cookie) respon
 		Code string `json:"code"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &problem)
-	r := response{status: rec.Code, code: problem.Code, body: rec.Body.String()}
-	if cookies := rec.Result().Cookies(); len(cookies) > 0 {
-		r.cookie = cookies[0]
+	r := response{status: rec.Code, code: problem.Code, body: rec.Body.String(), cookies: rec.Result().Cookies()}
+	if len(r.cookies) > 0 {
+		r.cookie = r.cookies[0]
 	}
 	return r
 }

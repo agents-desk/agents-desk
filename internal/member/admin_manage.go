@@ -42,13 +42,14 @@ func (AccountStatus) Schema(r huma.Registry) *huma.Schema {
 
 // AdminMemberDTO 是管理员端展示的全局成员账号信息。
 type AdminMemberDTO struct {
-	ID          string        `json:"id"`
-	Name        string        `json:"name"`
-	Email       string        `json:"email"`
-	TenantCount int           `json:"tenant_count" doc:"所属工作区数量"`
-	Status      AccountStatus `json:"status"`
-	DisabledAt  *time.Time    `json:"disabled_at,omitempty"`
-	CreatedAt   time.Time     `json:"created_at"`
+	ID               string        `json:"id"`
+	Name             string        `json:"name"`
+	Email            string        `json:"email"`
+	TenantCount      int           `json:"tenant_count" doc:"所属工作区数量"`
+	Status           AccountStatus `json:"status"`
+	TwoFactorEnabled bool          `json:"two_factor_enabled" doc:"是否已启用谷歌验证器两步认证"`
+	DisabledAt       *time.Time    `json:"disabled_at,omitempty"`
+	CreatedAt        time.Time     `json:"created_at"`
 }
 
 // AdminIDInput 是管理员端指定单个成员的路径参数。
@@ -261,7 +262,80 @@ func (a *SetAccountDisabled) HTTP(ctx context.Context, in *AdminIDInput) (*Admin
 	return &AdminMemberOutput{Body: items[0]}, nil
 }
 
-// toAdminDTOs 批量补充成员邮箱与所属工作区计数，构造管理员端成员 DTO 列表。
+// AdminResetTwoFactor 解除全局成员的两步认证绑定，撤销其全部登录会话并记录平台域操作日志。
+type AdminResetTwoFactor struct {
+	db     *bun.DB
+	roles  *authz.Store
+	logins *login.Realm
+	creds  *broadcast.Credentials
+}
+
+// NewAdminResetTwoFactor 返回重置成员两步认证的动作。
+func NewAdminResetTwoFactor(db *bun.DB, roles *authz.Store, logins *login.Realm, creds ...*broadcast.Credentials) *AdminResetTwoFactor {
+	var c *broadcast.Credentials
+	if len(creds) > 0 {
+		c = creds[0]
+	}
+	return &AdminResetTwoFactor{db: db, roles: roles, logins: logins, creds: c}
+}
+
+// Handle 在事务中解除成员 id 的两步认证并撤销其登录令牌，记录操作日志。
+func (a *AdminResetTwoFactor) Handle(ctx context.Context, subject identity.Subject, id string) (*Member, error) {
+	var target *Member
+	err := database.RunInTx(ctx, a.db, nil, func(ctx context.Context, tx database.Tx) error {
+		m := new(Member)
+		err := tx.NewSelect().Model(m).Where("id = ?", id).For("UPDATE").Scan(ctx)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound.New()
+		}
+		if err != nil {
+			return errors.Wrap(err, "lock member for two-factor reset")
+		}
+		if err := a.logins.DisableTwoFactor(ctx, tx, m.Ref()); err != nil {
+			return err
+		}
+		if err := apitoken.Erase(ctx, tx, m.Ref()); err != nil {
+			return err
+		}
+		if a.creds != nil {
+			ref := m.Ref()
+			tx.AfterCommit(func(ctx context.Context) error {
+				if err := a.creds.RecheckSubject(ctx, ref); err != nil {
+					slog.WarnContext(ctx, "recheck member after two-factor reset failed", "member_id", ref.ID, "error", err)
+				}
+				return nil
+			})
+		}
+		target = m
+		return activity.Record(ctx, tx, subject, activity.Activity{
+			Event:      "member.two_factor_reset",
+			TargetType: string(Type),
+			TargetID:   m.ID,
+			Properties: map[string]any{"name": m.Name},
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	slog.InfoContext(ctx, "member two-factor reset", "actor_id", subject.ID, "member_id", target.ID)
+	return target, nil
+}
+
+// HTTP 处理 POST /admin/api/members/{id}/reset-two-factor。
+func (a *AdminResetTwoFactor) HTTP(ctx context.Context, in *AdminIDInput) (*AdminMemberOutput, error) {
+	sub, _ := identity.FromContext(ctx)
+	m, err := a.Handle(ctx, sub, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	items, err := toAdminDTOs(ctx, a.roles, a.logins, []Member{*m})
+	if err != nil {
+		return nil, err
+	}
+	return &AdminMemberOutput{Body: items[0]}, nil
+}
+
+// toAdminDTOs 批量补充成员邮箱、两步认证状态与所属工作区计数，构造管理员端成员 DTO 列表。
 func toAdminDTOs(ctx context.Context, roles *authz.Store, logins *login.Realm, rows []Member) ([]AdminMemberDTO, error) {
 	out := make([]AdminMemberDTO, len(rows))
 	if len(rows) == 0 {
@@ -277,6 +351,10 @@ func toAdminDTOs(ctx context.Context, roles *authz.Store, logins *login.Realm, r
 	if err != nil {
 		return nil, err
 	}
+	twoFactorMap, err := logins.TwoFactorEnabledMany(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	tenantCounts, err := roles.TenantCounts(ctx, refs)
 	if err != nil {
 		return nil, err
@@ -288,13 +366,14 @@ func toAdminDTOs(ctx context.Context, roles *authz.Store, logins *login.Realm, r
 			status = AccountDisabled
 		}
 		out[i] = AdminMemberDTO{
-			ID:          m.ID,
-			Name:        m.Name,
-			Email:       emails[m.ID],
-			TenantCount: tenantCounts[m.Ref()],
-			Status:      status,
-			DisabledAt:  m.DisabledAt,
-			CreatedAt:   m.CreatedAt,
+			ID:               m.ID,
+			Name:             m.Name,
+			Email:            emails[m.ID],
+			TenantCount:      tenantCounts[m.Ref()],
+			Status:           status,
+			TwoFactorEnabled: twoFactorMap[m.ID],
+			DisabledAt:       m.DisabledAt,
+			CreatedAt:        m.CreatedAt,
 		}
 	}
 	return out, nil
@@ -311,14 +390,16 @@ func RegisterAdminRoutes(api *rest.API, requireManage func(*huma.Operation), db 
 	rest.Register(api, route("admin-member-get", http.MethodGet, "/members/{id}", "读取全局成员"), NewAdminGet(db, roles, logins).HTTP)
 	rest.Register(api, route("admin-member-disable", http.MethodPost, "/members/{id}/disable", "停用成员账号"), NewAdminDisable(db, roles, logins, creds...).HTTP)
 	rest.Register(api, route("admin-member-enable", http.MethodPost, "/members/{id}/enable", "启用成员账号"), NewAdminEnable(db, roles, logins).HTTP)
+	rest.Register(api, route("admin-member-reset-two-factor", http.MethodPost, "/members/{id}/reset-two-factor", "重置成员两步认证"), NewAdminResetTwoFactor(db, roles, logins, creds...).HTTP)
 
 	api.Resource(rest.Resource{
 		Name:    "member",
 		List:    "admin-member-list",
 		Get:     "admin-member-get",
-		Columns: []string{"name", "email", "tenant_count", "status", "created_at"},
+		Columns: []string{"name", "email", "tenant_count", "status", "two_factor_enabled", "created_at"},
 		Filters: []string{"q", "status"},
 		Actions: []rest.Action{
+			{Name: "reset-two-factor", Operation: "admin-member-reset-two-factor", Confirm: true, Danger: true, When: map[string][]string{"two_factor_enabled": {"true"}}},
 			{Name: "disable", Operation: "admin-member-disable", Confirm: true, Danger: true, When: map[string][]string{"status": {string(AccountActive)}}},
 			{Name: "enable", Operation: "admin-member-enable", Confirm: true, When: map[string][]string{"status": {string(AccountDisabled)}}},
 		},

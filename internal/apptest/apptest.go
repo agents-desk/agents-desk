@@ -21,6 +21,7 @@ import (
 	"agents-desk/internal/auth"
 	"agents-desk/internal/member"
 	"agents-desk/internal/platformadmin"
+	"agents-desk/internal/platformsettings"
 	"agents-desk/migrations"
 )
 
@@ -43,10 +44,34 @@ func New(t testing.TB) *Env {
 	if err := auth.EnsureRoles(context.Background(), roles); err != nil {
 		t.Fatal(err)
 	}
+	general := platformsettings.NewGeneralGroup(db)
+	issuerFor := func(ctx context.Context) string {
+		gen, err := general.Get(ctx)
+		if err != nil {
+			return ""
+		}
+		return gen.SiteName
+	}
 	realm := func(typ identity.SubjectType, resolve identity.Resolver) *login.Realm {
 		return logintest.Realm(t, db, login.Options{
-			Type: typ, Resolve: resolve,
-			Policy: login.Policy{PasswordKinds: []string{login.KindEmail}},
+			Type:      typ,
+			Resolve:   resolve,
+			Issuer:    platformsettings.GeneralDefaults.SiteName,
+			IssuerFor: issuerFor,
+			PolicyFor: func(ctx context.Context) (login.Policy, error) {
+				gen, err := general.Get(ctx)
+				if err != nil {
+					return login.Policy{}, err
+				}
+				req := gen.RequireMemberTwoFactor
+				if typ == platformadmin.Type {
+					req = gen.RequireAdminTwoFactor
+				}
+				return login.Policy{
+					PasswordKinds:    []string{login.KindEmail},
+					RequireTwoFactor: req,
+				}, nil
+			},
 		})
 	}
 	disk, err := local.Open(filesystem.LocalConfig{Root: t.TempDir(), PublicURL: "/storage"})

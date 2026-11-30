@@ -46,7 +46,7 @@ func TestMemberAPIs(t *testing.T) {
 		t.Fatalf("密码错误：%d %s", r.status, r.body)
 	}
 	login := call(h, "POST", "/api/auth/login", `{"email":"owner@example.com","password":"password"}`, nil)
-	if login.status != http.StatusNoContent || login.cookie == nil || login.cookie.Name != "__Host-session" {
+	if login.status != http.StatusOK || login.cookie == nil || login.cookie.Name != "__Host-session" {
 		t.Fatalf("登录：%d %s %v", login.status, login.body, login.cookie)
 	}
 	session := login.cookie
@@ -88,7 +88,7 @@ func TestMemberAPIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	admin := call(h, "POST", "/admin/api/auth/login", `{"email":"ops@example.com","password":"password"}`, nil)
-	if admin.status != http.StatusNoContent {
+	if admin.status != http.StatusOK {
 		t.Fatalf("管理员登录：%d %s", admin.status, admin.body)
 	}
 	disguised := &http.Cookie{Name: session.Name, Value: admin.cookie.Value}

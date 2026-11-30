@@ -17,15 +17,17 @@ export const settings = {
       { name: "logo_file_id", type: "string", required: true },
       { name: "support_email", type: "string", required: true },
       { name: "default_language", type: "string", enum: "PlatformSettingsLanguage", required: true },
+      { name: "require_admin_two_factor", type: "boolean", required: true },
+      { name: "require_member_two_factor", type: "boolean", required: true },
     ],
     labels: {
       "en": {
         title: "General",
-        fields: { site_name: "Platform name", logo_file_id: "Platform logo", support_email: "Support email", default_language: "Default language" },
+        fields: { site_name: "Platform name", logo_file_id: "Platform logo", support_email: "Support email", default_language: "Default language", require_admin_two_factor: "Require 2FA for platform admins", require_member_two_factor: "Require 2FA for workspace members" },
       },
       "zh-CN": {
         title: "常规设置",
-        fields: { site_name: "平台名称", logo_file_id: "平台 Logo", support_email: "支持联系邮箱", default_language: "默认界面语言" },
+        fields: { site_name: "平台名称", logo_file_id: "平台 Logo", support_email: "支持联系邮箱", default_language: "默认界面语言", require_admin_two_factor: "管理员端强制两步认证", require_member_two_factor: "工作区端强制两步认证" },
       },
     },
   },

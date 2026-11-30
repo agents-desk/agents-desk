@@ -72,12 +72,13 @@ func (a *Admin) Status() Status {
 
 // AdminDTO 是管理员端管理接口中的平台管理员。
 type AdminDTO struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Email     string    `json:"email"`
-	Status    Status    `json:"status"`
-	Self      bool      `json:"self" doc:"是否是当前登录的平台管理员"`
-	CreatedAt time.Time `json:"created_at"`
+	ID               string    `json:"id"`
+	Name             string    `json:"name"`
+	Email            string    `json:"email"`
+	Status           Status    `json:"status"`
+	TwoFactorEnabled bool      `json:"two_factor_enabled" doc:"是否已启用谷歌验证器两步认证"`
+	Self             bool      `json:"self" doc:"是否是当前登录的平台管理员"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 // AdminOutput 是返回一个平台管理员的响应。
@@ -129,9 +130,13 @@ func toDTO(ctx context.Context, logins *login.Realm, a *Admin, viewerID string) 
 	if err != nil {
 		return AdminDTO{}, err
 	}
+	twoFactor, err := logins.TwoFactorEnabled(ctx, a.Ref())
+	if err != nil {
+		return AdminDTO{}, err
+	}
 	return AdminDTO{
 		ID: a.ID, Name: a.Name, Email: email, Status: a.Status(),
-		Self: a.ID == viewerID, CreatedAt: a.CreatedAt,
+		TwoFactorEnabled: twoFactor, Self: a.ID == viewerID, CreatedAt: a.CreatedAt,
 	}, nil
 }
 

@@ -82,7 +82,7 @@ func TestWidgetAPI(t *testing.T) {
 	login := func(email string) *http.Cookie {
 		t.Helper()
 		r := call(h, "POST", "/api/auth/login", `{"email":"`+email+`","password":"password"}`, nil)
-		if r.status != http.StatusNoContent {
+		if r.status != http.StatusOK {
 			t.Fatalf("登录 %s：%d %s", email, r.status, r.body)
 		}
 		return r.cookie
@@ -343,7 +343,7 @@ func TestAttachmentsHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	loginRes := call(h, "POST", "/api/auth/login", `{"email":"owner@alpha.com","password":"password"}`, nil)
-	if loginRes.status != http.StatusNoContent {
+	if loginRes.status != http.StatusOK {
 		t.Fatalf("登录失败：%d %s", loginRes.status, loginRes.body)
 	}
 	owner := loginRes.cookie
@@ -535,7 +535,7 @@ func TestPublicExportsAndReadOnlyHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	alphaLogin := call(h, "POST", "/api/auth/login", `{"email":"owner@alpha.com","password":"password"}`, nil)
-	if alphaLogin.status != http.StatusNoContent {
+	if alphaLogin.status != http.StatusOK {
 		t.Fatalf("登录失败：alpha=%d", alphaLogin.status)
 	}
 

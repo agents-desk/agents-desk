@@ -1,20 +1,51 @@
-import { Alert, Select, Stack, Text } from "@mantine/core"
-import { useQuery } from "@tanstack/react-query"
+import { Alert, Select, Skeleton, Stack, Text } from "@mantine/core"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
-import { Page, useT } from "@go-tenon/ui"
+import { Page, TwoFactorSettings, useT } from "@go-tenon/ui"
 import { useState } from "react"
-import { api } from "../../../../api"
+import { api, apiKit } from "../../../../api"
 import { me } from "../../../../auth"
 import { type LoginEventFilter, LoginLogsTable } from "../../../../components/login-logs-table"
 import { NotificationsForm } from "../../../../notifications"
 import { PreferencesForm } from "../../../../preferences"
 import { BasicProfileForm, PasswordForm } from "../../../../profile"
 
-// 个人设置：基本资料、修改密码、偏好设置、通知与个人登录记录合并为页内标签，属于账号全局设置。
+// 个人设置：基本资料、修改密码、两步认证、偏好设置、通知与个人登录记录合并为页内标签，属于账号全局设置。
 export const Route = createFileRoute("/$slug/settings/_personal/profile")({
   staticData: { title: "nav.account", icon: "user", order: 0 },
   component: AccountSettings,
 })
+
+function PersonalTwoFactorTab() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const profile = useQuery({ queryKey: ["me"], queryFn: me })
+  const statusQuery = useQuery(apiKit.queries.auth.twoFactorStatus())
+
+  if (profile.isPending || statusQuery.isPending || !statusQuery.data) {
+    return <Skeleton height={160} radius="md" />
+  }
+
+  return (
+    <TwoFactorSettings
+      status={statusQuery.data}
+      setup={api.auth.twoFactorSetup}
+      confirm={api.auth.twoFactorConfirm}
+      rotateStart={api.auth.twoFactorRotateStart}
+      rotateConfirm={api.auth.twoFactorRotateConfirm}
+      regenerateCodes={api.auth.twoFactorRecoveryCodes}
+      disable={api.auth.twoFactorDisable}
+      onChange={() => queryClient.invalidateQueries({ queryKey: apiKit.queries.auth.twoFactorStatus().queryKey })}
+      readOnlyNotice={
+        profile.data?.impersonation ? (
+          <Alert color="yellow" variant="light">
+            {t("profile.two_factor_impersonation_notice")}
+          </Alert>
+        ) : undefined
+      }
+    />
+  )
+}
 
 function PersonalLoginLogsTab() {
   const t = useT()
@@ -71,6 +102,7 @@ function AccountSettings() {
       tabs={[
         { value: "basic", label: t("profile.tab_basic"), content: <BasicProfileForm /> },
         { value: "password", label: t("profile.tab_password"), content: <PasswordForm /> },
+        { value: "two-factor", label: t("profile.tab_two_factor"), content: <PersonalTwoFactorTab /> },
         { value: "preferences", label: t("nav.preferences"), content: <PreferencesForm /> },
         {
           value: "notifications",
