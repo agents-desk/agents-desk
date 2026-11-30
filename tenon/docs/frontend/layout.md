@@ -237,7 +237,7 @@ export const Route = createFileRoute("/t/$tenant")({
 - 在模块父路由的 `staticData` 中设置 `preserveSearch: ["preset", "from", "to", ...]` 后，模块内切换二级导航页面时自动保留这些查询参数，适合多张报表共享时间与筛选条件。
 - `settings`（默认 `/settings`）对应的设置模块固定在图标栏底部（用户菜单上方），受路由权限控制，无可见子页时自动隐藏；点击跳转到当前用户有权限的第一个设置页。设置页不显示面包屑，内页用 `Page` 的 `back` 返回。
 - 图标栏的标志下方、底部支持 `railTop`、`railBottom` 扩展（例如全局搜索按钮）；`headerHeight`（默认 52px）写入 `--tn-rail-header`，供各栏顶栏齐平。
-- 窄屏（`compactQuery`，默认 `max-width: 48em`）时二级导航是抽屉，点击导航项后自动关闭。内容区最宽 `maxWidth`（默认 1152px），图标栏宽 `railWidth`（默认 56px），二级导航宽 `navWidth`（默认 260px）；设置页二级导航默认不显示搜索框，需要时传 `settingsSearch`。`RailLayout` 没有多标签。
+- 窄屏（`compactQuery`，默认 `max-width: 48em`）时二级导航是抽屉，点击导航项后自动关闭。内容区最宽 `maxWidth`（默认 1152px），图标栏宽 `railWidth`（默认 56px），二级导航宽 `navWidth`（默认 260px）；设置页可经 `settingsNavWidth` 单独指定宽度，默认沿用 `navWidth`，并可传 `settingsSearch` 显示搜索框。`RailLayout` 没有多标签。
 - 二级导航的收起状态按账号保存，页面可用 `useNavControl()` 读取展开状态并触发切换；没有子菜单且未使用 `<Fill name="nav">` 的单页模块自动隐藏二级导航。
 
 <a id="full-bleed"></a>

@@ -451,6 +451,7 @@ function Item({
         data-in-path={inPath || undefined}
         data-opened={opened || undefined}
         label={item.title}
+        noWrap
         leftSection={icon}
         rightSection={<IconChevronRight size={14} stroke={1.5} className="tn-nav-chevron" />}
         disableRightSectionRotation
@@ -471,6 +472,7 @@ function Item({
       data-depth={depth}
       to={item.path}
       label={item.title}
+      noWrap
       leftSection={icon}
       rightSection={<MenuBadge value={item.badge} />}
       active={isActive}
