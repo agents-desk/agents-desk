@@ -327,6 +327,11 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "contact"),
       }),
+      /** GET /contacts/{id}/conversations */
+      conversations: (...args: Parameters<Client["contact"]["conversations"]>) => ({
+        queryKey: key("contact", "conversations", ...args),
+        queryFn: () => client.contact.conversations(...args),
+      }),
       /** DELETE /contacts/{id} */
       delete: () => ({
         mutationFn: (variables: Parameters<Client["contact"]["delete"]>[0]) => client.contact.delete(variables),

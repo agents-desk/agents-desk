@@ -102,6 +102,7 @@ export const required = {
   },
   contact: {
     block: ["contacts:update"],
+    conversations: ["conversations:read"],
     delete: ["contacts:update"],
     exportProgress: ["contacts:export"],
     exportStart: ["contacts:export"],

@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-tenon/tenon/v2/database"
 	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/page"
 
 	"agents-desk/internal/apptest"
 	"agents-desk/internal/channel"
@@ -255,13 +256,16 @@ func TestContactMergeAutoMergesActiveConversations(t *testing.T) {
 		t.Fatalf("合并联系人后双活会话应自动归并为 1 条，实际 %d", mergedContact.ConversationCount)
 	}
 
-	listRes, err := conversation.NewList(env.DB).Handle(ctx, agent, &conversation.ListInput{
-		Inbox: conversation.InboxAll, ContactID: mergedContact.ID,
+	listRes, err := conversation.NewListContactConversations(env.DB).Handle(ctx, agent, &conversation.ListContactConversationsInput{
+		ID: mergedContact.ID, CursorParams: page.CursorParams{PerPage: 20},
 	})
 	if err != nil || len(listRes.Items) != 1 {
 		t.Fatalf("合并后应只有 1 条会话：len=%d err=%v", len(listRes.Items), err)
 	}
-	surviving := listRes.Items[0]
+	surviving, err := conversation.NewGet(env.DB).Handle(ctx, agent, listRes.Items[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(surviving.Channels) != 2 || len(surviving.AvailableChannels) != 2 {
 		t.Fatalf("合并后会话应显示双渠道：channels=%+v available=%+v", surviving.Channels, surviving.AvailableChannels)
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/go-tenon/tenon/v2/identity"
+	"github.com/go-tenon/tenon/v2/page"
 	"github.com/go-tenon/tenon/v2/queue/queuetest"
 
 	"agents-desk/internal/apptest"
@@ -244,7 +245,7 @@ func TestContactHistoryAndReadSeq(t *testing.T) {
 	if c.Contact == nil || c.ReadSeq != 0 || c.PreviewActor == nil || c.PreviewActor.Type != conversation.ContactActor || c.PreviewActor.ID != c.Contact.ID {
 		t.Fatalf("会话：%+v", c)
 	}
-	list, err := conversation.NewList(env.DB).Handle(ctx, f.agent, &conversation.ListInput{ContactID: c.Contact.ID})
+	list, err := conversation.NewListContactConversations(env.DB).Handle(ctx, f.agent, &conversation.ListContactConversationsInput{ID: c.Contact.ID, CursorParams: page.CursorParams{PerPage: 20}})
 	if err != nil || len(list.Items) != 1 || list.Items[0].ID != first.ConversationID || list.Items[0].Status != conversation.Closed {
 		t.Fatalf("联系人的会话：%+v %v", list, err)
 	}

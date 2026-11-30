@@ -90,6 +90,7 @@ export function useRealtime(
         pending.inbox = false
         void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.inbox().queryKey })
         void queryClient.invalidateQueries({ queryKey: [...kit.queries.conversation.key(), "inbox-list"] })
+        void queryClient.invalidateQueries({ queryKey: [...kit.queries.contact.key(), "conversations"] })
       }
       if (pending.tickets) {
         pending.tickets = false
@@ -98,6 +99,7 @@ export function useRealtime(
       if (pending.chats) {
         pending.chats = false
         void queryClient.invalidateQueries({ queryKey: kit.queries.chat.key() })
+        void queryClient.invalidateQueries({ queryKey: [...kit.queries.contact.key(), "conversations"] })
       }
       if (pending.conversations.size > 0) {
         for (const id of pending.conversations) {
