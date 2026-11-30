@@ -234,6 +234,8 @@ func authIPRateLimit(limiter ratelimit.Limiter) func(http.Handler) http.Handler 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodPost && (strings.HasSuffix(r.URL.Path, "/auth/login") ||
+				strings.HasSuffix(r.URL.Path, "/auth/login/two-factor") ||
+				strings.HasSuffix(r.URL.Path, "/auth/login/enroll-two-factor") ||
 				strings.HasSuffix(r.URL.Path, "/auth/password/forgot") ||
 				strings.HasSuffix(r.URL.Path, "/auth/password/reset")) {
 				limited(next).ServeHTTP(w, r)

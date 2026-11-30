@@ -11,6 +11,7 @@ import {
   SimpleGrid,
   Skeleton,
   Stack,
+  Switch,
   Text,
   TextInput,
   Title,
@@ -81,6 +82,34 @@ const LogoField: FieldInput = ({ label, value, onChange, error }) => {
       }}
       hint={t("settings.logo_hint")}
       error={error}
+    />
+  )
+}
+
+// RequireAdminTwoFactorField 渲染管理员端强制两步认证开关与说明文字。
+const RequireAdminTwoFactorField: FieldInput = ({ label, value, onChange, disabled }) => {
+  const t = useT()
+  return (
+    <Switch
+      label={label}
+      description={t("settings.require_admin_two_factor_hint")}
+      checked={Boolean(value)}
+      disabled={disabled}
+      onChange={(e) => onChange?.(e.currentTarget.checked)}
+    />
+  )
+}
+
+// RequireMemberTwoFactorField 渲染工作区端强制两步认证开关与说明文字。
+const RequireMemberTwoFactorField: FieldInput = ({ label, value, onChange, disabled }) => {
+  const t = useT()
+  return (
+    <Switch
+      label={label}
+      description={t("settings.require_member_two_factor_hint")}
+      checked={Boolean(value)}
+      disabled={disabled}
+      onChange={(e) => onChange?.(e.currentTarget.checked)}
     />
   )
 }
@@ -353,7 +382,11 @@ function GeneralSettingsPage() {
               model={generalSettings}
               title={null}
               description={t("settings.general_description")}
-              inputs={{ logo_file_id: LogoField }}
+              inputs={{
+                logo_file_id: LogoField,
+                require_admin_two_factor: RequireAdminTwoFactorField,
+                require_member_two_factor: RequireMemberTwoFactorField,
+              }}
             />
           ),
         },

@@ -20,10 +20,20 @@ import (
 func RegisterRoutes(api *rest.API, requireMember func(*huma.Operation), db *bun.DB, logins *login.Realm, tokens *apitoken.Store, files *filesystem.Service, maxUpload filesystem.ByteSize, lifetime time.Duration) {
 	s := NewSession(db, logins, tokens, files, lifetime)
 
-	op := huma.Operation{OperationID: "auth-login", Method: http.MethodPost, Path: "/auth/login", Summary: "用邮箱和密码登录", DefaultStatus: http.StatusNoContent}
+	op := huma.Operation{OperationID: "auth-login", Method: http.MethodPost, Path: "/auth/login", Summary: "用邮箱和密码登录"}
 	rest.Public()(&op)
 	rest.SameOrigin(api)(&op) // 只接受本站页面的登录，防止登录 CSRF
 	rest.Register(api, op, s.Login)
+
+	op = huma.Operation{OperationID: "auth-login-two-factor", Method: http.MethodPost, Path: "/auth/login/two-factor", Summary: "提交两步认证动态码或恢复码完成登录", DefaultStatus: http.StatusNoContent}
+	rest.Public()(&op)
+	rest.SameOrigin(api)(&op)
+	rest.Register(api, op, s.LoginTwoFactor)
+
+	op = huma.Operation{OperationID: "auth-login-enroll-two-factor", Method: http.MethodPost, Path: "/auth/login/enroll-two-factor", Summary: "确认首次强制绑定两步认证并完成登录"}
+	rest.Public()(&op)
+	rest.SameOrigin(api)(&op)
+	rest.Register(api, op, s.LoginEnrollTwoFactor)
 
 	op = huma.Operation{OperationID: "auth-logout", Method: http.MethodPost, Path: "/auth/logout", Summary: "退出登录", DefaultStatus: http.StatusNoContent}
 	requireMember(&op)
@@ -55,6 +65,12 @@ func RegisterRoutes(api *rest.API, requireMember func(*huma.Operation), db *bun.
 	requireMember(&op)
 	rest.DirectOnly()(&op)
 	rest.Register(api, op, account.NewChangePassword(db, logins, tokens).HTTP)
+
+	requireDirectMember := func(op *huma.Operation) {
+		requireMember(op)
+		rest.DirectOnly()(op)
+	}
+	account.RegisterTwoFactorRoutes(api, requireMember, requireDirectMember, db, logins, tokens)
 
 	op = huma.Operation{OperationID: "auth-preferences-update", Method: http.MethodPut, Path: "/me/preferences", Summary: "修改偏好设置"}
 	requireMember(&op)

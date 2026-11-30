@@ -305,6 +305,9 @@ login.feature_workspace_desc: "一个账号加入多个业务工作区，权限�
 login.feature_workspace_title: "多工作区隔离协作"
 login.footer_hint: "还没有账号？请联系团队工作区管理员将你加入。"
 login.title: "登录工作台"
+login.two_factor_title: "两步认证"
+login.enroll_title: "请先开启两步认证"
+login.recovery_codes_title: "保存恢复码"
 
 members.description: "管理工作区成员账号与所属角色，在线成员可接收自动分配的会话。"
 members.password_hint: "新账号未填密码且平台已配置邮件时会自动生成初始密码并发送邀请邮件；未配置邮件时必填。"
@@ -397,6 +400,8 @@ profile.new_password: "新密码"
 profile.new_password_hint: "8 到 128 个字符"
 profile.tab_basic: "基本资料"
 profile.tab_password: "修改密码"
+profile.tab_two_factor: "两步认证"
+profile.two_factor_impersonation_notice: "当前处于代为登录会话，不能修改成员的两步认证设置。"
 
 reports.all_channels: "全部渠道"
 reports.all_teams: "全部团队"

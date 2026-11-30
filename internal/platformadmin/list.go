@@ -63,12 +63,16 @@ func (a *List) HTTP(ctx context.Context, in *ListInput) (*ListOutput, error) {
 	if err != nil {
 		return nil, err
 	}
+	twoFactorMap, err := a.logins.TwoFactorEnabledMany(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]AdminDTO, 0, len(rows))
 	for i := range rows {
 		r := &rows[i]
 		items = append(items, AdminDTO{
 			ID: r.ID, Name: r.Name, Email: emails[r.ID], Status: r.Status(),
-			Self: r.ID == sub.ID, CreatedAt: r.CreatedAt,
+			TwoFactorEnabled: twoFactorMap[r.ID], Self: r.ID == sub.ID, CreatedAt: r.CreatedAt,
 		})
 	}
 	return &ListOutput{Body: page.NewOffset(items, in.OffsetParams, int64(total))}, nil

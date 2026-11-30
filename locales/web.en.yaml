@@ -305,6 +305,9 @@ login.feature_workspace_desc: "Use one account across multiple workspaces with i
 login.feature_workspace_title: "Multi-workspace isolation"
 login.footer_hint: "Don’t have an account yet? Ask your workspace admin to add you."
 login.title: "Sign in to workspace"
+login.two_factor_title: "Two-factor authentication"
+login.enroll_title: "Set up two-factor authentication"
+login.recovery_codes_title: "Save recovery codes"
 
 members.description: "Manage workspace members and their roles. Online members can receive automatically assigned conversations."
 members.password_hint: "If platform email is configured and password is left blank for a new account, an invitation email is sent; otherwise password is required."
@@ -397,6 +400,8 @@ profile.new_password: "New password"
 profile.new_password_hint: "8 to 128 characters"
 profile.tab_basic: "Basic info"
 profile.tab_password: "Change password"
+profile.tab_two_factor: "Two-factor auth"
+profile.two_factor_impersonation_notice: "Two-factor authentication settings cannot be modified during an impersonation session."
 
 reports.all_channels: "All channels"
 reports.all_teams: "All teams"

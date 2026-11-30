@@ -330,21 +330,50 @@ func Open(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
 		}
 		return gen.SiteName, string(gen.DefaultLanguage), nil
 	})
+	issuerFor := func(ctx context.Context) string {
+		gen, err := generalSettings.Get(ctx)
+		if err != nil {
+			return ""
+		}
+		return gen.SiteName
+	}
 	adminLogins := login.New(db, login.Options{
-		Type:     platformadmin.Type,
-		Hasher:   hasher,
-		Crypt:    keys,
-		Policy:   login.Policy{PasswordKinds: []string{login.KindEmail}},
+		Type:      platformadmin.Type,
+		Hasher:    hasher,
+		Crypt:     keys,
+		Issuer:    platformsettings.GeneralDefaults.SiteName,
+		IssuerFor: issuerFor,
+		PolicyFor: func(ctx context.Context) (login.Policy, error) {
+			gen, err := generalSettings.Get(ctx)
+			if err != nil {
+				return login.Policy{}, err
+			}
+			return login.Policy{
+				PasswordKinds:    []string{login.KindEmail},
+				RequireTwoFactor: gen.RequireAdminTwoFactor,
+			}, nil
+		},
 		Send:     sendCode,
 		Resolve:  platformadmin.Resolve(db, roles), // 登录成功、签发 token 之前检查停用
 		Attempts: pglimit.New(db, "login:platform_admin:attempts", every15),
 		Sends:    pglimit.New(db, "login:platform_admin:sends", every15),
 	})
 	memberLogins := login.New(db, login.Options{
-		Type:     member.Type,
-		Hasher:   hasher,
-		Crypt:    keys,
-		Policy:   login.Policy{PasswordKinds: []string{login.KindEmail}},
+		Type:      member.Type,
+		Hasher:    hasher,
+		Crypt:     keys,
+		Issuer:    platformsettings.GeneralDefaults.SiteName,
+		IssuerFor: issuerFor,
+		PolicyFor: func(ctx context.Context) (login.Policy, error) {
+			gen, err := generalSettings.Get(ctx)
+			if err != nil {
+				return login.Policy{}, err
+			}
+			return login.Policy{
+				PasswordKinds:    []string{login.KindEmail},
+				RequireTwoFactor: gen.RequireMemberTwoFactor,
+			}, nil
+		},
 		Send:     sendCode,
 		Resolve:  member.Resolve(db, roles), // 登录成功、签发 token 之前检查停用
 		Attempts: pglimit.New(db, "login:member:attempts", every15),

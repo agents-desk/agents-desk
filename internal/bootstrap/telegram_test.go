@@ -45,7 +45,7 @@ func TestTelegramHTTPAndWebhook(t *testing.T) {
 		t.Fatal(err)
 	}
 	loginRes := call(h, "POST", "/api/auth/login", `{"email":"owner@alpha.com","password":"password"}`, nil)
-	if loginRes.status != http.StatusNoContent {
+	if loginRes.status != http.StatusOK {
 		t.Fatalf("登录失败：%d %s", loginRes.status, loginRes.body)
 	}
 	cookie := loginRes.cookie

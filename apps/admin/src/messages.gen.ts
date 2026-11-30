@@ -59,9 +59,12 @@ export const messages = {
     "impersonate.submit": "Open workspace",
     "impersonate.title": "Impersonate in “{{.name}}”",
     "login.description": "For platform admins",
+    "login.enroll_title": "Set up two-factor authentication",
     "login.forgot_password": "Forgot password?",
     "login.forgot_title": "Reset admin password",
+    "login.recovery_codes_title": "Save recovery codes",
     "login.title": "Admin sign-in",
+    "login.two_factor_title": "Two-factor authentication",
     "login_logs.col_account": "Account",
     "login_logs.col_client": "IP / Device",
     "login_logs.col_event": "Event",
@@ -174,6 +177,7 @@ export const messages = {
     "profile.name": "Name",
     "profile.tab_basic": "Basic info",
     "profile.tab_password": "Change password",
+    "profile.tab_two_factor": "Two-factor auth",
     "settings.attachments_audio_max_mb": "Audio / voice limit (MB)",
     "settings.attachments_description": "Manage attachment count and per-type file size limits platform-wide. Changes apply immediately to workspaces, web chat widgets, and server upload validation.",
     "settings.attachments_file_max_mb": "Document / file limit (MB)",
@@ -200,6 +204,8 @@ export const messages = {
     "settings.mail_test_title": "Send test email",
     "settings.mail_test_to": "Recipient email",
     "settings.mail_test_to_placeholder": "name@company.com",
+    "settings.require_admin_two_factor_hint": "When enabled, all platform admins must sign in with Google Authenticator 2FA and cannot disable it themselves.",
+    "settings.require_member_two_factor_hint": "When enabled, all workspace members must sign in with Google Authenticator 2FA and cannot disable it themselves.",
     "tenants.change_owner": "Change owner",
     "tenants.export": "Export workspaces",
     "tenants.impersonate": "Impersonate",
@@ -212,6 +218,8 @@ export const messages = {
     "tenants.llm_budget_placeholder": "Follow platform default",
     "tenants.llm_budget_saved": "Workspace model budget updated",
     "tenants.llm_budget_title": "Model budget for “{{.name}}”",
+    "two_factor.status_disabled": "Disabled",
+    "two_factor.status_enabled": "Enabled",
   },
   "zh-CN": {
     "admins.password_hint": "8 到 128 个字符",
@@ -268,9 +276,12 @@ export const messages = {
     "impersonate.submit": "进入工作区",
     "impersonate.title": "代为登录“{{.name}}”",
     "login.description": "平台管理员使用",
+    "login.enroll_title": "请先开启两步认证",
     "login.forgot_password": "忘记密码？",
     "login.forgot_title": "重置管理员密码",
+    "login.recovery_codes_title": "保存恢复码",
     "login.title": "管理员登录",
+    "login.two_factor_title": "两步认证",
     "login_logs.col_account": "账号",
     "login_logs.col_client": "来源 IP / 设备",
     "login_logs.col_event": "事件",
@@ -383,6 +394,7 @@ export const messages = {
     "profile.name": "名字",
     "profile.tab_basic": "基本资料",
     "profile.tab_password": "修改密码",
+    "profile.tab_two_factor": "两步认证",
     "settings.attachments_audio_max_mb": "音频 / 语音上限（MB）",
     "settings.attachments_description": "统一管理全平台消息附件的数量与各类文件体积上限，保存后实时同步至工作区端、网页聊天窗口与服务端上传校验。",
     "settings.attachments_file_max_mb": "普通文件上限（MB）",
@@ -409,6 +421,8 @@ export const messages = {
     "settings.mail_test_title": "发送测试邮件",
     "settings.mail_test_to": "收件邮箱",
     "settings.mail_test_to_placeholder": "name@company.com",
+    "settings.require_admin_two_factor_hint": "开启后，所有平台管理员登录时必须使用谷歌验证器两步认证，且无法自行关闭。",
+    "settings.require_member_two_factor_hint": "开启后，所有工作区成员登录时必须使用谷歌验证器两步认证，且无法自行关闭。",
     "tenants.change_owner": "更换主管理员",
     "tenants.export": "导出工作区",
     "tenants.impersonate": "代为登录",
@@ -421,6 +435,8 @@ export const messages = {
     "tenants.llm_budget_placeholder": "跟随平台默认",
     "tenants.llm_budget_saved": "工作区模型预算已更新",
     "tenants.llm_budget_title": "配置“{{.name}}”的模型预算上限",
+    "two_factor.status_disabled": "未开启",
+    "two_factor.status_enabled": "已开启",
   },
 } as const
 
@@ -480,9 +496,12 @@ export type MessageId =
   | "impersonate.submit"
   | "impersonate.title"
   | "login.description"
+  | "login.enroll_title"
   | "login.forgot_password"
   | "login.forgot_title"
+  | "login.recovery_codes_title"
   | "login.title"
+  | "login.two_factor_title"
   | "login_logs.col_account"
   | "login_logs.col_client"
   | "login_logs.col_event"
@@ -595,6 +614,7 @@ export type MessageId =
   | "profile.name"
   | "profile.tab_basic"
   | "profile.tab_password"
+  | "profile.tab_two_factor"
   | "settings.attachments_audio_max_mb"
   | "settings.attachments_description"
   | "settings.attachments_file_max_mb"
@@ -621,6 +641,8 @@ export type MessageId =
   | "settings.mail_test_title"
   | "settings.mail_test_to"
   | "settings.mail_test_to_placeholder"
+  | "settings.require_admin_two_factor_hint"
+  | "settings.require_member_two_factor_hint"
   | "tenants.change_owner"
   | "tenants.export"
   | "tenants.impersonate"
@@ -633,6 +655,8 @@ export type MessageId =
   | "tenants.llm_budget_placeholder"
   | "tenants.llm_budget_saved"
   | "tenants.llm_budget_title"
+  | "two_factor.status_disabled"
+  | "two_factor.status_enabled"
 
 // 登记消息 ID：@go-tenon/ui 与 @go-tenon/ui/core 的 useT 只接受其中的 ID。
 declare module "@go-tenon/ui/i18n" {

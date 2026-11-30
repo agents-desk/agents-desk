@@ -32,7 +32,7 @@ func TestAdminOpsAPIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	login := call(h, http.MethodPost, "/admin/api/auth/login", `{"email":"ops@example.com","password":"password"}`, nil)
-	if login.status != http.StatusNoContent || login.cookie == nil {
+	if login.status != http.StatusOK || login.cookie == nil {
 		t.Fatalf("管理员登录：%d %s", login.status, login.body)
 	}
 

@@ -54,18 +54,22 @@ func (Language) Schema(r huma.Registry) *huma.Schema { return contract.EnumSchem
 
 // General 是平台常规设置。字段不带 omitempty，见 tenon/settings 文档。
 type General struct {
-	SiteName        string   `json:"site_name" minLength:"1" maxLength:"60"`
-	LogoFileID      string   `json:"logo_file_id" maxLength:"36"`
-	SupportEmail    string   `json:"support_email" maxLength:"120"`
-	DefaultLanguage Language `json:"default_language"`
+	SiteName               string   `json:"site_name" minLength:"1" maxLength:"60"`
+	LogoFileID             string   `json:"logo_file_id" maxLength:"36"`
+	SupportEmail           string   `json:"support_email" maxLength:"120"`
+	DefaultLanguage        Language `json:"default_language"`
+	RequireAdminTwoFactor  bool     `json:"require_admin_two_factor"`  // 平台管理员端是否强制启用谷歌验证器两步认证
+	RequireMemberTwoFactor bool     `json:"require_member_two_factor"` // 工作区端是否强制启用谷歌验证器两步认证
 }
 
 // GeneralDefaults 是平台常规设置的默认值。
 var GeneralDefaults = General{
-	SiteName:        "agents-desk",
-	LogoFileID:      "",
-	SupportEmail:    "",
-	DefaultLanguage: LangZhCN,
+	SiteName:               "agents-desk",
+	LogoFileID:             "",
+	SupportEmail:           "",
+	DefaultLanguage:        LangZhCN,
+	RequireAdminTwoFactor:  false,
+	RequireMemberTwoFactor: false,
 }
 
 // Mail 是平台邮件服务（Resend）设置。APIKey 为空表示暂不启用外发（仅写入日志），落库时自动加密保存。

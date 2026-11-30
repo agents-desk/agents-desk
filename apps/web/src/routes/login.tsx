@@ -9,10 +9,12 @@ import {
   ForgotPasswordForm,
   LanguageMenu,
   LoginForm,
+  type LoginFormStep,
   loginSearch,
   redirectIfSignedIn,
   SplitAuthLayout,
   SwitchAccountNotice,
+  type TwoFactorLoginResult,
   useFavicon,
   useLanguage,
   useSignedIn,
@@ -46,6 +48,19 @@ function Login() {
   const desktop = host()
 
   const [forgot, setForgot] = useState(false)
+  const [loginStep, setLoginStep] = useState<LoginFormStep>("credentials")
+  const [challenge, setChallenge] = useState<TwoFactorLoginResult | null>(null)
+
+  const title = forgot
+    ? t("login.forgot_title")
+    : loginStep === "two_factor"
+      ? t("login.two_factor_title")
+      : loginStep === "enroll"
+        ? t("login.enroll_title")
+        : loginStep === "recovery_codes"
+          ? t("login.recovery_codes_title")
+          : t("login.title")
+  const description = forgot || loginStep !== "credentials" ? undefined : t("login.description")
 
   const aside = (
     <Stack gap="xl">
@@ -102,8 +117,8 @@ function Login() {
         brand={brandName}
         aside={aside}
         asideFooter={`${brandName} · ${t("login.aside_footer")}`}
-        title={forgot ? t("login.forgot_title") : t("login.title")}
-        description={forgot ? undefined : t("login.description")}
+        title={title}
+        description={description}
         footer={t("login.footer_hint")}
       >
         {desktop ? (
@@ -118,14 +133,21 @@ function Login() {
           />
         ) : (
           <Stack gap="md">
-            <SwitchAccountNotice
-              name={user.data?.name}
-              email={user.data?.email}
-              continueTo="/workspaces"
-              continueLabel={t("choose_tenant.title")}
-            />
+            {loginStep === "credentials" && (
+              <SwitchAccountNotice
+                name={user.data?.name}
+                email={user.data?.email}
+                continueTo="/workspaces"
+                continueLabel={t("choose_tenant.title")}
+              />
+            )}
             <LoginForm
               login={(values) => login({ email: values.email.trim().toLowerCase(), password: values.password })}
+              verifyTwoFactor={api.auth.loginTwoFactor}
+              completeEnroll={api.auth.loginEnrollTwoFactor}
+              challenge={challenge}
+              onStepChange={setLoginStep}
+              onResetChallenge={() => setChallenge(null)}
               redirect={redirectTarget}
               emailPlaceholder={t("login.email_placeholder")}
               submitSize="md"
@@ -137,9 +159,10 @@ function Login() {
               }
             />
             {/* 仅在开发环境提供多角色快捷登录，生产构建自动移除 */}
-            {import.meta.env.DEV && (
+            {import.meta.env.DEV && loginStep === "credentials" && (
               <TestAccountSignIn
                 login={login}
+                onChallenge={setChallenge}
                 redirect={redirectTarget}
                 accounts={[
                   { label: t("test_account.role_owner"), email: "owner@example.com", password: "password" },

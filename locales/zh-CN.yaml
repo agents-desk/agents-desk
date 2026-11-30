@@ -2,7 +2,7 @@
 platform_admin.not_found: 平台管理员不存在
 platform_admin.disabled: 这个平台管理员账号已停用
 platform_admin.email_taken: 这个邮箱已经是平台管理员
-platform_admin.self: 不能停用当前登录的管理员账号
+platform_admin.self: 不能对当前登录的管理员账号执行此操作
 platform_admin.status.active: 正常
 platform_admin.status.disabled: 已停用
 admin.title: 平台管理员
@@ -11,8 +11,10 @@ admin.fields.name: 名字
 admin.fields.email: 邮箱
 admin.fields.password: 初始密码
 admin.fields.status: 状态
+admin.fields.two_factor_enabled: 两步认证
 admin.fields.self: 当前账号
 admin.fields.created_at: 创建时间
+admin.actions.reset-two-factor: 重置两步认证
 admin.actions.disable: 停用
 admin.actions.enable: 启用
 
@@ -40,8 +42,10 @@ member.fields.password: 初始密码
 member.actions.remove: 移出
 member.fields.q: 搜索成员
 member.fields.tenant_count: 所属工作区数
+member.fields.two_factor_enabled: 两步认证
 member.fields.disabled_at: 停用时间
 member.fields.created_at: 创建时间
+member.actions.reset-two-factor: 重置两步认证
 member.actions.disable: 停用账号
 member.actions.enable: 启用账号
 member_account.status.active: 正常
@@ -64,6 +68,7 @@ team.status.disabled: 已停用
 team.actions.disable: 停用
 team.actions.enable: 启用
 account.wrong_password: 当前密码不正确
+account.two_factor_required: 管理员已开启强制两步认证，不能自行关闭
 member.invalid_time_zone: "不认识的时区“{{.time_zone}}”"
 member.invalid_language: 语言标签格式不正确（应为 BCP 47，例如 zh-CN、en、hi-Latn、pt-BR）
 member.ui_language.zh-CN: 简体中文
@@ -435,6 +440,11 @@ activity.platform_admin.disabled: "停用了平台管理员「{{.name}}」"
 activity.platform_admin.enabled: "启用了平台管理员「{{.name}}」"
 activity.platform_admin.profile_updated: "更新了个人资料（{{.changed}}）"
 activity.platform_admin.password_changed: "修改了登录密码"
+activity.platform_admin.two_factor_enabled: "开启了谷歌验证器两步认证"
+activity.platform_admin.two_factor_disabled: "关闭了谷歌验证器两步认证"
+activity.platform_admin.two_factor_rotated: "更换了谷歌验证器设备"
+activity.platform_admin.recovery_codes_regenerated: "重新生成了两步认证恢复码"
+activity.platform_admin.two_factor_reset: "重置了平台管理员「{{.name}}」的两步认证"
 activity.member.password_reset: "管理员重置了成员登录密码"
 activity.tenant.created: "创建了工作区「{{.name}}」（{{.slug}}）"
 activity.tenant.renamed: "将工作区名称从「{{.from}}」修改为「{{.to}}」"
@@ -468,6 +478,11 @@ activity.member.password_changed: "修改了成员登录密码"
 activity.member.handed_over: "为成员「{{.name}}」执行工作交接（会话 {{.transferred_conversations}} 条、工单 {{.transferred_tickets}} 个）"
 activity.member.disabled: "平台停用了成员账号「{{.name}}」"
 activity.member.enabled: "平台启用了成员账号「{{.name}}」"
+activity.member.two_factor_enabled: "开启了谷歌验证器两步认证"
+activity.member.two_factor_disabled: "关闭了谷歌验证器两步认证"
+activity.member.two_factor_rotated: "更换了谷歌验证器设备"
+activity.member.recovery_codes_regenerated: "重新生成了两步认证恢复码"
+activity.member.two_factor_reset: "重置了成员「{{.name}}」的两步认证"
 activity.role.created: "创建了角色「{{.name}}」"
 activity.role.updated: "更新了角色「{{.name}}」"
 activity.role.deleted: "删除了角色「{{.name}}」"
@@ -540,6 +555,8 @@ general.fields.site_name: 平台名称
 general.fields.logo_file_id: 平台 Logo
 general.fields.support_email: 支持联系邮箱
 general.fields.default_language: 默认界面语言
+general.fields.require_admin_two_factor: 管理员端强制两步认证
+general.fields.require_member_two_factor: 工作区端强制两步认证
 
 mail.title: 邮件服务（Resend）
 mail.fields.from_name: 发件人名称

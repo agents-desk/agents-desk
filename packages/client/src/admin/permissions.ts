@@ -57,6 +57,8 @@ export const required = {
     memberEnable: ["tenants:manage"],
     memberGet: ["tenants:manage"],
     memberList: ["tenants:manage"],
+    memberResetTwoFactor: ["tenants:manage"],
+    resetTwoFactor: ["platform-admins:manage"],
     update: ["platform-admins:manage"],
   },
   attachments: {

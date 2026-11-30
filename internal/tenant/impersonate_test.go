@@ -252,7 +252,7 @@ func TestImpersonateEndToEnd(t *testing.T) {
 
 	// 7b. 浏览器存在残留 __Host-impersonation 时，普通登录接口同时写入 __Host-session 并清除 __Host-impersonation。
 	rr = do(http.MethodPost, "/api/auth/login", `{"email":"alice@example.com","password":"secret-pass-123"}`, "", impCookie)
-	if rr.Code != http.StatusNoContent {
+	if rr.Code != http.StatusOK {
 		t.Fatalf("normal login: %d %s", rr.Code, rr.Body.String())
 	}
 	var gotSession, loginClearedImp bool

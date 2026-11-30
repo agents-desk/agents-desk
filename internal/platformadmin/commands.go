@@ -120,6 +120,34 @@ func Commands(db *bun.DB, roles *authz.Store, logins *login.Realm, tokens *apito
 	opsToken.Flags().DurationVar(&ttl, "ttl", 24*time.Hour, "令牌有效期，默认 24h")
 	_ = opsToken.MarkFlagRequired("email")
 
-	group.AddCommand(create, createOps, opsToken)
+	var resetEmail string
+	reset2FA := &cobra.Command{
+		Use:     "reset-2fa",
+		Short:   "解除指定平台管理员的两步认证绑定并撤销其全部登录会话（应急找回用）",
+		Example: "agents-desk admin reset-2fa --email admin@example.com",
+		Args:    command.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx := cmd.Context()
+			ref, err := logins.Lookup(ctx, login.Email(strings.TrimSpace(resetEmail)))
+			if err != nil {
+				return fmt.Errorf("未找到邮箱为 %s 的平台管理员: %w", resetEmail, err)
+			}
+			err = database.RunInTx(ctx, db, nil, func(ctx context.Context, tx database.Tx) error {
+				if err := logins.DisableTwoFactor(ctx, tx, ref); err != nil {
+					return err
+				}
+				return apitoken.Erase(ctx, tx, ref)
+			})
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), "已重置平台管理员两步认证并撤销其登录会话:", strings.TrimSpace(resetEmail))
+			return err
+		},
+	}
+	reset2FA.Flags().StringVar(&resetEmail, "email", "", "平台管理员的登录邮箱")
+	_ = reset2FA.MarkFlagRequired("email")
+
+	group.AddCommand(create, createOps, opsToken, reset2FA)
 	return group
 }
