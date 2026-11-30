@@ -684,7 +684,6 @@ export const messages = {
     "contacts.view_name_placeholder": "e.g. VIP users, Chinese leads",
     "contacts.view_section": "Saved filters",
     "contacts.view_updated": "Filter updated",
-    "context_menu.command_palette": "Command palette…",
     "context_menu.copy_email": "Copy email",
     "context_menu.copy_link": "Copy link",
     "context_menu.copy_name": "Copy name",
@@ -694,8 +693,6 @@ export const messages = {
     "context_menu.marked_read": "Marked as read",
     "context_menu.open": "Open",
     "context_menu.open_new_tab": "Open in new tab",
-    "context_menu.refresh_view": "Refresh view",
-    "context_menu.shortcuts": "Keyboard shortcuts",
     "event.assigned": "{{.who}} assigned the conversation to {{.assignee}}",
     "event.assigned_team_member": "{{.who}} moved the conversation to {{.team}} and assigned it to {{.assignee}}",
     "event.attr_changed": "{{.name}}: {{.from}} → {{.to}}",
@@ -2783,7 +2780,6 @@ export const messages = {
     "contacts.view_name_placeholder": "例如 VIP 客户、中文用户",
     "contacts.view_section": "保存的筛选",
     "contacts.view_updated": "已更新筛选",
-    "context_menu.command_palette": "命令面板…",
     "context_menu.copy_email": "复制邮箱",
     "context_menu.copy_link": "复制链接",
     "context_menu.copy_name": "复制姓名",
@@ -2793,8 +2789,6 @@ export const messages = {
     "context_menu.marked_read": "已标为已读",
     "context_menu.open": "打开",
     "context_menu.open_new_tab": "在新标签页打开",
-    "context_menu.refresh_view": "刷新当前视图",
-    "context_menu.shortcuts": "键盘快捷键",
     "event.assigned": "{{.who}} 把会话指派给 {{.assignee}}",
     "event.assigned_team_member": "{{.who}} 把会话转到 {{.team}}，指派给 {{.assignee}}",
     "event.attr_changed": "{{.name}}：{{.from}} → {{.to}}",
@@ -4885,7 +4879,6 @@ export type MessageId =
   | "contacts.view_name_placeholder"
   | "contacts.view_section"
   | "contacts.view_updated"
-  | "context_menu.command_palette"
   | "context_menu.copy_email"
   | "context_menu.copy_link"
   | "context_menu.copy_name"
@@ -4895,8 +4888,6 @@ export type MessageId =
   | "context_menu.marked_read"
   | "context_menu.open"
   | "context_menu.open_new_tab"
-  | "context_menu.refresh_view"
-  | "context_menu.shortcuts"
   | "event.assigned"
   | "event.assigned_team_member"
   | "event.attr_changed"
