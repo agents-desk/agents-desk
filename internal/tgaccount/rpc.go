@@ -34,7 +34,7 @@ const (
 	ctrlDisconnect = "disconnect"
 
 	rpcCallTimeout  = 45 * time.Second
-	mediaRPCTimeout = 2 * time.Minute
+	mediaRPCTimeout = 10 * time.Minute
 )
 
 // errCtrlStopped 表示管理操作通过控制广播停用或断开了长连接。
@@ -63,21 +63,28 @@ func (e *rpcTGError) Error() string { return e.msg }
 func (e *rpcTGError) Unwrap() error { return e.tgErr }
 
 type accountRPCRequest struct {
-	Op           string              `json:"op"`
-	Peer         Peer                `json:"peer,omitempty"`
-	Text         string              `json:"text,omitempty"`
-	Attachment   *channel.Attachment `json:"attachment,omitempty"`
-	Caption      string              `json:"caption,omitempty"`
-	ReplyToMsgID int                 `json:"reply_to_msg_id,omitempty"`
-	RandomID     int64               `json:"random_id,omitempty"`
-	MessageID    int                 `json:"message_id,omitempty"`
-	MessageIDs   []int               `json:"message_ids,omitempty"`
-	Revoke       bool                `json:"revoke,omitempty"`
-	MediaRef     string              `json:"media_ref,omitempty"`
-	MaxBytes     int64               `json:"max_bytes,omitempty"`
-	OffsetID     int                 `json:"offset_id,omitempty"`
-	Limit        int                 `json:"limit,omitempty"`
-	Muted        bool                `json:"muted,omitempty"`
+	Op              string              `json:"op"`
+	Peer            Peer                `json:"peer,omitempty"`
+	Text            string              `json:"text,omitempty"`
+	Attachment      *channel.Attachment `json:"attachment,omitempty"`
+	Caption         string              `json:"caption,omitempty"`
+	ReplyToMsgID    int                 `json:"reply_to_msg_id,omitempty"`
+	RandomID        int64               `json:"random_id,omitempty"`
+	MessageID       int                 `json:"message_id,omitempty"`
+	MessageIDs      []int               `json:"message_ids,omitempty"`
+	Revoke          bool                `json:"revoke,omitempty"`
+	MediaRef        string              `json:"media_ref,omitempty"`
+	Filename        string              `json:"filename,omitempty"`
+	ContentType     string              `json:"content_type,omitempty"`
+	AcceptTypes     []string            `json:"accept_types,omitempty"`
+	AcceptMaxSize   int64               `json:"accept_max_size,omitempty"`
+	AcceptMaxDim    int                 `json:"accept_max_dim,omitempty"`
+	ProgressSubject string              `json:"progress_subject,omitempty"`
+	CancelSubject   string              `json:"cancel_subject,omitempty"`
+	MaxBytes        int64               `json:"max_bytes,omitempty"`
+	OffsetID        int                 `json:"offset_id,omitempty"`
+	Limit           int                 `json:"limit,omitempty"`
+	Muted           bool                `json:"muted,omitempty"`
 }
 
 type accountRPCResponse struct {
@@ -124,6 +131,10 @@ func encodeRPCError(err error) *rpcError {
 		out.Code = channel.ErrMediaUnavailable.Code()
 	case errors.Is(err, channel.ErrMediaTooLarge):
 		out.Code = channel.ErrMediaTooLarge.Code()
+	case errors.Is(err, filesystem.ErrNotAccepted):
+		out.Code = filesystem.ErrNotAccepted.Code()
+	case errors.Is(err, filesystem.ErrTooLarge):
+		out.Code = filesystem.ErrTooLarge.Code()
 	case errors.Is(err, channel.ErrEditExpired):
 		out.Code = channel.ErrEditExpired.Code()
 	case errors.Is(err, channel.ErrEditForbidden):
@@ -188,6 +199,10 @@ func decodeRPCError(re *rpcError) error {
 		err = channel.ErrMediaUnavailable.Wrap(cause)
 	case channel.ErrMediaTooLarge.Code():
 		err = channel.ErrMediaTooLarge.Wrap(cause)
+	case filesystem.ErrNotAccepted.Code():
+		err = filesystem.ErrNotAccepted.Wrap(cause)
+	case filesystem.ErrTooLarge.Code():
+		err = filesystem.ErrTooLarge.Wrap(cause)
 	case channel.ErrEditExpired.Code():
 		err = channel.ErrEditExpired.Wrap(cause)
 	case channel.ErrEditForbidden.Code():
@@ -264,11 +279,16 @@ func (m *Manager) handleAccountRPC(ctx context.Context, ch *channel.Channel, cli
 		return
 	}
 	timeout := rpcCallTimeout
-	if req.Op == "fetch_media" || req.Op == "send_media" {
+	if req.Op == "fetch_media" || req.Op == "ingest_media" || req.Op == "send_media" {
 		timeout = mediaRPCTimeout
 	}
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if req.CancelSubject != "" && m.nc != nil {
+		if sub, subErr := m.nc.Subscribe(req.CancelSubject, func(_ *nats.Msg) { cancel() }); subErr == nil {
+			defer func() { _ = sub.Unsubscribe() }()
+		}
+	}
 
 	var resp accountRPCResponse
 	switch req.Op {
@@ -354,6 +374,43 @@ func (m *Manager) handleAccountRPC(ctx context.Context, ch *channel.Channel, cli
 		resp.Filename = fetched.Filename
 		resp.ContentType = fetched.ContentType
 		resp.Size = uploaded.Size
+	case "ingest_media":
+		if m.files == nil {
+			resp.Error = encodeRPCError(errors.New("tgaccount: filesystem service is required for cross-instance media ingest"))
+			break
+		}
+		var onProgress func(int64)
+		if req.ProgressSubject != "" && m.nc != nil {
+			var lastEmit time.Time
+			onProgress = func(written int64) {
+				now := time.Now()
+				if !lastEmit.IsZero() && now.Sub(lastEmit) < 250*time.Millisecond {
+					return
+				}
+				lastEmit = now
+				raw, _ := json.Marshal(written)
+				_ = m.nc.Publish(req.ProgressSubject, raw)
+			}
+		}
+		ingested, ingErr := m.ingestWithClient(callCtx, ch, cli, req.MediaRef, channel.MediaIngestOptions{
+			Filename:    req.Filename,
+			ContentType: req.ContentType,
+			Accept: filesystem.Accept{
+				Types:        req.AcceptTypes,
+				MaxSize:      filesystem.ByteSize(req.AcceptMaxSize),
+				MaxDimension: req.AcceptMaxDim,
+			},
+			MaxBytes:   req.MaxBytes,
+			OnProgress: onProgress,
+		})
+		if ingErr != nil {
+			resp.Error = encodeRPCError(ingErr)
+			break
+		}
+		resp.MediaFileID = ingested.ID.String()
+		resp.Filename = ingested.Filename
+		resp.ContentType = ingested.ContentType
+		resp.Size = ingested.Size
 	case "list_dialogs":
 		dialogs, err := cli.ListDialogs(callCtx, req.Limit)
 		if err != nil {
@@ -444,6 +501,53 @@ func (m *Manager) rpcFetchMedia(ctx context.Context, ch *channel.Channel, ref st
 		ContentType: resp.ContentType,
 		Size:        resp.Size,
 	}, nil
+}
+
+// rpcIngestMedia 通过 NATS RPC 让持有 MTProto 长连接的实例直接将远端媒体摄取为 ready 文件，
+// 零 S3 二次中转，同时透传流式进度与取消信号。
+func (m *Manager) rpcIngestMedia(ctx context.Context, ch *channel.Channel, ref string, opts channel.MediaIngestOptions) (filesystem.File, error) {
+	if m.files == nil {
+		return filesystem.File{}, errors.New("tgaccount: filesystem service is required for cross-instance media ingest")
+	}
+	if m.nc == nil {
+		return filesystem.File{}, ErrTemporarilyUnavailable.New()
+	}
+	req := accountRPCRequest{
+		Op:            "ingest_media",
+		MediaRef:      ref,
+		Filename:      opts.Filename,
+		ContentType:   opts.ContentType,
+		AcceptTypes:   opts.Accept.Types,
+		AcceptMaxSize: int64(opts.Accept.MaxSize),
+		AcceptMaxDim:  opts.Accept.MaxDimension,
+		MaxBytes:      opts.MaxBytes,
+		CancelSubject: m.nc.NewInbox(),
+	}
+	if opts.OnProgress != nil {
+		req.ProgressSubject = m.nc.NewInbox()
+		if sub, err := m.nc.Subscribe(req.ProgressSubject, func(msg *nats.Msg) {
+			var written int64
+			if json.Unmarshal(msg.Data, &written) == nil && written > 0 {
+				opts.OnProgress(written)
+			}
+		}); err == nil {
+			defer func() { _ = sub.Unsubscribe() }()
+		}
+	}
+	stopCancel := context.AfterFunc(ctx, func() {
+		_ = m.nc.Publish(req.CancelSubject, nil)
+	})
+	defer stopCancel()
+
+	resp, err := m.requestAccountRPC(ctx, ch.ID, req, mediaRPCTimeout)
+	if err != nil {
+		return filesystem.File{}, err
+	}
+	fid, err := uuid.Parse(resp.MediaFileID)
+	if err != nil {
+		return filesystem.File{}, errors.Wrap(err, "parse ingested media file id")
+	}
+	return m.files.Get(ctx, fid)
 }
 
 func (m *Manager) handleLoginRPC(entry *loginEntry, msg *nats.Msg) {

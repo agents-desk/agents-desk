@@ -5,7 +5,7 @@ import type {
   ConversationPreviewAttachment,
   File as UploadedFile,
 } from "@agents-desk/client/tenant"
-import { ActionIcon, Box, Group, Loader, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core"
+import { ActionIcon, Box, Group, Loader, Progress, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core"
 import {
   IconAlertCircle,
   IconDownload,
@@ -23,8 +23,9 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { uploadFile } from "@go-tenon/client"
 import { formatFileSize, notifyError, type UploadQueueItem, useT } from "@go-tenon/ui"
-import { type ReactNode, useCallback, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useState } from "react"
 import { apiKit, kit, tenantApi } from "../api"
+import { type AttachmentFetchProgress, clearAttachmentProgress, useAttachmentProgress } from "./channel"
 
 /** ATTACHMENT_ACCEPT 为 undefined，允许工作区成员选择和拖入任意类型的文件附件。 */
 export const ATTACHMENT_ACCEPT: string | undefined = undefined
@@ -273,9 +274,52 @@ export function AttachmentStrip({
   )
 }
 
+/** isPermanentAttachmentError 报告附件是否因不可重试的永久错误（超限、格式不支持、源文件失效）而不可拉取。 */
+function isPermanentAttachmentError(att: ConversationAttachmentDTO): boolean {
+  if (att.status !== "unavailable") return false
+  return (
+    att.error === "channel.media_too_large" ||
+    att.error === "filesystem.not_accepted" ||
+    att.error === "channel.media_unavailable"
+  )
+}
+
+/** attachmentErrorText 按附件错误码返回对应的本地化提示文字；无明确错误时返回空字符串。 */
+function attachmentErrorText(att: ConversationAttachmentDTO, t: ReturnType<typeof useT>): string {
+  if (att.error === "channel.media_too_large") return t("inbox.media_too_large")
+  if (att.error === "filesystem.not_accepted") return t("inbox.media_unsupported_format")
+  if (att.error === "channel.media_unavailable" || att.status === "unavailable") return t("inbox.media_unavailable")
+  if (att.error) return t("inbox.media_fetch_failed")
+  return ""
+}
+
+/** calcFetchProgress 计算拉取进度百分比（0-100，未知总大小时返回 null）及可读说明文本。 */
+function calcFetchProgress(
+  progress: AttachmentFetchProgress | undefined,
+  fallbackSize: number,
+  t: ReturnType<typeof useT>,
+): { percent: number | null; label: string } {
+  const total = progress?.total || fallbackSize || 0
+  const loaded = progress?.loaded ?? 0
+  if (total > 0 && loaded > 0) {
+    const percent = Math.min(100, Math.round((loaded / total) * 100))
+    return {
+      percent,
+      label: `${percent}% · ${formatFileSize(loaded)} / ${formatFileSize(total)}`,
+    }
+  }
+  if (loaded > 0) {
+    return { percent: null, label: formatFileSize(loaded) }
+  }
+  if (total > 0) {
+    return { percent: 0, label: `${t("inbox.media_loading")} (${formatFileSize(total)})` }
+  }
+  return { percent: null, label: t("inbox.media_loading") }
+}
+
 /**
  * MessageAttachments 渲染消息或内部备注附带的图片、视频、音频/语音与文件附件：
- * 外部渠道未下载的视频和大文件先展示封面与元数据，点击后按需拉取并播放或下载。
+ * 外部渠道未下载的视频和大文件先展示封面与元数据，点击后异步拉取并经会话实时频道展示进度，支持随时取消。
  */
 export function MessageAttachments({
   conversationId,
@@ -291,7 +335,25 @@ export function MessageAttachments({
   const t = useT()
   const queryClient = useQueryClient()
   const [overrides, setOverrides] = useState<Record<string, ConversationAttachmentDTO>>({})
-  const [fetchingIds, setFetchingIds] = useState<Record<string, boolean>>({})
+  const [pendingIds, setPendingIds] = useState<Record<string, boolean>>({})
+
+  // 当服务端时间线刷新返回最新附件状态时，清除已过期的乐观覆写，确保终态（ready/remote/unavailable）立即生效。
+  useEffect(() => {
+    if (!attachments || attachments.length === 0) return
+    setOverrides((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const att of attachments) {
+        const ov = next[att.id]
+        if (!ov) continue
+        if (att.status !== ov.status || att.url !== ov.url || att.error !== ov.error) {
+          delete next[att.id]
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [attachments])
 
   if (!attachments || attachments.length === 0) return null
 
@@ -303,8 +365,8 @@ export function MessageAttachments({
   const cols = images.length === 1 ? 1 : images.length === 2 || images.length === 4 ? 2 : 3
 
   const fetchAttachment = async (att: ConversationAttachmentDTO): Promise<ConversationAttachmentDTO | null> => {
-    if (fetchingIds[att.id]) return null
-    setFetchingIds((prev) => ({ ...prev, [att.id]: true }))
+    if (pendingIds[att.id]) return null
+    setPendingIds((prev) => ({ ...prev, [att.id]: true }))
     try {
       const updated = await tenantApi.conversation.attachmentFetch(conversationId, att.id)
       setOverrides((prev) => ({ ...prev, [att.id]: updated }))
@@ -312,9 +374,29 @@ export function MessageAttachments({
       return updated
     } catch (err) {
       notifyError(err)
+      void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.key() })
       return null
     } finally {
-      setFetchingIds((prev) => {
+      setPendingIds((prev) => {
+        const next = { ...prev }
+        delete next[att.id]
+        return next
+      })
+    }
+  }
+
+  const cancelAttachment = async (att: ConversationAttachmentDTO): Promise<void> => {
+    if (pendingIds[att.id]) return
+    setPendingIds((prev) => ({ ...prev, [att.id]: true }))
+    try {
+      clearAttachmentProgress(att.id)
+      const updated = await tenantApi.conversation.attachmentFetchCancel(conversationId, att.id)
+      setOverrides((prev) => ({ ...prev, [att.id]: updated }))
+      void queryClient.invalidateQueries({ queryKey: kit.queries.conversation.key() })
+    } catch (err) {
+      notifyError(err)
+    } finally {
+      setPendingIds((prev) => {
         const next = { ...prev }
         delete next[att.id]
         return next
@@ -326,47 +408,17 @@ export function MessageAttachments({
     <Stack gap={6} mt={hasText ? 6 : 0}>
       {images.length > 0 && (
         <Box className="inbox-msg-images" data-cols={cols}>
-          {images.map((img) => {
-            const singleStyle =
-              images.length === 1 && img.width && img.height ? { aspectRatio: `${img.width} / ${img.height}` } : undefined
-            const loading = Boolean(fetchingIds[img.id]) || img.status === "pending" || img.status === "fetching"
-            if (img.status === "ready" && img.url) {
-              return (
-                <UnstyledButton
-                  key={img.id}
-                  className="inbox-msg-img"
-                  data-single={images.length === 1 || undefined}
-                  style={singleStyle}
-                  onClick={() => onPreview({ src: img.url!, filename: img.filename })}
-                  aria-label={t("inbox.view_image")}
-                >
-                  <img src={img.thumb_url || img.url} alt={img.filename} loading="lazy" />
-                </UnstyledButton>
-              )
-            }
-            return (
-              <UnstyledButton
-                key={img.id}
-                className="inbox-msg-img inbox-msg-img-placeholder"
-                data-single={images.length === 1 || undefined}
-                style={singleStyle}
-                disabled={loading || (img.status === "unavailable" && img.error === "channel.media_too_large")}
-                onClick={() => void fetchAttachment(img)}
-                aria-label={t("inbox.view_image")}
-              >
-                {img.thumb_url && <img src={img.thumb_url} alt={img.filename} loading="lazy" />}
-                <Box className="inbox-media-overlay">
-                  {loading ? (
-                    <Loader size={18} color="white" />
-                  ) : img.status === "unavailable" ? (
-                    <IconAlertCircle size={18} />
-                  ) : (
-                    <IconDownload size={18} />
-                  )}
-                </Box>
-              </UnstyledButton>
-            )
-          })}
+          {images.map((img) => (
+            <ImageAttachmentTile
+              key={img.id}
+              img={img}
+              single={images.length === 1}
+              busy={Boolean(pendingIds[img.id])}
+              onPreview={onPreview}
+              onFetch={() => void fetchAttachment(img)}
+              onCancel={() => void cancelAttachment(img)}
+            />
+          ))}
         </Box>
       )}
       {videos.length > 0 && (
@@ -375,8 +427,9 @@ export function MessageAttachments({
             <VideoAttachmentCard
               key={v.id}
               att={v}
-              loading={Boolean(fetchingIds[v.id]) || v.status === "pending" || v.status === "fetching"}
+              busy={Boolean(pendingIds[v.id])}
               onFetch={() => fetchAttachment(v)}
+              onCancel={() => void cancelAttachment(v)}
             />
           ))}
         </Stack>
@@ -387,107 +440,137 @@ export function MessageAttachments({
             <AudioAttachmentCard
               key={a.id}
               att={a}
-              loading={Boolean(fetchingIds[a.id]) || a.status === "pending" || a.status === "fetching"}
+              busy={Boolean(pendingIds[a.id])}
               onFetch={() => void fetchAttachment(a)}
+              onCancel={() => void cancelAttachment(a)}
             />
           ))}
         </Stack>
       )}
       {files.length > 0 && (
         <Stack gap={4}>
-          {files.map((f) => {
-            const loading = Boolean(fetchingIds[f.id]) || f.status === "pending" || f.status === "fetching"
-            const tooLarge = f.status === "unavailable" && f.error === "channel.media_too_large"
-            if (f.status === "ready" && f.url) {
-              return (
-                <a
-                  key={f.id}
-                  href={f.url}
-                  download={f.filename}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inbox-msg-file"
-                  aria-label={t("inbox.download_file")}
-                >
-                  <Box className="inbox-attach-file-icon" c="dimmed">
-                    {fileIcon(f.content_type, f.filename, 18)}
-                  </Box>
-                  <Box style={{ minWidth: 0, flex: 1 }}>
-                    <Tooltip label={f.filename} openDelay={350}>
-                      <Text size="xs" fw={500} truncate>
-                        {f.filename}
-                      </Text>
-                    </Tooltip>
-                    <Text size="xs" c="dimmed">
-                      {formatFileSize(f.size)}
-                    </Text>
-                  </Box>
-                  <Box className="inbox-attach-file-icon" c="dimmed">
-                    <IconDownload size={16} />
-                  </Box>
-                </a>
-              )
-            }
-            return (
-              <UnstyledButton
-                key={f.id}
-                className="inbox-msg-file"
-                disabled={loading || tooLarge}
-                onClick={async () => {
-                  const res = await fetchAttachment(f)
-                  if (res?.url) {
-                    window.open(res.url, "_blank", "noopener,noreferrer")
-                  }
-                }}
-              >
-                <Box className="inbox-attach-file-icon" c={tooLarge ? "red" : "dimmed"}>
-                  {loading ? <Loader size={15} /> : tooLarge ? <IconAlertCircle size={16} /> : fileIcon(f.content_type, f.filename, 18)}
-                </Box>
-                <Box style={{ minWidth: 0, flex: 1 }}>
-                  <Tooltip label={f.filename} openDelay={350}>
-                    <Text size="xs" fw={500} truncate>
-                      {f.filename}
-                    </Text>
-                  </Tooltip>
-                  <Text size="xs" c={tooLarge ? "red" : "dimmed"} truncate>
-                    {loading
-                      ? t("inbox.media_loading")
-                      : tooLarge
-                        ? `${formatFileSize(f.size)} · ${t("inbox.media_too_large")}`
-                        : f.status === "unavailable"
-                          ? t("inbox.media_unavailable")
-                          : `${formatFileSize(f.size)} · ${t("inbox.media_load_file")}`}
-                  </Text>
-                </Box>
-                {!loading && !tooLarge && (
-                  <Box className="inbox-attach-file-icon" c="dimmed">
-                    {f.status === "unavailable" ? <IconRefresh size={16} /> : <IconDownload size={16} />}
-                  </Box>
-                )}
-              </UnstyledButton>
-            )
-          })}
+          {files.map((f) => (
+            <FileAttachmentCard
+              key={f.id}
+              att={f}
+              busy={Boolean(pendingIds[f.id])}
+              onFetch={() => fetchAttachment(f)}
+              onCancel={() => void cancelAttachment(f)}
+            />
+          ))}
         </Stack>
       )}
     </Stack>
   )
 }
 
-/** VideoAttachmentCard 渲染视频封面预览卡片：未下载的远端视频点击后按需拉取并原地播放。 */
-function VideoAttachmentCard({
-  att,
-  loading,
+/** ImageAttachmentTile 渲染单张图片附件或未拉取占位图（支持实时进度与取消）。 */
+function ImageAttachmentTile({
+  img,
+  single,
+  busy,
+  onPreview,
   onFetch,
+  onCancel,
 }: {
-  att: ConversationAttachmentDTO
-  loading: boolean
-  onFetch: () => Promise<ConversationAttachmentDTO | null>
+  img: ConversationAttachmentDTO
+  single: boolean
+  busy: boolean
+  onPreview: (image: LightboxImage) => void
+  onFetch: () => void
+  onCancel: () => void
 }): ReactNode {
   const t = useT()
+  const progress = useAttachmentProgress(img.id)
+  const singleStyle = single && img.width && img.height ? { aspectRatio: `${img.width} / ${img.height}` } : undefined
+  const loading = busy || img.status === "pending" || img.status === "fetching"
+  const permanentErr = isPermanentAttachmentError(img)
+  const errText = attachmentErrorText(img, t)
+
+  if (img.status === "ready" && img.url) {
+    return (
+      <UnstyledButton
+        className="inbox-msg-img"
+        data-single={single || undefined}
+        style={singleStyle}
+        onClick={() => onPreview({ src: img.url!, filename: img.filename })}
+        aria-label={t("inbox.view_image")}
+      >
+        <img src={img.thumb_url || img.url} alt={img.filename} loading="lazy" />
+      </UnstyledButton>
+    )
+  }
+
+  const prog = loading ? calcFetchProgress(progress, img.size, t) : null
+
+  return (
+    <Box className="inbox-msg-img inbox-msg-img-placeholder" data-single={single || undefined} style={singleStyle}>
+      {img.thumb_url && <img src={img.thumb_url} alt={img.filename} loading="lazy" />}
+      <UnstyledButton
+        className="inbox-media-overlay"
+        disabled={busy || permanentErr}
+        onClick={loading ? onCancel : onFetch}
+        aria-label={loading ? t("inbox.media_cancel") : t("inbox.view_image")}
+      >
+        {loading ? (
+          <Tooltip label={t("inbox.media_cancel")} openDelay={200}>
+            <Box className="inbox-media-play-btn">
+              <IconX size={18} />
+            </Box>
+          </Tooltip>
+        ) : permanentErr ? (
+          <IconAlertCircle size={18} />
+        ) : img.error ? (
+          <IconRefresh size={18} />
+        ) : (
+          <IconDownload size={18} />
+        )}
+        {loading && prog && (
+          <Text size="xs" fw={500} className="inbox-media-hint">
+            {prog.percent !== null ? `${prog.percent}%` : prog.label}
+          </Text>
+        )}
+        {!loading && errText && (
+          <Text size="xs" fw={500} className="inbox-media-hint">
+            {errText}
+          </Text>
+        )}
+      </UnstyledButton>
+    </Box>
+  )
+}
+
+/** VideoAttachmentCard 渲染视频封面预览卡片：未下载的远端视频点击后异步拉取并展示实时进度条与取消按钮，就绪后自动播放。 */
+function VideoAttachmentCard({
+  att,
+  busy,
+  onFetch,
+  onCancel,
+}: {
+  att: ConversationAttachmentDTO
+  busy: boolean
+  onFetch: () => Promise<ConversationAttachmentDTO | null>
+  onCancel: () => void
+}): ReactNode {
+  const t = useT()
+  const progress = useAttachmentProgress(att.id)
   const [playing, setPlaying] = useState(false)
+  const [autoPlayOnReady, setAutoPlayOnReady] = useState(false)
+
   const dur = formatDuration(att.duration_ms)
-  const tooLarge = att.status === "unavailable" && att.error === "channel.media_too_large"
+  const loading = busy || att.status === "pending" || att.status === "fetching"
+  const permanentErr = isPermanentAttachmentError(att)
+  const errText = attachmentErrorText(att, t)
   const ratio = att.width && att.height ? { aspectRatio: `${att.width} / ${att.height}` } : undefined
+
+  useEffect(() => {
+    if (autoPlayOnReady && att.status === "ready" && att.url) {
+      setPlaying(true)
+      setAutoPlayOnReady(false)
+    } else if (autoPlayOnReady && !loading && att.status !== "ready") {
+      setAutoPlayOnReady(false)
+    }
+  }, [autoPlayOnReady, att.status, att.url, loading])
 
   if (playing && att.status === "ready" && att.url) {
     return (
@@ -499,16 +582,27 @@ function VideoAttachmentCard({
   }
 
   const handleActivate = async () => {
-    if (loading || tooLarge) return
+    if (busy || permanentErr) return
+    if (loading) {
+      setAutoPlayOnReady(false)
+      onCancel()
+      return
+    }
     if (att.status === "ready" && att.url) {
       setPlaying(true)
       return
     }
+    setAutoPlayOnReady(true)
     const fetched = await onFetch()
-    if (fetched?.status === "ready" && fetched.url) {
+    if (!fetched) {
+      setAutoPlayOnReady(false)
+    } else if (fetched.status === "ready" && fetched.url) {
       setPlaying(true)
+      setAutoPlayOnReady(false)
     }
   }
+
+  const prog = loading ? calcFetchProgress(progress, att.size, t) : null
 
   return (
     <Box className="inbox-msg-video" style={ratio}>
@@ -521,32 +615,46 @@ function VideoAttachmentCard({
       )}
       <UnstyledButton
         className="inbox-media-overlay"
-        disabled={loading || tooLarge}
+        disabled={busy || permanentErr}
         onClick={() => void handleActivate()}
-        aria-label={att.status === "ready" ? t("inbox.media_play_video") : t("inbox.media_load_video")}
+        aria-label={
+          loading
+            ? t("inbox.media_cancel")
+            : att.status === "ready"
+              ? t("inbox.media_play_video")
+              : t("inbox.media_load_video")
+        }
       >
         <Box className="inbox-media-play-btn">
           {loading ? (
-            <Loader size={20} color="white" />
-          ) : tooLarge ? (
+            <Tooltip label={t("inbox.media_cancel")} openDelay={200}>
+              <IconX size={20} />
+            </Tooltip>
+          ) : permanentErr ? (
             <IconAlertCircle size={20} />
           ) : att.status === "ready" ? (
             <IconPlayerPlay size={20} />
-          ) : att.status === "unavailable" ? (
+          ) : att.error || att.status === "unavailable" ? (
             <IconRefresh size={20} />
           ) : (
             <IconDownload size={20} />
           )}
         </Box>
-        {(loading || att.status !== "ready") && (
+        {loading && prog && (
+          <Stack gap={4} align="center" className="inbox-media-progress-wrap">
+            {prog.percent !== null ? (
+              <Progress value={prog.percent} size={5} radius="xl" color="brand" className="inbox-media-progress" />
+            ) : (
+              <Loader size={14} color="white" />
+            )}
+            <Text size="xs" fw={500} className="inbox-media-hint">
+              {prog.label}
+            </Text>
+          </Stack>
+        )}
+        {!loading && att.status !== "ready" && (
           <Text size="xs" fw={500} className="inbox-media-hint">
-            {loading
-              ? t("inbox.media_loading")
-              : tooLarge
-                ? t("inbox.media_too_large")
-                : att.status === "unavailable"
-                  ? t("inbox.media_retry")
-                  : t("inbox.media_load_video")}
+            {errText || t("inbox.media_load_video")}
           </Text>
         )}
       </UnstyledButton>
@@ -577,20 +685,143 @@ function VideoAttachmentCard({
   )
 }
 
-/** AudioAttachmentCard 渲染语音条或音频附件卡片，就绪后提供内联播放器。 */
-function AudioAttachmentCard({
+/** FileAttachmentCard 渲染文件附件卡片：已就绪直接下载，远端未拉取点击后异步拉取并展示内联进度条与取消按钮。 */
+function FileAttachmentCard({
   att,
-  loading,
+  busy,
   onFetch,
+  onCancel,
 }: {
   att: ConversationAttachmentDTO
-  loading: boolean
-  onFetch: () => void
+  busy: boolean
+  onFetch: () => Promise<ConversationAttachmentDTO | null>
+  onCancel: () => void
 }): ReactNode {
   const t = useT()
+  const progress = useAttachmentProgress(att.id)
+  const [openOnReady, setOpenOnReady] = useState(false)
+  const loading = busy || att.status === "pending" || att.status === "fetching"
+  const permanentErr = isPermanentAttachmentError(att)
+  const errText = attachmentErrorText(att, t)
+
+  useEffect(() => {
+    if (openOnReady && att.status === "ready" && att.url) {
+      setOpenOnReady(false)
+      window.open(att.url, "_blank", "noopener,noreferrer")
+    } else if (openOnReady && !loading && att.status !== "ready") {
+      setOpenOnReady(false)
+    }
+  }, [openOnReady, att.status, att.url, loading])
+
+  if (att.status === "ready" && att.url) {
+    return (
+      <a
+        href={att.url}
+        download={att.filename}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inbox-msg-file"
+        aria-label={t("inbox.download_file")}
+      >
+        <Box className="inbox-attach-file-icon" c="dimmed">
+          {fileIcon(att.content_type, att.filename, 18)}
+        </Box>
+        <Box style={{ minWidth: 0, flex: 1 }}>
+          <Tooltip label={att.filename} openDelay={350}>
+            <Text size="xs" fw={500} truncate>
+              {att.filename}
+            </Text>
+          </Tooltip>
+          <Text size="xs" c="dimmed">
+            {formatFileSize(att.size)}
+          </Text>
+        </Box>
+        <Box className="inbox-attach-file-icon" c="dimmed">
+          <IconDownload size={16} />
+        </Box>
+      </a>
+    )
+  }
+
+  const prog = loading ? calcFetchProgress(progress, att.size, t) : null
+
+  return (
+    <Group gap={8} wrap="nowrap" className="inbox-msg-file">
+      <UnstyledButton
+        style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1, textAlign: "left" }}
+        disabled={loading || permanentErr}
+        onClick={async () => {
+          setOpenOnReady(true)
+          const res = await onFetch()
+          if (!res) {
+            setOpenOnReady(false)
+          } else if (res.status === "ready" && res.url) {
+            setOpenOnReady(false)
+            window.open(res.url, "_blank", "noopener,noreferrer")
+          }
+        }}
+      >
+        <Box className="inbox-attach-file-icon" c={permanentErr || att.error ? "red" : "dimmed"}>
+          {loading ? (
+            <Loader size={15} />
+          ) : permanentErr ? (
+            <IconAlertCircle size={16} />
+          ) : (
+            fileIcon(att.content_type, att.filename, 18)
+          )}
+        </Box>
+        <Box style={{ minWidth: 0, flex: 1 }}>
+          <Tooltip label={att.filename} openDelay={350}>
+            <Text size="xs" fw={500} truncate>
+              {att.filename}
+            </Text>
+          </Tooltip>
+          <Text size="xs" c={permanentErr || att.error ? "red" : "dimmed"} truncate>
+            {loading && prog
+              ? prog.label
+              : errText
+                ? [att.size > 0 ? formatFileSize(att.size) : "", errText].filter(Boolean).join(" · ")
+                : `${formatFileSize(att.size)} · ${t("inbox.media_load_file")}`}
+          </Text>
+          {loading && prog && prog.percent !== null && (
+            <Progress value={prog.percent} size={4} radius="xl" color="brand" mt={4} />
+          )}
+        </Box>
+      </UnstyledButton>
+      {loading ? (
+        <Tooltip label={t("inbox.media_cancel")}>
+          <ActionIcon size="xs" variant="subtle" color="gray" disabled={busy} onClick={onCancel} aria-label={t("inbox.media_cancel")}>
+            <IconX size={14} />
+          </ActionIcon>
+        </Tooltip>
+      ) : !permanentErr ? (
+        <Box className="inbox-attach-file-icon" c="dimmed">
+          {att.error || att.status === "unavailable" ? <IconRefresh size={16} /> : <IconDownload size={16} />}
+        </Box>
+      ) : null}
+    </Group>
+  )
+}
+
+/** AudioAttachmentCard 渲染语音条或音频附件卡片，就绪后提供内联播放器，拉取中展示实时进度与取消按钮。 */
+function AudioAttachmentCard({
+  att,
+  busy,
+  onFetch,
+  onCancel,
+}: {
+  att: ConversationAttachmentDTO
+  busy: boolean
+  onFetch: () => void
+  onCancel: () => void
+}): ReactNode {
+  const t = useT()
+  const progress = useAttachmentProgress(att.id)
   const dur = formatDuration(att.duration_ms)
   const title = att.is_voice ? t("inbox.media_voice") : att.filename || t("inbox.media_play_audio")
-  const tooLarge = att.status === "unavailable" && att.error === "channel.media_too_large"
+  const loading = busy || att.status === "pending" || att.status === "fetching"
+  const permanentErr = isPermanentAttachmentError(att)
+  const errText = attachmentErrorText(att, t)
 
   if (att.status === "ready" && att.url) {
     return (
@@ -629,28 +860,51 @@ function AudioAttachmentCard({
     )
   }
 
+  const prog = loading ? calcFetchProgress(progress, att.size, t) : null
+
   return (
-    <UnstyledButton className="inbox-msg-file" disabled={loading || tooLarge} onClick={onFetch}>
-      <Box className="inbox-attach-file-icon" c={tooLarge ? "red" : "brand"}>
-        {loading ? <Loader size={15} /> : tooLarge ? <IconAlertCircle size={16} /> : att.is_voice ? <IconMicrophone size={16} /> : <IconMusic size={16} />}
-      </Box>
-      <Box style={{ minWidth: 0, flex: 1 }}>
-        <Text size="xs" fw={500} truncate>
-          {title}
-        </Text>
-        <Text size="xs" c={tooLarge ? "red" : "dimmed"} truncate>
-          {loading
-            ? t("inbox.media_loading")
-            : tooLarge
-              ? t("inbox.media_too_large")
-              : [dur, att.size > 0 ? formatFileSize(att.size) : ""].filter(Boolean).join(" · ")}
-        </Text>
-      </Box>
-      {!loading && !tooLarge && (
-        <Box className="inbox-attach-file-icon" c="dimmed">
-          <IconDownload size={16} />
+    <Group gap={8} wrap="nowrap" className="inbox-msg-file">
+      <UnstyledButton
+        style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1, textAlign: "left" }}
+        disabled={loading || permanentErr}
+        onClick={onFetch}
+      >
+        <Box className="inbox-attach-file-icon" c={permanentErr || att.error ? "red" : "brand"}>
+          {loading ? (
+            <Loader size={15} />
+          ) : permanentErr ? (
+            <IconAlertCircle size={16} />
+          ) : att.is_voice ? (
+            <IconMicrophone size={16} />
+          ) : (
+            <IconMusic size={16} />
+          )}
         </Box>
-      )}
-    </UnstyledButton>
+        <Box style={{ minWidth: 0, flex: 1 }}>
+          <Text size="xs" fw={500} truncate>
+            {title}
+          </Text>
+          <Text size="xs" c={permanentErr || att.error ? "red" : "dimmed"} truncate>
+            {loading && prog
+              ? prog.label
+              : errText || [dur, att.size > 0 ? formatFileSize(att.size) : ""].filter(Boolean).join(" · ")}
+          </Text>
+          {loading && prog && prog.percent !== null && (
+            <Progress value={prog.percent} size={4} radius="xl" color="brand" mt={4} />
+          )}
+        </Box>
+      </UnstyledButton>
+      {loading ? (
+        <Tooltip label={t("inbox.media_cancel")}>
+          <ActionIcon size="xs" variant="subtle" color="gray" disabled={busy} onClick={onCancel} aria-label={t("inbox.media_cancel")}>
+            <IconX size={14} />
+          </ActionIcon>
+        </Tooltip>
+      ) : !permanentErr ? (
+        <Box className="inbox-attach-file-icon" c="dimmed">
+          {att.error || att.status === "unavailable" ? <IconRefresh size={16} /> : <IconDownload size={16} />}
+        </Box>
+      ) : null}
+    </Group>
   )
 }

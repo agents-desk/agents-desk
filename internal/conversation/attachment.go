@@ -387,6 +387,16 @@ func buildIncomingAttachments(channelID string, incoming []IncomingAttachment, m
 	return out, needsIngest
 }
 
+// hasThumbToIngest 报告附件列表中是否存在待后台拉取的远端封面缩略图引用。
+func hasThumbToIngest(rows []*Attachment) bool {
+	for _, r := range rows {
+		if r.ThumbSourceRef != "" && r.ThumbFileID == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // insertAttachments 在事务 tx 中把附件列表按顺序绑定到租户 tenantID 的时间线项 itemID，
 // 并在存在已落盘但缺少封面的视频附件时在同一事务中发布封面提取任务。
 func insertAttachments(ctx context.Context, tx bun.IDB, tenantID, convID, itemID string, rows []*Attachment) error {

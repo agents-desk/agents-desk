@@ -65,16 +65,17 @@ type LoginState struct {
 
 // IncomingMedia 是从 MTProto 消息中提取的一个入站媒体附件元数据与下载引用。
 type IncomingMedia struct {
-	Kind        conversation.AttachmentKind
-	Filename    string
-	ContentType string
-	Size        int64
-	Width       int
-	Height      int
-	DurationMs  int
-	IsVoice     bool
-	SourceRef   string
-	AutoFetch   bool
+	Kind           conversation.AttachmentKind
+	Filename       string
+	ContentType    string
+	Size           int64
+	Width          int
+	Height         int
+	DurationMs     int
+	IsVoice        bool
+	SourceRef      string
+	ThumbSourceRef string
+	AutoFetch      bool
 }
 
 // IncomingMessage 是从 MTProto 实时更新或历史拉取中解析出的一条 Telegram 消息。
@@ -959,7 +960,79 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+const (
+	// parallelDownloadMinSize 是启用 MTProto 多线程并发分块下载的文件体积阈值（2 MiB）。
+	parallelDownloadMinSize = 2 << 20
+	// parallelDownloadThreads 是单文件 MTProto 并发下载协程数，在加速传输与避免触发 FLOOD_WAIT 之间取得平衡。
+	parallelDownloadThreads = 4
+	// maxParallelReorderBytes 是乱序重组窗口允许缓存的最大字节数，防止极端网络抖动撑大内存。
+	maxParallelReorderBytes = 32 << 20
+)
+
+// orderedPipeWriter 实现 io.WriterAt，将 gotd 并行下载乱序到达的块按偏移量重组并顺序写入底层 io.Writer。
+// gotd 的 parallel 写入循环在单协程内串行调用 WriteAt，因此本实现在 WriteAt 中缓存在途乱序块并立即刷出已连续的块。
+type orderedPipeWriter struct {
+	w          io.Writer
+	nextOffset int64
+	maxBytes   int64
+	pending    map[int64][]byte
+	buffered   int64
+}
+
+// WriteAt 将偏移 off 处的分块 p 按序刷出到底层写入器，乱序块暂存于 pending 直到前驱块到达。
+func (o *orderedPipeWriter) WriteAt(p []byte, off int64) (int, error) {
+	n := len(p)
+	if n == 0 {
+		return 0, nil
+	}
+	if off < o.nextOffset {
+		return 0, errors.Newf("tgaccount: overlapping download offset %d < %d", off, o.nextOffset)
+	}
+	if o.maxBytes > 0 && off+int64(n) > o.maxBytes {
+		return 0, channel.ErrMediaTooLarge.New()
+	}
+	if off == o.nextOffset {
+		if _, err := o.w.Write(p); err != nil {
+			return 0, err
+		}
+		o.nextOffset += int64(n)
+		for {
+			chunk, ok := o.pending[o.nextOffset]
+			if !ok {
+				break
+			}
+			delete(o.pending, o.nextOffset)
+			o.buffered -= int64(len(chunk))
+			if _, err := o.w.Write(chunk); err != nil {
+				return 0, err
+			}
+			o.nextOffset += int64(len(chunk))
+		}
+		return n, nil
+	}
+	if o.buffered+int64(n) > maxParallelReorderBytes {
+		return 0, errors.New("tgaccount: parallel download reorder buffer exceeded")
+	}
+	if o.pending == nil {
+		o.pending = make(map[int64][]byte, parallelDownloadThreads*2)
+	}
+	cp := make([]byte, n)
+	copy(cp, p)
+	o.pending[off] = cp
+	o.buffered += int64(n)
+	return n, nil
+}
+
+// CheckComplete 核对所有乱序块都已按序刷出，没有残留空洞。
+func (o *orderedPipeWriter) CheckComplete() error {
+	if len(o.pending) > 0 {
+		return errors.New("tgaccount: incomplete parallel download with gap")
+	}
+	return nil
+}
+
 // DownloadMedia 根据编码的 MTProto mediaRef 流式下载图片或文档附件正文。
+// 超过 2 MiB 的大文件自动启用多线程分块并发下载并通过有序窗口流式喂给下游，小文件保持单流零开销。
 func (c *gotdLiveClient) DownloadMedia(ctx context.Context, ref string, maxBytes int64) (*channel.FetchedMedia, error) {
 	mr, err := decodeMediaRef(ref)
 	if err != nil {
@@ -990,8 +1063,21 @@ func (c *gotdLiveClient) DownloadMedia(ctx context.Context, ref string, maxBytes
 
 	pr, pw := io.Pipe()
 	go func() {
-		lw := &limitedWriter{w: pw, maxBytes: maxBytes}
-		_, dlErr := downloader.NewDownloader().Download(c.api, loc).Stream(ctx, lw)
+		b := downloader.NewDownloader().Download(c.api, loc)
+		if mr.Size > 0 {
+			b = b.WithSize(mr.Size)
+		}
+		var dlErr error
+		if mr.Size >= parallelDownloadMinSize {
+			ow := &orderedPipeWriter{w: pw, maxBytes: maxBytes}
+			_, dlErr = b.WithThreads(parallelDownloadThreads).Parallel(ctx, ow)
+			if dlErr == nil {
+				dlErr = ow.CheckComplete()
+			}
+		} else {
+			lw := &limitedWriter{w: pw, maxBytes: maxBytes}
+			_, dlErr = b.Stream(ctx, lw)
+		}
 		if dlErr != nil {
 			if tgerr.Is(dlErr, "FILE_REFERENCE_EXPIRED", "FILE_ID_INVALID", "LOCATION_INVALID") {
 				dlErr = channel.ErrMediaUnavailable.Wrap(dlErr)
@@ -1525,26 +1611,62 @@ func extractTGMedia(mc tg.MessageMediaClass) []IncomingMedia {
 			ContentType: mime,
 			Size:        doc.Size,
 		})
+		// 提取视频/文档的清晰封面缩略图引用（几 KB JPEG），供界面在未拉取大文件前直接展示封面
+		var thumbRef string
+		if thumbType, thumbSize := pickBestThumb(doc.Thumbs); thumbType != "" {
+			thumbRef = encodeMediaRef(mediaRef{
+				Kind:        "doc",
+				ID:          doc.ID,
+				AccessHash:  doc.AccessHash,
+				FileRef:     doc.FileReference,
+				ThumbSize:   thumbType,
+				Filename:    fmt.Sprintf("thumb_%d.jpg", doc.ID),
+				ContentType: "image/jpeg",
+				Size:        thumbSize,
+			})
+		}
 		// 图片、语音与 5 MiB 以内小文件自动拉取；视频与大文件保持 remote 按需点击拉取
 		defaultAudioLimit := file.DefaultAttachmentPolicy.MemberLimits(0).MaxAudioBytes
 		autoFetch := kind == conversation.AttachmentImage ||
 			(kind == conversation.AttachmentAudio && doc.Size <= defaultAudioLimit) ||
 			(kind == conversation.AttachmentFile && doc.Size > 0 && doc.Size <= 5*1024*1024)
 		return []IncomingMedia{{
-			Kind:        kind,
-			Filename:    filename,
-			ContentType: mime,
-			Size:        doc.Size,
-			Width:       width,
-			Height:      height,
-			DurationMs:  durationMs,
-			IsVoice:     isVoice,
-			SourceRef:   ref,
-			AutoFetch:   autoFetch,
+			Kind:           kind,
+			Filename:       filename,
+			ContentType:    mime,
+			Size:           doc.Size,
+			Width:          width,
+			Height:         height,
+			DurationMs:     durationMs,
+			IsVoice:        isVoice,
+			SourceRef:      ref,
+			ThumbSourceRef: thumbRef,
+			AutoFetch:      autoFetch,
 		}}
 	default:
 		return nil
 	}
+}
+
+// pickBestThumb 从 MTProto 缩略图列表中挑选像素面积最大的清晰静态封面（PhotoSize 或 PhotoSizeProgressive）。
+func pickBestThumb(thumbs []tg.PhotoSizeClass) (sizeType string, byteSize int64) {
+	var bestArea int
+	for _, sz := range thumbs {
+		switch s := sz.(type) {
+		case *tg.PhotoSize:
+			if s.Type != "" && s.W*s.H >= bestArea {
+				sizeType, byteSize, bestArea = s.Type, int64(s.Size), s.W*s.H
+			}
+		case *tg.PhotoSizeProgressive:
+			if s.Type != "" && s.W*s.H >= bestArea {
+				sizeType, bestArea = s.Type, s.W*s.H
+				if len(s.Sizes) > 0 {
+					byteSize = int64(s.Sizes[len(s.Sizes)-1])
+				}
+			}
+		}
+	}
+	return sizeType, byteSize
 }
 
 func resolveEntityName(peerType string, id int64, e tg.Entities) string {

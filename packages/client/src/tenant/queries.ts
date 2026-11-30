@@ -434,6 +434,12 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
         onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
           invalidate(context, "conversation"),
       }),
+      /** POST /conversations/{id}/attachments/{attachment_id}/fetch/cancel */
+      attachmentFetchCancel: () => ({
+        mutationFn: (variables: Parameters<Client["conversation"]["attachmentFetchCancel"]>) => client.conversation.attachmentFetchCancel(...variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "conversation"),
+      }),
       /** PATCH /conversations/{id}/attributes */
       attributesPatch: () => ({
         mutationFn: (variables: Parameters<Client["conversation"]["attributesPatch"]>) => client.conversation.attributesPatch(...variables),

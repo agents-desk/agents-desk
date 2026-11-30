@@ -124,12 +124,13 @@ type App struct {
 	localDisk   *local.Disk         // 本地磁盘，在 /storage/ 下提供访问；没有配置本地磁盘时为空
 	locker      *lock.Locker        // 多个实例之间的锁：协调翻译和自动化等任务的互斥执行
 
-	channels   channel.Registry   // 各种渠道的连接器
-	runners    []channel.Runner   // 长连接类渠道的后台运行器（如 Telegram 个人号、企业微信智能机器人）
-	telegram   *telegram.Client   // 调用 Telegram Bot API 的客户端
-	tgAccounts *tgaccount.Manager // 成员 Telegram 个人号（纯 Go MTProto）管理器
-	wecomBots  *wecom.Manager     // 企业微信智能机器人（WebSocket 长连接）管理器
-	agentSvc   *agent.Service     // 统一托管于 tenon/ai/chat 的 AI Agent 运行时服务
+	channels     channel.Registry                // 各种渠道的连接器
+	runners      []channel.Runner                // 长连接类渠道的后台运行器（如 Telegram 个人号、企业微信智能机器人）
+	telegram     *telegram.Client                // 调用 Telegram Bot API 的客户端
+	tgAccounts   *tgaccount.Manager              // 成员 Telegram 个人号（纯 Go MTProto）管理器
+	wecomBots    *wecom.Manager                  // 企业微信智能机器人（WebSocket 长连接）管理器
+	mediaFetcher *conversation.MediaFetchManager // 托管的外部媒体按需并发下载管理器（支持实时进度与取消）
+	agentSvc     *agent.Service                  // 统一托管于 tenon/ai/chat 的 AI Agent 运行时服务
 }
 
 // downstream 返回会话有变化时通知的下游：把发给对方的消息交给连接器发出，翻译收到的消息，提交后推送给能看到会话的成员，
@@ -177,6 +178,9 @@ func (a *App) downstream() conversation.Downstream {
 		down.HistoryLoader = a.tgAccounts
 		down.MuteSyncer = a.tgAccounts
 		down.BotCommandsLoader = a.tgAccounts
+	}
+	if a.mediaFetcher != nil {
+		down.MediaFetcher = a.mediaFetcher
 	}
 	return down
 }
@@ -484,6 +488,8 @@ func open(ctx context.Context, cfg Config, stack *cleanup.Stack) (*App, error) {
 		agentSvc:   agentSvc,
 	}
 	down := app.downstream()
+	app.mediaFetcher = conversation.NewMediaFetchManager(db, app.channels, down, nc, 0)
+	down = app.downstream()
 	agentSvc.SetDownstream(down)
 	recv := conversation.NewReceive(db, app.channels, down)
 	tgMgr.SetReceive(recv)

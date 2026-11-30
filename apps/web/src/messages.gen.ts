@@ -974,6 +974,8 @@ export const messages = {
     "inbox.mark_spam_confirm": "Mark conversation as spam?",
     "inbox.mark_spam_desc": "The conversation will close and be excluded from regular inboxes, search, and reports.",
     "inbox.marked_spam": "Marked as spam",
+    "inbox.media_cancel": "Cancel",
+    "inbox.media_fetch_failed": "Fetch failed, click to retry",
     "inbox.media_load_file": "Click to fetch attachment",
     "inbox.media_load_video": "Click to load video",
     "inbox.media_loading": "Fetching media…",
@@ -982,6 +984,7 @@ export const messages = {
     "inbox.media_retry": "Retry",
     "inbox.media_too_large": "Exceeds channel download size limit",
     "inbox.media_unavailable": "Media unavailable",
+    "inbox.media_unsupported_format": "Unsupported media format",
     "inbox.media_voice": "Voice message",
     "inbox.mention_speaker": "Mention speaker",
     "inbox.message_delete": "Delete",
@@ -3091,6 +3094,8 @@ export const messages = {
     "inbox.mark_spam_confirm": "标记为垃圾会话？",
     "inbox.mark_spam_desc": "标记后会话将自动关闭，从常规收件箱、搜索与统计报表中排除。",
     "inbox.marked_spam": "已标记为垃圾会话",
+    "inbox.media_cancel": "取消下载",
+    "inbox.media_fetch_failed": "拉取失败，点击重试",
     "inbox.media_load_file": "点击下载附件",
     "inbox.media_load_video": "点击加载视频",
     "inbox.media_loading": "正在拉取媒体…",
@@ -3099,6 +3104,7 @@ export const messages = {
     "inbox.media_retry": "重试加载",
     "inbox.media_too_large": "超出渠道下载大小限制",
     "inbox.media_unavailable": "媒体不可用",
+    "inbox.media_unsupported_format": "不支持该媒体格式",
     "inbox.media_voice": "语音消息",
     "inbox.mention_speaker": "@ 群发言人",
     "inbox.message_delete": "删除",
@@ -5211,6 +5217,8 @@ export type MessageId =
   | "inbox.mark_spam_confirm"
   | "inbox.mark_spam_desc"
   | "inbox.marked_spam"
+  | "inbox.media_cancel"
+  | "inbox.media_fetch_failed"
   | "inbox.media_load_file"
   | "inbox.media_load_video"
   | "inbox.media_loading"
@@ -5219,6 +5227,7 @@ export type MessageId =
   | "inbox.media_retry"
   | "inbox.media_too_large"
   | "inbox.media_unavailable"
+  | "inbox.media_unsupported_format"
   | "inbox.media_voice"
   | "inbox.mention_speaker"
   | "inbox.message_delete"

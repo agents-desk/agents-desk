@@ -106,13 +106,24 @@ func (a *App) serveHTTP(d *command.Daemon) (func(context.Context) error, error) 
 	if err != nil {
 		return nil, err
 	}
+	if a.mediaFetcher != nil {
+		if err := a.mediaFetcher.StartCancelListener(); err != nil {
+			return nil, err
+		}
+	}
 	serveOpts := httpcmd.ServeOptions(d)
 	return func(ctx context.Context) error {
 		err := pages.Run(ctx, func(ctx context.Context) error {
 			return httpx.Serve(ctx, a.cfg.HTTP, ln, router, serveOpts...)
 		})
-		// 先断开实时连接，广播随后在退出时关闭
-		return errors.Join(err, rt.Shutdown(context.WithoutCancel(ctx)), widgetRT.Shutdown(context.WithoutCancel(ctx)))
+		var fetchShutdownErr error
+		if a.mediaFetcher != nil {
+			shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+			fetchShutdownErr = a.mediaFetcher.Shutdown(shutCtx)
+			cancel()
+		}
+		// 先排空在途媒体拉取并断开实时连接，广播随后在退出时关闭
+		return errors.Join(err, fetchShutdownErr, rt.Shutdown(context.WithoutCancel(ctx)), widgetRT.Shutdown(context.WithoutCancel(ctx)))
 	}, nil
 }
 
@@ -167,8 +178,7 @@ func isLongMediaOrExportRequest(r *http.Request) bool {
 	p := r.URL.Path
 	switch r.Method {
 	case http.MethodPost:
-		return strings.HasSuffix(p, "/files") ||
-			(strings.Contains(p, "/attachments/") && strings.HasSuffix(p, "/fetch"))
+		return strings.HasSuffix(p, "/files")
 	case http.MethodGet:
 		return strings.HasSuffix(p, "/reports/export")
 	default:

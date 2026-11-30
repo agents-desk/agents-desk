@@ -123,6 +123,7 @@ export const required = {
     applyActions: ["conversations:reply"],
     assign: ["conversations:reply"],
     attachmentFetch: ["conversations:read"],
+    attachmentFetchCancel: ["conversations:read"],
     attributesPatch: ["conversations:reply"],
     bulkAssign: ["conversations:reply"],
     bulkClose: ["conversations:reply"],

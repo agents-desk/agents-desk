@@ -1707,16 +1707,17 @@ func (m *Manager) ingestMessage(ctx context.Context, ch *channel.Channel, syncCf
 			}
 			autoFetch := item.AutoFetch && !backfill
 			incomingAtts = append(incomingAtts, conversation.IncomingAttachment{
-				Kind:        item.Kind,
-				Filename:    item.Filename,
-				ContentType: item.ContentType,
-				Size:        item.Size,
-				Width:       item.Width,
-				Height:      item.Height,
-				DurationMs:  item.DurationMs,
-				IsVoice:     item.IsVoice,
-				SourceRef:   item.SourceRef,
-				AutoFetch:   autoFetch,
+				Kind:           item.Kind,
+				Filename:       item.Filename,
+				ContentType:    item.ContentType,
+				Size:           item.Size,
+				Width:          item.Width,
+				Height:         item.Height,
+				DurationMs:     item.DurationMs,
+				IsVoice:        item.IsVoice,
+				SourceRef:      item.SourceRef,
+				ThumbSourceRef: item.ThumbSourceRef,
+				AutoFetch:      autoFetch,
 			})
 		}
 	}
@@ -1825,6 +1826,7 @@ type connector struct {
 
 var (
 	_ channel.MediaFetcher   = connector{}
+	_ channel.MediaIngestor  = connector{}
 	_ channel.MessageMutator = connector{}
 )
 
@@ -1840,6 +1842,79 @@ func (connector) Capabilities() channel.Capabilities {
 		SupportsDeleteMode: true,
 		ReadReceipts:       false,
 	}
+}
+
+// IngestMedia 实现 channel.MediaIngestor：在持有长连接的实例上直接把 MTProto 媒体流式摄取为 ready 文件，
+// 避免多实例下经 S3 二次中转，并透传实时进度回调与取消信号。
+func (c connector) IngestMedia(ctx context.Context, ch *channel.Channel, ref string, opts channel.MediaIngestOptions) (filesystem.File, error) {
+	if strings.TrimSpace(ref) == "" {
+		return filesystem.File{}, channel.ErrMediaUnavailable.New()
+	}
+	if c.mgr.files == nil {
+		return filesystem.File{}, errors.New("tgaccount: filesystem service is required to ingest media")
+	}
+	cfg, err := settingsOf(ch)
+	if err != nil {
+		return filesystem.File{}, err
+	}
+	if cfg.SessionCipher == "" {
+		return filesystem.File{}, ErrNotConnected.New()
+	}
+	if cli := c.mgr.localClient(ch.ID); cli != nil {
+		return c.mgr.ingestWithClient(ctx, ch, cli, ref, opts)
+	}
+	if c.mgr.nc != nil {
+		return c.mgr.rpcIngestMedia(ctx, ch, ref, opts)
+	}
+	var out filesystem.File
+	if err := c.mgr.withOneShotClient(ctx, ch, func(fnCtx context.Context, cli LiveClient) error {
+		var ingErr error
+		out, ingErr = c.mgr.ingestWithClient(fnCtx, ch, cli, ref, opts)
+		return ingErr
+	}); err != nil {
+		return filesystem.File{}, err
+	}
+	return out, nil
+}
+
+// ingestWithClient 使用已连接的 LiveClient 流式下载远端媒体并通过 filesystem.Ingest 一步校验并落盘为 ready 文件。
+func (m *Manager) ingestWithClient(ctx context.Context, ch *channel.Channel, cli LiveClient, ref string, opts channel.MediaIngestOptions) (filesystem.File, error) {
+	fetched, err := cli.DownloadMedia(ctx, ref, opts.MaxBytes)
+	if err != nil {
+		return filesystem.File{}, err
+	}
+	defer func() { _ = fetched.Body.Close() }()
+
+	filename := strings.TrimSpace(opts.Filename)
+	if filename == "" {
+		filename = strings.TrimSpace(fetched.Filename)
+	}
+	if filename == "" {
+		filename = "media"
+	}
+	contentType := strings.TrimSpace(opts.ContentType)
+	if contentType == "" {
+		contentType = strings.TrimSpace(fetched.ContentType)
+	}
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	size := fetched.Size
+	if size <= 0 {
+		size = filesystem.UnknownSize
+	}
+	accept := opts.Accept
+	if opts.MaxBytes > 0 && (accept.MaxSize <= 0 || int64(accept.MaxSize) > opts.MaxBytes) {
+		accept.MaxSize = filesystem.ByteSize(opts.MaxBytes)
+	}
+	owner := identity.Subject{Type: identity.System, ID: string(ch.Kind) + ":" + ch.ID, Tenant: ch.TenantID}
+	return m.files.Ingest(ctx, owner, filesystem.FileInput{
+		Filename:    filename,
+		ContentType: contentType,
+		Size:        size,
+		Accept:      &accept,
+		OnProgress:  opts.OnProgress,
+	}, fetched.Body)
 }
 
 // FetchMedia 实现 channel.MediaFetcher：优先通过本地或跨实例 NATS RPC 拉取媒体；无 NATS 时在连接保持到流关闭的前提下临时拉取。
