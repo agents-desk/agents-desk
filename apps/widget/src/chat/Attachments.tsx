@@ -26,9 +26,10 @@ import { authed, widgetApi } from "../api"
 import { delegatesOpenLink, openLink } from "../host"
 import { collectMessageMedia, type MediaGalleryItem, toMediaGalleryItem } from "./media"
 
-/** ATTACHMENT_ACCEPT 是聊天窗口允许选择的图片、视频、音频和常用文件类型，与服务端白名单一致。 */
-export const ATTACHMENT_ACCEPT =
-  "image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov,audio/ogg,audio/mpeg,audio/mp4,audio/webm,audio/wav,audio/aac,audio/flac,.m4a,.opus,.pdf,.docx,.xlsx,.pptx,.doc,.xls,.ppt,.txt,.csv,.md,.log,.json,.zip"
+/** ATTACHMENT_ACCEPT 为 undefined，允许访客在聊天窗口选择常见媒体与排查文件，由服务端统一拦截脚本类危险文件。 */
+export const ATTACHMENT_ACCEPT: string | undefined = undefined
+
+const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"])
 
 /** DEFAULT_ATTACHMENT_LIMITS 是公开配置尚未返回前的兜底附件限制。 */
 export const DEFAULT_ATTACHMENT_LIMITS: FileAttachmentLimits = {
@@ -42,7 +43,7 @@ export const DEFAULT_ATTACHMENT_LIMITS: FileAttachmentLimits = {
 /** attachmentMaxSizeFor 根据服务端下发的访客附件限制返回单个文件允许的最大字节数。 */
 export function attachmentMaxSizeFor(limits: FileAttachmentLimits | undefined, file: File): number {
   const effective = limits ?? DEFAULT_ATTACHMENT_LIMITS
-  if (file.type.startsWith("image/")) return effective.max_image_bytes
+  if (INLINE_IMAGE_TYPES.has(file.type.toLowerCase())) return effective.max_image_bytes
   if (file.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(file.name)) return effective.max_video_bytes
   if (file.type.startsWith("audio/") || /\.(ogg|oga|opus|mp3|m4a|wav|aac|flac)$/i.test(file.name)) return effective.max_audio_bytes
   return effective.max_file_bytes
@@ -65,7 +66,7 @@ export function toWidgetAttachmentInput(m: WidgetUploadedMedia): ConversationAtt
 /** toOptimisticAttachment 将已上传媒体转为发送中气泡乐观展示用的 ConversationAttachmentDTO。 */
 export function toOptimisticAttachment(m: WidgetUploadedMedia): ConversationAttachmentDTO {
   const ct = m.file.content_type.toLowerCase()
-  const kind = ct.startsWith("image/") ? "image" : ct.startsWith("video/") ? "video" : ct.startsWith("audio/") ? "audio" : "file"
+  const kind = INLINE_IMAGE_TYPES.has(ct) ? "image" : ct.startsWith("video/") ? "video" : ct.startsWith("audio/") ? "audio" : "file"
   return {
     id: m.file.id,
     file_id: m.file.id,

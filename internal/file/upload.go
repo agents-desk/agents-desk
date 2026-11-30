@@ -10,9 +10,10 @@ import (
 	"github.com/go-tenon/tenon/v2/httpx/rest"
 )
 
-// AttachmentUploadOptions 配置会话附件上传入口的权限前置检查与动态限额解析函数。
+// AttachmentUploadOptions 配置会话附件上传入口的权限前置检查、活跃文件策略与动态限额解析函数。
 type AttachmentUploadOptions struct {
 	Allow         func(context.Context) error
+	AllowActive   bool // 为 true 时允许上传 HTML、SVG、XML、JavaScript 等文件（下载层仍强制附件与沙箱隔离）
 	ResolveLimits func(context.Context) (AttachmentLimits, error)
 }
 
@@ -28,7 +29,8 @@ func RegisterAttachmentUpload(api *rest.API, protect func(*huma.Operation), file
 		return DefaultAttachmentPolicy.MemberLimits(serverMaxUpload), nil
 	}
 	fileapi.Register(api, protect, files, serverMaxUpload, fileapi.UploadOptions{
-		Allow: opts.Allow,
+		Allow:       opts.Allow,
+		AllowActive: opts.AllowActive,
 		ResolveAccept: func(ctx context.Context) (*filesystem.Accept, error) {
 			limits, err := resolve(ctx)
 			if err != nil {

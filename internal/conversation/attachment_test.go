@@ -250,31 +250,40 @@ func TestAttachmentsValidationAndIsolation(t *testing.T) {
 		return rec
 	}
 
-	// 伪装成 PNG 的 HTML 被拒绝
-	fakePNG := uploadAs(alpha.agent, "evil.png", "image/png", []byte("<html><script>alert(1)</script></html>"))
-	if _, err := conversation.NewReply(env.DB, alpha.down).Handle(ctx, alpha.agent, convID, conversation.ReplyBody{
-		Attachments: []conversation.AttachmentInput{{FileID: fakePNG.ID.String()}},
-	}); !errors.Is(err, filesystem.ErrNotAccepted) {
-		t.Fatalf("HTML 伪装 PNG 应返回 ErrNotAccepted，得到 %v", err)
-	}
-
-	// SVG 被拒绝
+	// 工作区成员可以发送 .js / .html / .svg 等代码与文档文件，且统一归类为 AttachmentFile 下载卡片
 	svg := uploadAs(alpha.agent, "icon.svg", "image/svg+xml", []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`))
-	if _, err := conversation.NewReply(env.DB, alpha.down).Handle(ctx, alpha.agent, convID, conversation.ReplyBody{
-		Attachments: []conversation.AttachmentInput{{FileID: svg.ID.String()}},
-	}); !errors.Is(err, filesystem.ErrNotAccepted) {
-		t.Fatalf("SVG 应返回 ErrNotAccepted，得到 %v", err)
+	jsFile := uploadAs(alpha.agent, "app.js", "text/javascript", []byte(`console.log("hello")`))
+	htmlFile := uploadAs(alpha.agent, "demo.html", "text/html", []byte(`<!doctype html><h1>demo</h1>`))
+	codeReply, err := conversation.NewReply(env.DB, alpha.down).Handle(ctx, alpha.agent, convID, conversation.ReplyBody{
+		Attachments: []conversation.AttachmentInput{
+			{FileID: svg.ID.String()},
+			{FileID: jsFile.ID.String()},
+			{FileID: htmlFile.ID.String()},
+		},
+	})
+	if err != nil {
+		t.Fatalf("工作区成员发送代码与 SVG 附件应成功：%v", err)
+	}
+	if len(codeReply.Attachments) != 3 {
+		t.Fatalf("代码附件数量不符：%+v", codeReply.Attachments)
+	}
+	for _, att := range codeReply.Attachments {
+		if att.Kind != conversation.AttachmentFile {
+			t.Fatalf("代码/SVG 附件 %s 应归类为 file，实际 %q", att.Filename, att.Kind)
+		}
 	}
 
-	// 同一条消息中第二个附件失败时，事务整体回滚，第一个合法文件也保持 temporary
+	// 封面缩略图仍受图片白名单（ThumbAccept）限制；同一条消息中第二个附件失败时，事务整体回滚，第一个合法文件保持 temporary
 	goodPNG := uploadAs(alpha.agent, "good.png", "image/png", makePNG(t, 40, 40))
+	secondFile := uploadAs(alpha.agent, "note.txt", "text/plain", []byte("second"))
+	badThumb := uploadAs(alpha.agent, "bad.txt", "text/plain", []byte("not an image"))
 	if _, err := conversation.NewReply(env.DB, alpha.down).Handle(ctx, alpha.agent, convID, conversation.ReplyBody{
 		Attachments: []conversation.AttachmentInput{
 			{FileID: goodPNG.ID.String()},
-			{FileID: fakePNG.ID.String()},
+			{FileID: secondFile.ID.String(), ThumbFileID: badThumb.ID.String()},
 		},
 	}); !errors.Is(err, filesystem.ErrNotAccepted) {
-		t.Fatalf("混合非法附件应返回 ErrNotAccepted，得到 %v", err)
+		t.Fatalf("混合非法封面附件应返回 ErrNotAccepted，得到 %v", err)
 	}
 	if rec, err := env.Files.Get(ctx, goodPNG.ID); err != nil || rec.Status != filesystem.StatusTemporary {
 		t.Fatalf("回滚后合法文件应保持 temporary，得到 %+v %v", rec, err)

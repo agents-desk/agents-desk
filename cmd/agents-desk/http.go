@@ -443,6 +443,7 @@ func (a *App) routes(pages http.Handler) chi.Router {
 		audit.RegisterTenantRoutes(api, require, a.db)
 		agent.RegisterRoutes(api, require, a.db, a.hub, a.agentSvc)
 		file.RegisterAttachmentUpload(api, require(auth.ConversationsReply), a.files, a.cfg.Filesystem.MaxUploadSize, file.AttachmentUploadOptions{
+			AllowActive:   true,
 			ResolveLimits: down.Media.MemberLimits,
 		})
 		var copyTranslator widget.CopyTranslator

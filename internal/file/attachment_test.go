@@ -82,9 +82,12 @@ func TestClassifyAttachmentKind(t *testing.T) {
 		want string
 	}{
 		{"a.png", "image/png", "image"},
+		{"icon.svg", "image/svg+xml", "file"},
 		{"clip.mov", "application/octet-stream", "video"},
 		{"voice.ogg", "audio/ogg; codecs=opus", "audio"},
 		{"doc.pdf", "application/pdf", "file"},
+		{"app.js", "text/javascript", "file"},
+		{"page.html", "text/html", "file"},
 	}
 	for _, tc := range cases {
 		if got := file.ClassifyAttachmentKind(tc.name, tc.ct); got != tc.want {
@@ -167,5 +170,34 @@ func TestRegisterAttachmentUploadDynamicLimits(t *testing.T) {
 	r.ServeHTTP(prepRec, prepReq)
 	if prepRec.Code != http.StatusUnprocessableEntity || !bytes.Contains(prepRec.Body.Bytes(), []byte("filesystem.direct_upload_unsupported")) {
 		t.Fatalf("本地磁盘直传登记应返回 direct_upload_unsupported，实际 %d %s", prepRec.Code, prepRec.Body.String())
+	}
+
+	// QuickTime 容器封装（ftypqt  ）保存为 .mp4 扩展名时应正常上传并规范识别为 video/quicktime
+	qtMP4 := []byte{
+		0x00, 0x00, 0x00, 0x14, 'f', 't', 'y', 'p', 'q', 't', ' ', ' ', 0x00, 0x00, 0x00, 0x00,
+		'q', 't', ' ', ' ', 0x00, 0x00, 0x00, 0x08, 'w', 'i', 'd', 'e',
+	}
+	var qtBody bytes.Buffer
+	qtMW := multipart.NewWriter(&qtBody)
+	qtPart, err := qtMW.CreateFormFile("file", "20261130132912.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = qtPart.Write(qtMP4)
+	_ = qtMW.Close()
+	qtReq := httptest.NewRequest(http.MethodPost, "/files", &qtBody)
+	qtReq.Header.Set("Content-Type", qtMW.FormDataContentType())
+	qtReq.Header.Set("Authorization", "Bearer test")
+	qtRec := httptest.NewRecorder()
+	r.ServeHTTP(qtRec, qtReq)
+	if qtRec.Code != http.StatusCreated {
+		t.Fatalf("QuickTime 封装的 .mp4 应上传成功，实际 %d %s", qtRec.Code, qtRec.Body.String())
+	}
+	var qtSaved filesystem.File
+	if err := json.Unmarshal(qtRec.Body.Bytes(), &qtSaved); err != nil {
+		t.Fatal(err)
+	}
+	if qtSaved.ContentType != "video/quicktime" {
+		t.Fatalf("QuickTime 封装的 .mp4 应规范识别为 video/quicktime，实际 %q", qtSaved.ContentType)
 	}
 }

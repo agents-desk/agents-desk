@@ -26,9 +26,10 @@ import { formatFileSize, notifyError, type UploadQueueItem, useT } from "@go-ten
 import { type ReactNode, useCallback, useState } from "react"
 import { apiKit, kit, tenantApi } from "../api"
 
-/** ATTACHMENT_ACCEPT 是回复框和内部备注允许选择的图片、视频、音频和常用文件类型，与服务端白名单保持一致。 */
-export const ATTACHMENT_ACCEPT =
-  "image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mov,audio/ogg,audio/mpeg,audio/mp4,audio/webm,audio/wav,audio/aac,audio/flac,.m4a,.opus,.pdf,.docx,.xlsx,.pptx,.doc,.xls,.ppt,.txt,.csv,.md,.log,.json,.zip"
+/** ATTACHMENT_ACCEPT 为 undefined，允许工作区成员选择和拖入任意类型的文件附件。 */
+export const ATTACHMENT_ACCEPT: string | undefined = undefined
+
+const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"])
 
 const FALLBACK_ATTACHMENT_LIMITS: FileAttachmentLimits = {
   max_attachments: 10,
@@ -40,7 +41,7 @@ const FALLBACK_ATTACHMENT_LIMITS: FileAttachmentLimits = {
 
 /** attachmentMaxSizeFor 根据平台附件限制返回单个文件允许的最大字节数。 */
 export function attachmentMaxSizeFor(limits: FileAttachmentLimits, file: File): number {
-  if (file.type.startsWith("image/")) return limits.max_image_bytes
+  if (INLINE_IMAGE_TYPES.has(file.type.toLowerCase())) return limits.max_image_bytes
   if (file.type.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(file.name)) return limits.max_video_bytes
   if (file.type.startsWith("audio/") || /\.(ogg|oga|opus|mp3|m4a|wav|aac|flac)$/i.test(file.name)) return limits.max_audio_bytes
   return limits.max_file_bytes

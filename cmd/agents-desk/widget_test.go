@@ -433,11 +433,11 @@ func TestAttachmentsHTTP(t *testing.T) {
 		t.Fatalf("成员回复附件：%+v", reply.Attachments)
 	}
 
-	// 上传文件均落在默认磁盘并产出公开 URL；活跃 XSS 内容在三套 /files 入口均被拦截
+	// 上传文件均落在默认磁盘并产出公开 URL；个人头像与匿名访客入口继续拦截活跃 XSS 内容
 	if !strings.HasPrefix(vFile.URL, "/storage/") || !strings.HasPrefix(aFile.URL, "/storage/") {
 		t.Fatalf("会话附件应落在默认磁盘并返回公开 URL，实际 visitor=%q member=%q", vFile.URL, aFile.URL)
 	}
-	for _, endpoint := range []string{"/api/files", "/t/alpha/api/files", base + "/files"} {
+	for _, endpoint := range []string{"/api/files", base + "/files"} {
 		ck := owner
 		bearer := ""
 		if endpoint == base+"/files" {
@@ -456,6 +456,22 @@ func TestAttachmentsHTTP(t *testing.T) {
 				t.Fatalf("活跃内容上传 %s 到 %s 应返回 filesystem.not_accepted，实际 %d %s", sample.name, endpoint, bad.status, bad.body)
 			}
 		}
+	}
+
+	// 工作区成员附件入口支持上传 .js / .html 等代码文件，下载时自动附带 sandbox、nosniff 与附件下载头
+	jsUp := uploadMultipart(t, h, "/t/alpha/api/files", "helper.js", "text/javascript", []byte("console.log('ok')"), owner, "")
+	var jsUploaded filesystem.File
+	if jsUp.status != http.StatusCreated || json.Unmarshal([]byte(jsUp.body), &jsUploaded) != nil {
+		t.Fatalf("工作区成员上传 .js 代码文件应成功，实际 %d %s", jsUp.status, jsUp.body)
+	}
+	jsReq := httptest.NewRequest(http.MethodGet, jsUploaded.URL, nil)
+	jsRec := httptest.NewRecorder()
+	h.ServeHTTP(jsRec, jsReq)
+	if jsRec.Code != http.StatusOK ||
+		jsRec.Header().Get("X-Content-Type-Options") != "nosniff" ||
+		jsRec.Header().Get("Content-Security-Policy") != "sandbox" ||
+		jsRec.Header().Get("Content-Disposition") != "attachment" {
+		t.Fatalf("工作区代码附件下发应带安全下载头，实际 code=%d headers=%v", jsRec.Code, jsRec.Header())
 	}
 
 	// 成员读取会话附件返回公开 URL（/storage/...），可直接访问且不经服务端下载代理

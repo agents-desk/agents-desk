@@ -2,7 +2,6 @@ package file
 
 import (
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/go-tenon/tenon/v2/filesystem"
@@ -13,42 +12,11 @@ const (
 	MaxAttachmentsHardLimit = 50
 	// MaxThumbSize 是视频或文档封面缩略图允许的最大体积。
 	MaxThumbSize = 2 * filesystem.MiB
-	// MaxImageDimension 是图片附件允许的最大边长（像素），避免异常像素炸弹。
+	// MaxImageDimension 是光栅图片附件允许的最大边长（像素），避免异常像素炸弹。
 	MaxImageDimension = 10000
 	// MaxThumbDimension 是封面缩略图允许的最大边长（像素）。
 	MaxThumbDimension = 2048
 )
-
-// AttachmentTypes 是会话消息与内部备注允许上传及确认的附件 MIME 白名单（图片排除 SVG、主流音视频及常用文档/压缩包）。
-var AttachmentTypes = []string{
-	"image/png",
-	"image/jpeg",
-	"image/webp",
-	"image/gif",
-	"video/mp4",
-	"video/webm",
-	"video/quicktime",
-	"audio/ogg",
-	"audio/mpeg",
-	"audio/mp4",
-	"audio/webm",
-	"audio/wav",
-	"audio/aac",
-	"audio/flac",
-	"audio/amr",
-	"application/pdf",
-	"application/zip",
-	"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-	"application/vnd.openxmlformats-officedocument.presentationml.presentation",
-	"application/msword",
-	"application/vnd.ms-excel",
-	"application/vnd.ms-powerpoint",
-	"text/plain",
-	"text/csv",
-	"text/markdown",
-	"application/json",
-}
 
 // ThumbAccept 是视频或文档封面缩略图允许确认的白名单：仅常见图片格式，限制体积和像素尺寸。
 var ThumbAccept = filesystem.Accept{
@@ -165,24 +133,26 @@ func (l AttachmentLimits) MaxBytesForKind(kind string) int64 {
 	}
 }
 
-// Accept 返回当前限制对应的文件系统上传/确认白名单。
+// Accept 返回当前限制对应的文件系统上传/确认规则：放行任意文件类型，并自动探测规范 MIME 与图片宽高。
 func (l AttachmentLimits) Accept() filesystem.Accept {
 	return filesystem.Accept{
-		Types:        slices.Clone(AttachmentTypes),
-		MaxSize:      filesystem.ByteSize(l.MaxUploadBytes()),
-		MaxDimension: MaxImageDimension,
+		Types:   []string{"*/*"},
+		MaxSize: filesystem.ByteSize(l.MaxUploadBytes()),
 	}
 }
 
 // ClassifyAttachmentKind 根据 MIME 类型和文件名扩展名判断附件展示类型（image、video、audio、file）。
+// 仅浏览器通用光栅图片（PNG、JPEG、WebP、GIF）归为 image 内联预览，SVG 等其余文件归为 file 下载卡片。
 func ClassifyAttachmentKind(filename, contentType string) string {
 	ct := strings.ToLower(strings.TrimSpace(contentType))
 	if idx := strings.IndexByte(ct, ';'); idx >= 0 {
 		ct = strings.TrimSpace(ct[:idx])
 	}
-	switch {
-	case strings.HasPrefix(ct, "image/"):
+	switch ct {
+	case "image/png", "image/jpeg", "image/webp", "image/gif":
 		return "image"
+	}
+	switch {
 	case strings.HasPrefix(ct, "video/"):
 		return "video"
 	case strings.HasPrefix(ct, "audio/"):

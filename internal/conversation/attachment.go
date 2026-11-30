@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/cockroachdb/errors"
@@ -270,8 +271,14 @@ func confirmAttachmentInputs(ctx context.Context, tx bun.IDB, media Media, owner
 		if err := checkUnbound(id, field); err != nil {
 			return nil, err
 		}
+		if owner.Type == contact.Type && (filesystem.IsActiveType(f.ContentType) || filesystem.IsActiveExt(path.Ext(f.Filename))) {
+			return nil, filesystem.ErrNotAccepted.New(errorx.Field(field))
+		}
 		kind := attachmentKind(f.ContentType)
 		if f.Size > limits.MaxBytesForKind(string(kind)) {
+			return nil, filesystem.ErrNotAccepted.New(errorx.Field(field))
+		}
+		if kind == AttachmentImage && (f.Meta.Width > file.MaxImageDimension || f.Meta.Height > file.MaxImageDimension) {
 			return nil, filesystem.ErrNotAccepted.New(errorx.Field(field))
 		}
 
