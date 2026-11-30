@@ -58,7 +58,9 @@ go run ./cmd/agents-desk --help     # 应用的其他命令
 ## 目录
 
 ```
-cmd/agents-desk/         入口：main.go 是配置和命令，app.go 装配依赖和运行部分，http.go 登记路由
+cmd/agents-desk/         程序入口：main.go 只执行根命令
+internal/bootstrap/      应用装配：配置、基础设施与模块接线、HTTP 路由、队列 worker、定时任务、自检与命令行
+internal/seed/           开发与演示种子数据命令（按领域拆文件）
 internal/<模块>/         业务代码，一个业务动作一个文件
 internal/apptest/        测试共用的装配：临时库、账号体系、应用密钥
 migrations/              SQL 迁移，包括 migrate publish 发布的框架迁移
