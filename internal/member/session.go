@@ -12,7 +12,6 @@ import (
 	"github.com/go-tenon/tenon/v2/apitoken"
 	"github.com/go-tenon/tenon/v2/filesystem"
 	"github.com/go-tenon/tenon/v2/filesystem/fileapi"
-	"github.com/go-tenon/tenon/v2/httpx"
 	"github.com/go-tenon/tenon/v2/identity"
 	"github.com/go-tenon/tenon/v2/login"
 
@@ -21,8 +20,7 @@ import (
 
 // LoginInput 是登录的请求：邮箱和密码。
 type LoginInput struct {
-	UserAgent string `header:"User-Agent"`
-	Body      struct {
+	Body struct {
 		Email    string `json:"email" format:"email" maxLength:"254"`
 		Password string `json:"password" minLength:"1" maxLength:"128"`
 	}
@@ -80,10 +78,7 @@ func (s *Session) Login(ctx context.Context, in *LoginInput) (*SessionOutput, er
 	if err != nil {
 		return nil, err
 	}
-	token, err := s.tokens.Login(ctx, out.Subject, apitoken.Device{
-		IP:        httpx.ClientIPFromContext(ctx),
-		UserAgent: in.UserAgent,
-	})
+	token, err := s.tokens.Login(ctx, out.Subject, apitoken.Device{})
 	if err != nil {
 		return nil, err
 	}
@@ -99,6 +94,9 @@ func (s *Session) Logout(ctx context.Context, _ *struct{}) (*SessionOutput, erro
 	}
 	if sub.Impersonated() {
 		return &SessionOutput{SetCookie: []*http.Cookie{SessionCookie.ImpersonationCookie().Clear()}}, nil
+	}
+	if err := s.logins.RecordSignOut(ctx, sub); err != nil {
+		return nil, err
 	}
 	return &SessionOutput{SetCookie: []*http.Cookie{SessionCookie.Clear()}}, nil
 }

@@ -1329,6 +1329,42 @@ export const schemas = {
         "type": "object"
       },
     },
+    loginLogs: {
+      query: {
+        "properties": {
+          "event": {
+            "enum": [
+              "",
+              "signed_in",
+              "sign_in_failed",
+              "signed_out",
+              "password_reset",
+              "two_factor_enabled",
+              "two_factor_disabled"
+            ],
+            "type": "string"
+          },
+          "member_id": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "per_page": {
+            "default": 20,
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+    },
     rename: {
       body: {
         "$ref": "#/components/schemas/TenantGeneralSettings"

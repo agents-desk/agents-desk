@@ -265,6 +265,25 @@ export interface LlmTestModelResult {
   request_id?: string
 }
 
+export interface LoginItem {
+  created_at: string
+  event: string
+  event_label: string
+  id: string
+  identifier?: string
+  identifier_kind?: string
+  ip?: string
+  method?: string
+  method_label?: string
+  reason?: string
+  reason_label?: string
+  request_id?: string
+  subject_id?: string
+  subject_name?: string
+  subject_type: string
+  user_agent?: string
+}
+
 export type MemberAccountStatus = "active" | "disabled"
 
 export interface MemberAdminMemberDTO {
@@ -306,6 +325,14 @@ export interface NotificationReadInputBody {
 
 export interface OffsetActivityItem {
   items: ActivityItem[]
+  page: number
+  per_page: number
+  /** Total number of items across all pages. */
+  total: number
+}
+
+export interface OffsetLoginItem {
+  items: LoginItem[]
   page: number
   per_page: number
   /** Total number of items across all pages. */
@@ -751,6 +778,22 @@ export interface AuditListInput {
   target_type?: "" | "tenant" | "platform_admin" | "member" | "settings" | "feature"
 }
 
+/** audit-login-logs 的参数。 */
+export interface AuditLoginLogsInput {
+  /** Page number, starting at 1. */
+  page?: number
+  /** Items per page. */
+  per_page?: number
+  /** 按账号类型筛选；为空时返回全部 */
+  subject_type?: "" | "member" | "platform_admin"
+  /** 按事件类型筛选；为空时返回全部 */
+  event?: "" | "signed_in" | "sign_in_failed" | "signed_out" | "password_reset" | "two_factor_enabled" | "two_factor_disabled"
+  /** 按登录邮箱模糊搜索 */
+  q?: string
+  /** 按客户端 IP 精确筛选 */
+  ip?: string
+}
+
 /** feature-clear 的参数。 */
 export interface FeatureClearInput {
   scope?: FeatureScope
@@ -947,6 +990,13 @@ export function createClient(options: ClientOptions) {
        */
       list: (input: AuditListInput = {}): Promise<OffsetActivityItem> =>
         rt.request<OffsetActivityItem>({ method: "GET", path: `/audit`, query: { "page": input["page"], "per_page": input["per_page"], "target_type": input["target_type"] } }),
+      /**
+       * 平台登录日志
+       *
+       * GET /login-logs
+       */
+      loginLogs: (input: AuditLoginLogsInput = {}): Promise<OffsetLoginItem> =>
+        rt.request<OffsetLoginItem>({ method: "GET", path: `/login-logs`, query: { "event": input["event"], "ip": input["ip"], "page": input["page"], "per_page": input["per_page"], "q": input["q"], "subject_type": input["subject_type"] } }),
     },
     /** operationId 以 auth- 开头的接口。 */
     auth: {

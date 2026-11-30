@@ -15,6 +15,8 @@ export const messages = {
     "audit.filter.platform_admin": "Platform admins",
     "audit.filter.settings": "Platform settings",
     "audit.filter.tenant": "Workspaces",
+    "audit.tab_activity": "Activity log",
+    "audit.tab_login": "Login logs",
     "change_owner.current": "The current owner is {{.name}} ({{.email}}). After the change, they lose the owner role in this workspace.",
     "change_owner.email": "New owner’s email",
     "change_owner.existing_hint": "If this email already has a member account, leave the next two fields empty.",
@@ -60,6 +62,30 @@ export const messages = {
     "login.forgot_password": "Forgot password?",
     "login.forgot_title": "Reset admin password",
     "login.title": "Admin sign-in",
+    "login_logs.col_account": "Account",
+    "login_logs.col_client": "IP / Device",
+    "login_logs.col_event": "Event",
+    "login_logs.col_method": "Method",
+    "login_logs.col_reason": "Details",
+    "login_logs.col_time": "Time",
+    "login_logs.empty": "No login records yet",
+    "login_logs.filter_event_all": "All events",
+    "login_logs.filter_event_label": "Event type",
+    "login_logs.filter_event_password_reset": "Password reset",
+    "login_logs.filter_event_sign_in_failed": "Sign-in failed",
+    "login_logs.filter_event_signed_in": "Signed in",
+    "login_logs.filter_event_signed_out": "Signed out",
+    "login_logs.filter_event_two_factor_disabled": "Two-factor disabled",
+    "login_logs.filter_event_two_factor_enabled": "Two-factor enabled",
+    "login_logs.filter_ip_placeholder": "Filter by IP",
+    "login_logs.filter_q_placeholder": "Search by email",
+    "login_logs.filter_subject_admin": "Platform admins",
+    "login_logs.filter_subject_all": "All accounts",
+    "login_logs.filter_subject_member": "Workspace members",
+    "login_logs.load_failed": "Failed to load login logs",
+    "login_logs.subject_admin": "Admin",
+    "login_logs.subject_member": "Member",
+    "login_logs.unknown_account": "Unregistered",
     "model.api_key": "Gateway API key",
     "model.base_url": "Gateway URL",
     "model.budget_daily_cost": "Default daily cost limit (USD)",
@@ -198,6 +224,8 @@ export const messages = {
     "audit.filter.platform_admin": "平台管理员",
     "audit.filter.settings": "平台设置",
     "audit.filter.tenant": "工作区",
+    "audit.tab_activity": "操作日志",
+    "audit.tab_login": "登录日志",
     "change_owner.current": "现在的主管理员是 {{.name}}（{{.email}}）。更换后，对方在这个工作区中的主管理员角色被撤销。",
     "change_owner.email": "新主管理员的邮箱",
     "change_owner.existing_hint": "这个邮箱已经有成员账号时，不需要填写下面两项。",
@@ -243,6 +271,30 @@ export const messages = {
     "login.forgot_password": "忘记密码？",
     "login.forgot_title": "重置管理员密码",
     "login.title": "管理员登录",
+    "login_logs.col_account": "账号",
+    "login_logs.col_client": "来源 IP / 设备",
+    "login_logs.col_event": "事件",
+    "login_logs.col_method": "方式",
+    "login_logs.col_reason": "说明",
+    "login_logs.col_time": "时间",
+    "login_logs.empty": "还没有登录记录",
+    "login_logs.filter_event_all": "全部事件",
+    "login_logs.filter_event_label": "事件类型",
+    "login_logs.filter_event_password_reset": "重置密码",
+    "login_logs.filter_event_sign_in_failed": "登录失败",
+    "login_logs.filter_event_signed_in": "登录成功",
+    "login_logs.filter_event_signed_out": "退出登录",
+    "login_logs.filter_event_two_factor_disabled": "关闭二次验证",
+    "login_logs.filter_event_two_factor_enabled": "启用二次验证",
+    "login_logs.filter_ip_placeholder": "按 IP 筛选",
+    "login_logs.filter_q_placeholder": "按邮箱搜索",
+    "login_logs.filter_subject_admin": "平台管理员",
+    "login_logs.filter_subject_all": "全部账号",
+    "login_logs.filter_subject_member": "工作区成员",
+    "login_logs.load_failed": "加载登录日志失败",
+    "login_logs.subject_admin": "管理员",
+    "login_logs.subject_member": "成员",
+    "login_logs.unknown_account": "未注册账号",
     "model.api_key": "网关密钥",
     "model.base_url": "网关地址",
     "model.budget_daily_cost": "默认每日费用上限（USD）",
@@ -384,6 +436,8 @@ export type MessageId =
   | "audit.filter.platform_admin"
   | "audit.filter.settings"
   | "audit.filter.tenant"
+  | "audit.tab_activity"
+  | "audit.tab_login"
   | "change_owner.current"
   | "change_owner.email"
   | "change_owner.existing_hint"
@@ -429,6 +483,30 @@ export type MessageId =
   | "login.forgot_password"
   | "login.forgot_title"
   | "login.title"
+  | "login_logs.col_account"
+  | "login_logs.col_client"
+  | "login_logs.col_event"
+  | "login_logs.col_method"
+  | "login_logs.col_reason"
+  | "login_logs.col_time"
+  | "login_logs.empty"
+  | "login_logs.filter_event_all"
+  | "login_logs.filter_event_label"
+  | "login_logs.filter_event_password_reset"
+  | "login_logs.filter_event_sign_in_failed"
+  | "login_logs.filter_event_signed_in"
+  | "login_logs.filter_event_signed_out"
+  | "login_logs.filter_event_two_factor_disabled"
+  | "login_logs.filter_event_two_factor_enabled"
+  | "login_logs.filter_ip_placeholder"
+  | "login_logs.filter_q_placeholder"
+  | "login_logs.filter_subject_admin"
+  | "login_logs.filter_subject_all"
+  | "login_logs.filter_subject_member"
+  | "login_logs.load_failed"
+  | "login_logs.subject_admin"
+  | "login_logs.subject_member"
+  | "login_logs.unknown_account"
   | "model.api_key"
   | "model.base_url"
   | "model.budget_daily_cost"

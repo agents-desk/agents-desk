@@ -89,6 +89,25 @@ export interface FormFile {
   Size: number
 }
 
+export interface LoginItem {
+  created_at: string
+  event: string
+  event_label: string
+  id: string
+  identifier?: string
+  identifier_kind?: string
+  ip?: string
+  method?: string
+  method_label?: string
+  reason?: string
+  reason_label?: string
+  request_id?: string
+  subject_id?: string
+  subject_name?: string
+  subject_type: string
+  user_agent?: string
+}
+
 export interface MemberAlertChannel {
   /** 是否发送浏览器桌面通知 */
   browser: boolean
@@ -179,6 +198,14 @@ export interface Meta {
   width?: number
 }
 
+export interface OffsetLoginItem {
+  items: LoginItem[]
+  page: number
+  per_page: number
+  /** Total number of items across all pages. */
+  total: number
+}
+
 export interface PlatformsettingsPublicSite {
   attachments: FileAttachmentLimits
   logo_url: string
@@ -196,6 +223,16 @@ export interface TenantMineItem {
 }
 
 export type TenantStatus = "active" | "disabled"
+
+/** auth-login-logs 的参数。 */
+export interface AuthLoginLogsInput {
+  /** Page number, starting at 1. */
+  page?: number
+  /** Items per page. */
+  per_page?: number
+  /** 按事件类型筛选；为空时返回全部 */
+  event?: "" | "signed_in" | "sign_in_failed" | "signed_out" | "password_reset" | "two_factor_enabled" | "two_factor_disabled"
+}
 
 /** file-upload 的表单。 */
 export type FileUploadForm = {
@@ -215,6 +252,13 @@ export function createClient(options: ClientOptions) {
        */
       login: (body: MemberLoginInputBody): Promise<void> =>
         rt.request<void>({ method: "POST", path: `/auth/login`, public: true, body }),
+      /**
+       * 我的登录记录
+       *
+       * GET /me/login-logs
+       */
+      loginLogs: (input: AuthLoginLogsInput = {}): Promise<OffsetLoginItem> =>
+        rt.request<OffsetLoginItem>({ method: "GET", path: `/me/login-logs`, query: { "event": input["event"], "page": input["page"], "per_page": input["per_page"] } }),
       /**
        * 退出登录
        *

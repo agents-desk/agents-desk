@@ -599,6 +599,9 @@ func (a *App) tasks() *schedule.Scheduler {
 	sched.Add("login:cleanup", "@hourly", schedule.Cleanup(login.Cleanup(a.db), 1000),
 		schedule.Label("schedule.task.login_cleanup.label"),
 		schedule.Describe("schedule.task.login_cleanup.description"))
+	sched.Add("login:cleanup-events", "@daily", schedule.Cleanup(login.CleanupEvents(a.db, 180*24*time.Hour), 1000),
+		schedule.Label("schedule.task.login_cleanup_events.label"),
+		schedule.Describe("schedule.task.login_cleanup_events.description"))
 	sched.Add("ratelimit:cleanup", "@hourly", schedule.Cleanup(pglimit.Cleanup(a.db), 1000),
 		schedule.Label("schedule.task.ratelimit_cleanup.label"),
 		schedule.Describe("schedule.task.ratelimit_cleanup.description"))

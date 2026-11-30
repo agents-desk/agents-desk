@@ -157,6 +157,8 @@ export const messages = {
     "audit.filter_team": "Team inboxes",
     "audit.filter_tenant": "Workspace settings",
     "audit.filter_ticket_type": "Ticket types",
+    "audit.tab_activity": "Activity log",
+    "audit.tab_login": "Login logs",
     "automations.business_hours_link": "Open business hours settings",
     "automations.collect_lead_contact_desc": "When a visitor starts a conversation without an email address, ask them to leave one so the team can follow up.",
     "automations.collect_lead_contact_title": "Ask leads for contact details",
@@ -1138,6 +1140,26 @@ export const messages = {
     "login.forgot_password": "Forgot password?",
     "login.forgot_title": "Reset password",
     "login.title": "Sign in to workspace",
+    "login_logs.col_client": "IP / Device",
+    "login_logs.col_event": "Event",
+    "login_logs.col_member": "Member",
+    "login_logs.col_method": "Method",
+    "login_logs.col_reason": "Details",
+    "login_logs.col_time": "Time",
+    "login_logs.empty": "No login records yet",
+    "login_logs.filter_event_all": "All events",
+    "login_logs.filter_event_label": "Event type",
+    "login_logs.filter_event_password_reset": "Password reset",
+    "login_logs.filter_event_sign_in_failed": "Sign-in failed",
+    "login_logs.filter_event_signed_in": "Signed in",
+    "login_logs.filter_event_signed_out": "Signed out",
+    "login_logs.filter_event_two_factor_disabled": "Two-factor disabled",
+    "login_logs.filter_event_two_factor_enabled": "Two-factor enabled",
+    "login_logs.filter_member_all": "All members",
+    "login_logs.filter_member_label": "Member",
+    "login_logs.impersonation_notice": "Personal login history is only available when signed in directly as the account owner.",
+    "login_logs.load_failed": "Failed to load login logs",
+    "login_logs.personal_description": "Recent sign-ins, failed attempts, sign-outs, and password resets for your account (retained for 180 days).",
     "macros.action_add_attr": "Add attribute",
     "macros.action_assignee": "Assignee",
     "macros.action_assignee_clear": "Unassign",
@@ -1314,6 +1336,7 @@ export const messages = {
     "profile.new_password": "New password",
     "profile.new_password_hint": "8 to 128 characters",
     "profile.tab_basic": "Basic info",
+    "profile.tab_login_logs": "Login history",
     "profile.tab_password": "Change password",
     "profile.title": "Title / Role",
     "profile.title_hint": "Shown on your public business card in personal business chat links",
@@ -2251,6 +2274,8 @@ export const messages = {
     "audit.filter_team": "团队收件箱",
     "audit.filter_tenant": "工作区设置",
     "audit.filter_ticket_type": "工单类型",
+    "audit.tab_activity": "操作日志",
+    "audit.tab_login": "登录日志",
     "automations.business_hours_link": "前往工作时间设置",
     "automations.collect_lead_contact_desc": "以访客身份咨询且还没有留下邮箱时，在会话中请他留下邮箱，方便后续联系。",
     "automations.collect_lead_contact_title": "请线索留联系方式",
@@ -3232,6 +3257,26 @@ export const messages = {
     "login.forgot_password": "忘记密码？",
     "login.forgot_title": "重置登录密码",
     "login.title": "登录工作台",
+    "login_logs.col_client": "来源 IP / 设备",
+    "login_logs.col_event": "事件",
+    "login_logs.col_member": "成员",
+    "login_logs.col_method": "方式",
+    "login_logs.col_reason": "说明",
+    "login_logs.col_time": "时间",
+    "login_logs.empty": "还没有登录记录",
+    "login_logs.filter_event_all": "全部事件",
+    "login_logs.filter_event_label": "事件类型",
+    "login_logs.filter_event_password_reset": "重置密码",
+    "login_logs.filter_event_sign_in_failed": "登录失败",
+    "login_logs.filter_event_signed_in": "登录成功",
+    "login_logs.filter_event_signed_out": "退出登录",
+    "login_logs.filter_event_two_factor_disabled": "关闭二次验证",
+    "login_logs.filter_event_two_factor_enabled": "启用二次验证",
+    "login_logs.filter_member_all": "全部成员",
+    "login_logs.filter_member_label": "成员",
+    "login_logs.impersonation_notice": "当前处于代为登录状态，个人登录记录仅本人直接登录可查看。",
+    "login_logs.load_failed": "加载登录日志失败",
+    "login_logs.personal_description": "展示你当前账号最近的登录成功、登录失败、退出登录与密码重置记录（保留 180 天）。",
     "macros.action_add_attr": "添加属性",
     "macros.action_assignee": "负责人",
     "macros.action_assignee_clear": "取消负责人",
@@ -3408,6 +3453,7 @@ export const messages = {
     "profile.new_password": "新密码",
     "profile.new_password_hint": "8 到 128 个字符",
     "profile.tab_basic": "基本资料",
+    "profile.tab_login_logs": "登录记录",
     "profile.tab_password": "修改密码",
     "profile.title": "头衔 / 职位",
     "profile.title_hint": "显示在网页商务链接的名片中",
@@ -4348,6 +4394,8 @@ export type MessageId =
   | "audit.filter_team"
   | "audit.filter_tenant"
   | "audit.filter_ticket_type"
+  | "audit.tab_activity"
+  | "audit.tab_login"
   | "automations.business_hours_link"
   | "automations.collect_lead_contact_desc"
   | "automations.collect_lead_contact_title"
@@ -5329,6 +5377,26 @@ export type MessageId =
   | "login.forgot_password"
   | "login.forgot_title"
   | "login.title"
+  | "login_logs.col_client"
+  | "login_logs.col_event"
+  | "login_logs.col_member"
+  | "login_logs.col_method"
+  | "login_logs.col_reason"
+  | "login_logs.col_time"
+  | "login_logs.empty"
+  | "login_logs.filter_event_all"
+  | "login_logs.filter_event_label"
+  | "login_logs.filter_event_password_reset"
+  | "login_logs.filter_event_sign_in_failed"
+  | "login_logs.filter_event_signed_in"
+  | "login_logs.filter_event_signed_out"
+  | "login_logs.filter_event_two_factor_disabled"
+  | "login_logs.filter_event_two_factor_enabled"
+  | "login_logs.filter_member_all"
+  | "login_logs.filter_member_label"
+  | "login_logs.impersonation_notice"
+  | "login_logs.load_failed"
+  | "login_logs.personal_description"
   | "macros.action_add_attr"
   | "macros.action_assignee"
   | "macros.action_assignee_clear"
@@ -5505,6 +5573,7 @@ export type MessageId =
   | "profile.new_password"
   | "profile.new_password_hint"
   | "profile.tab_basic"
+  | "profile.tab_login_logs"
   | "profile.tab_password"
   | "profile.title"
   | "profile.title_hint"
