@@ -79,7 +79,7 @@ func TestProfile(t *testing.T) {
 	env := apptest.New(t)
 	ctx := context.Background()
 	a := newTestApp(env)
-	// 与 config/app.yaml 相同：全局的请求体上限容纳 20 MiB 的上传
+	// 缩小上传上限与请求体上限以测试超限拒绝行为
 	a.cfg.Filesystem.MaxUploadSize = 20 * filesystem.MiB
 	a.cfg.HTTP.BodyLimit.MaxBytes = 21495808
 	h := a.routes(nil)

@@ -231,7 +231,8 @@ plain, err := tokens.Login(ctx, out.Subject, device)
 ```
 
 - `Pending` 15 分钟内有效，最多输错 5 次。每个数字只能用一次，时钟允许相差 30 秒。
-- `DisableTwoFactor` 关闭二次验证，之前先[确认身份](#confirming)。
+- 更换验证器设备用 `RotateTOTP` 与 `ConfirmRotateTOTP`（确认前原密钥持续有效，确认后原子替换密钥并重新生成恢复码）；`DisableTwoFactor` 关闭二次验证，之前先[确认身份](#confirming)。
+- 后台列表用 `TwoFactorEnabledMany` 批量查询启用状态；发行者来自系统设置时配 `Options.IssuerFor`，当前策略用 `Policy` 读取。
 
 <a id="requiring-two-factor"></a>
 ### 强制二次验证：`RequireTwoFactor`

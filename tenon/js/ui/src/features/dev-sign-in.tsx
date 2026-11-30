@@ -5,11 +5,14 @@ import { type ReactNode, useState } from "react"
 import { useApp } from "../app/app"
 import { notifyError } from "../components/feedback"
 import { useText } from "../i18n/i18n"
+import { asTwoFactorChallenge, type TwoFactorLoginResult } from "./two-factor"
 
 /** DevSignIn 的选项。 */
 export interface DevSignInProps {
   /** 调用登录接口，与 LoginForm 的 login 相同。 */
   login: (values: { email: string; password: string }) => Promise<unknown>
+  /** 登录返回两步认证或强制绑定挑战时的回调，交给 LoginForm 接续第二步。 */
+  onChallenge?: (challenge: TwoFactorLoginResult) => void
   /** seed 写入的测试账号邮箱。 */
   email: string
   /** 测试账号密码。 */
@@ -29,6 +32,7 @@ export interface DevSignInProps {
 /** 开发环境单键填充并登录测试账号按钮。 */
 export function DevSignIn({
   login,
+  onChallenge,
   email,
   password,
   redirect,
@@ -44,7 +48,12 @@ export function DevSignIn({
   const signIn = async () => {
     setPending(true)
     try {
-      await login({ email, password })
+      const res = await login({ email, password })
+      const challenge = asTwoFactorChallenge(res)
+      if (challenge && onChallenge) {
+        onChallenge(challenge)
+        return
+      }
       await app.session.signIn()
       await app.redirectAfterSignIn(redirect)
     } catch (err) {

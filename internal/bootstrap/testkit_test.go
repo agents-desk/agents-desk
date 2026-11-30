@@ -58,11 +58,13 @@ func withTestTelegram(c *telegram.Client) testAppOption {
 
 // newTestApp 基于临时测试库 env 构造装配完整的测试 App。
 func newTestApp(env *apptest.Env, opts ...testAppOption) *App {
+	cfg := config.Default[Config]()
+	cfg.HTTP.PublicURL = "http://localhost:8081"
 	tokens := apitoken.Config{Lifetime: time.Hour, IdleTimeout: time.Hour}
 	ops := operation.New(env.DB)
 	exporter := exports.New(env.DB, ops, env.Files)
 	a := &App{
-		cfg: config.Default[Config](),
+		cfg: cfg,
 		infra: infraDeps{
 			db:          env.DB,
 			locker:      lock.New(pglock.New(env.DB)),

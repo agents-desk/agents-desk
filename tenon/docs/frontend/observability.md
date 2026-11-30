@@ -7,11 +7,10 @@
 <a id="installing"></a>
 ## 运行时配置与浏览器 SDK（OpenObserve）
 
-在配置文件（如 `config/prod.yaml`）中填写 `telemetry.browser`，并将 `cfg.Telemetry` 交给 `frontend.Options.Telemetry`：
+在实例生产配置（如 `deploy/targets/<instance>/config.yaml`）中填写 `telemetry.browser`，并将 `cfg.Telemetry` 交给 `frontend.Options.Telemetry`：
 
 ```yaml
 telemetry:
-  service: admin
   browser:
     site: https://o2.example.com      # 支持带协议 URL 或纯域名；留空时不启用
     client_token: <rum-client-token>  # 公开的 RUM 写入令牌

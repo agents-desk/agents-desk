@@ -47,7 +47,7 @@ telemetry:
     environment: production
 ```
 
-- `tenon init` 生成的项目默认已在入口与配置模板（`config/app.yaml`、`config/prod.yaml.example`）中接好后端 OTLP 与前端 OpenObserve 配置，默认留空不推送，在生产配置中填写后自动生效。
+- `tenon init` 与 `tenon add deploy` 生成的项目已在入口与部署模板（`deploy/example/config.yaml`）中接好后端 OTLP 与前端 OpenObserve 配置，默认留空不推送，在生产配置中填写后自动生效；`service` 留空时自动取可执行文件名（即多实例部署时的 `instance` 名）。
 - 日志、指标、链路分别发往 `endpoint` 下的 `/v1/logs`、`/v1/metrics`、`/v1/traces`。
 - 单组织接入 OpenObserve 时，在 `headers` 中配置 `stream-name` 可把后端日志与链路写入应用专属流（`logs` 与 `traces` 属于不同流类型，同名互不冲突）；指标按指标名各自建流，前端 RUM 与日志写入组织系统流并通过 `service` 区分。
 - 把 `cfg.Telemetry` 传入 `frontend.Options.Telemetry` 后，若 `telemetry.browser` 已填写，Go 会自动向页面注入公开配置并在默认 CSP 中放行 OpenObserve 域名和 `worker-src blob:`，见[前端观测](../frontend/observability.md)。

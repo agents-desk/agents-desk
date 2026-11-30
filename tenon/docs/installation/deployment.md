@@ -315,7 +315,7 @@ server {
 }
 ```
 
-- 代理与后端在同一台机器时，应用配置 `http.client_ip.trusted_proxies: ["127.0.0.1/32"]`；本机回环直连省去空闲连接池，热重载对非幂等 `POST` 请求也零 502。
+- 代理与后端在同一台机器时，`http.client_ip.trusted_proxies` 默认已信任 `127.0.0.1/32` 与 `::1/128`（跨机反代再填写内网网段）；本机回环直连省去空闲连接池，热重载对非幂等 `POST` 请求也零 502。
 - 上述 `map $http_upgrade $connection_upgrade` 已原生兼容 WebSocket（[实时频道](../libraries/realtime.md)）升级与普通 HTTP 短连接，无需单独拆 `location`。
 - 需要维护窗口时叠加 [503 维护页规则](operations.md#maintenance-at-the-proxy)。
 
