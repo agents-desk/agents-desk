@@ -66,7 +66,8 @@ internal/apptest/        测试共用的装配：临时库、账号体系、应�
 migrations/              SQL 迁移，包括 migrate publish 发布的框架迁移
 locales/                 翻译文件，简体中文和英文：服务端的 <语言>.yaml（错误提示、资源和字段、枚举和权限的显示文字），前端的 <前端>.<语言>.yaml
 docs/                    产品设计（已有功能）与后期产品、开发计划
-config/app.yaml          配置；本机的覆盖写在 config/local.yaml，不提交，命令和 bun run dev 自动叠加它
+config/app.yaml          开发环境覆盖配置（代码默认值面向生产）；本机个人覆盖写在 config/local.yaml（不提交）
+deploy/                  多实例部署声明（app.yaml）与生产单文件模板（example/config.yaml）；各实例配置在 deploy/targets/<实例>/（不提交）
 apps/<前端>/             TanStack Start 前端，挂载路径写在 package.json 的 tenon 字段
 packages/client/         bun run generate 生成的客户端，不手改
 tenon/                   tenon 同步的框架前端包与文档（随仓库提交，不手改）

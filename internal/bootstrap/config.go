@@ -2,6 +2,9 @@
 package bootstrap
 
 import (
+	"net/netip"
+	"time"
+
 	"github.com/go-tenon/tenon/v2/apitoken"
 	"github.com/go-tenon/tenon/v2/crypt"
 	"github.com/go-tenon/tenon/v2/database"
@@ -16,7 +19,7 @@ import (
 	"github.com/go-tenon/tenon/v2/telemetry"
 )
 
-// Config 是应用的配置：config/app.yaml。
+// Config 是应用的根配置；代码默认值面向生产环境，开发环境覆盖写在 config/app.yaml。
 type Config struct {
 	HTTP         httpx.Config      `yaml:"http"`
 	Logs         logging.Config    `yaml:"logs"`
@@ -36,14 +39,38 @@ type Config struct {
 	DevServers   map[string]string `yaml:"dev_servers"`   // 各前端开发服务器的地址，按前端的名称（apps 中的目录名）；只在 tenon dev 时有值，它把地址写入 .tenon/dev.yaml，页面请求转给对应的开发服务器
 }
 
-// SetDefaults 给出开发时的对外地址与默认遥测服务名。
+// SetDefaults 填充生产环境推荐的默认值；各实例专属项（对外地址、数据库与 NATS 连接串、应用密钥和文件磁盘）在配置文件中显式提供。
+// Telemetry.Service 保持留空，由 telemetry 包按远端可执行文件名自动推导实例服务名。
 func (c *Config) SetDefaults() {
-	if c.HTTP.PublicURL == "" {
-		c.HTTP.PublicURL = "http://localhost:8081"
+	c.HTTP.Addr = "127.0.0.1:8081"
+	c.HTTP.DrainDelay = 8 * time.Second
+	c.HTTP.ReadTimeout = 120 * time.Second
+	c.HTTP.WriteTimeout = 60 * time.Second
+	c.HTTP.ClientIP.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
+	c.HTTP.AccessLog.Disabled = true
+
+	c.Database.MaxConns = 25
+	c.Database.SlowQuery = 500 * time.Millisecond
+
+	c.Queue.Stream = "agents_desk_jobs"
+
+	c.AdminToken = apitoken.Config{
+		Lifetime:            12 * time.Hour,
+		IdleTimeout:         2 * time.Hour,
+		RememberIdleTimeout: 2 * time.Hour,
 	}
-	if c.Telemetry.Service == "" {
-		c.Telemetry.Service = "agents-desk"
+	c.MemberToken = apitoken.Config{
+		Lifetime:            720 * time.Hour,
+		IdleTimeout:         168 * time.Hour,
+		RememberIdleTimeout: 168 * time.Hour,
 	}
+	c.ContactToken = apitoken.Config{
+		Lifetime:            8760 * time.Hour,
+		IdleTimeout:         2160 * time.Hour,
+		RememberIdleTimeout: 2160 * time.Hour,
+	}
+
+	c.Filesystem.MaxUploadSize = 256 * filesystem.MiB
 }
 
 // Validate 要求配置对外地址，格式由 httpx.Config.Validate 检查。
