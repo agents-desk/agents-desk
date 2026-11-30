@@ -455,8 +455,16 @@ func TestTelegramWebhookReceiveGatewayIdentityAndSend(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fetch video failed: %v", err)
 	}
-	if fetchedVid.Status != conversation.FetchReady || fetchedVid.URL == "" || fetchedVid.ThumbURL == "" {
-		t.Fatalf("expected fetched video ready with url and thumb, got %+v", fetchedVid)
+	if fetchedVid.Status != conversation.FetchFetching {
+		t.Fatalf("expected async fetch to return fetching immediately, got %+v", fetchedVid)
+	}
+	fetcher.Wait()
+	afterFetch, err := conversation.NewTimeline(env.DB, down.Media).Handle(ctx, agent, convs[0].ID, 0, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if readyVid := afterFetch[3].Attachments[0]; readyVid.Status != conversation.FetchReady || readyVid.URL == "" || readyVid.ThumbURL == "" {
+		t.Fatalf("expected fetched video ready with url and thumb, got %+v", readyVid)
 	}
 	// 再次点击幂等返回，不重复请求 Telegram
 	callsBefore := len(fake.getFileCalls)

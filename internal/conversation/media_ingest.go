@@ -3,11 +3,16 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"log/slog"
+	"path"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cockroachdb/errors"
+	"github.com/nats-io/nats.go"
 	"github.com/uptrace/bun"
 
 	"github.com/go-tenon/tenon/v2/database"
@@ -30,8 +35,18 @@ type MediaIngestJob struct {
 // MediaIngestTopic 是异步拉取外部渠道媒体的队列主题，在 Receive 写入远端附件的同一事务中发布。
 var MediaIngestTopic = queue.Topic[MediaIngestJob]("conversation.media_ingest")
 
-// staleFetchTimeout 是按需拉取停留在 fetching 状态的超时阈值，超时后允许抢占重试或由定时任务回收。
-const staleFetchTimeout = 5 * time.Minute
+const (
+	// staleFetchTimeout 是按需拉取停留在 fetching 状态的超时阈值，超时后允许抢占重试或由定时任务回收。
+	staleFetchTimeout = 5 * time.Minute
+	// defaultMediaFetchConcurrency 是单实例按需并发下载外部大媒体的默认并发上限。
+	defaultMediaFetchConcurrency = 4
+	// mediaFetchJobTimeout 是单个远端大媒体按需下载任务的最长执行时间。
+	mediaFetchJobTimeout = 10 * time.Minute
+	// mediaProgressThrottle 是向会话实时频道广播下载进度的最小节流间隔。
+	mediaProgressThrottle = 300 * time.Millisecond
+	// mediaFetchCancelPrefix 是跨实例取消按需拉取任务的 NATS 广播主题前缀。
+	mediaFetchCancelPrefix = "conversation.media_fetch.cancel."
+)
 
 // MediaIngestor 处理 MediaIngestTopic 任务：异步拉取外部渠道的封面图以及标记为 pending 的主文件（如图片、语音、小文件），
 // 不下载标记为 remote 的大视频/大文件，完成后推送会话更新通知前端。
@@ -79,7 +94,7 @@ func (m *MediaIngestor) Job(ctx context.Context, job MediaIngestJob) error {
 		if att.SourceChannelID == nil || *att.SourceChannelID == "" {
 			continue
 		}
-		ch, fetcher, err := resolveMediaFetcher(ctx, m.db, m.registry, att.TenantID, *att.SourceChannelID)
+		ch, conn, err := resolveMediaConnector(ctx, m.db, m.registry, att.TenantID, *att.SourceChannelID)
 		if err != nil {
 			if isPermanentMediaError(err) {
 				if att.FetchStatus == FetchPending {
@@ -94,12 +109,15 @@ func (m *MediaIngestor) Job(ctx context.Context, job MediaIngestJob) error {
 			continue
 		}
 
-		// 1. 拉取缺失的封面缩略图（视频、动图、大文件都先下几 KB 封面供前端展示；MIME 与文件名交由上游与 Confirm 识别）
+		// 1. 拉取缺失的封面缩略图（视频、动图、大文件都先下几 KB 封面供前端展示）
 		if att.ThumbSourceRef != "" && att.ThumbFileID == nil {
-			tf, err := materializeStream(ctx, m.db, m.down.Media.Files, fetcher, ch, att.TenantID, att.ThumbSourceRef, "", "", file.ThumbAccept, int64(file.MaxThumbSize))
+			tf, err := materializeMedia(ctx, m.down.Media.Files, conn, ch, att.TenantID, att.ThumbSourceRef, channel.MediaIngestOptions{
+				Accept:   file.ThumbAccept,
+				MaxBytes: int64(file.MaxThumbSize),
+			})
 			if err != nil {
 				if isPermanentMediaError(err) {
-					slog.WarnContext(ctx, "ingest attachment thumbnail permanently failed", "attachment_id", att.ID, "error", err)
+					slog.WarnContext(ctx, "ingest attachment thumbnail permanently failed", "attachment_id", att.ID, "channel_id", ch.ID, "error", err)
 					if _, uerr := m.db.NewUpdate().Model((*Attachment)(nil)).
 						Set("thumb_source_ref = ''").
 						Where("id = ?", att.ID).Exec(ctx); uerr != nil {
@@ -124,10 +142,17 @@ func (m *MediaIngestor) Job(ctx context.Context, job MediaIngestJob) error {
 		if att.FetchStatus != FetchPending || att.SourceRef == "" || att.FileID != nil {
 			continue
 		}
-		f, err := materializeStream(ctx, m.db, m.down.Media.Files, fetcher, ch, att.TenantID, att.SourceRef, att.Filename, att.ContentType, accept, limits.MaxBytesForKind(string(att.Kind)))
+		f, err := materializeMedia(ctx, m.down.Media.Files, conn, ch, att.TenantID, att.SourceRef, channel.MediaIngestOptions{
+			Filename:    att.Filename,
+			ContentType: att.ContentType,
+			Accept:      accept,
+			MaxBytes:    limits.MaxBytesForKind(string(att.Kind)),
+		})
 		if err != nil {
 			if isPermanentMediaError(err) {
-				slog.WarnContext(ctx, "ingest attachment permanently failed", "attachment_id", att.ID, "kind", att.Kind, "error", err)
+				slog.WarnContext(ctx, "ingest attachment permanently failed",
+					"attachment_id", att.ID, "channel_id", ch.ID, "kind", att.Kind,
+					"filename", att.Filename, "content_type", att.ContentType, "size", att.Size, "error", err)
 				if markErr := markAttachmentUnavailable(ctx, m.db, att.ID, mediaErrorCode(err)); markErr != nil {
 					return markErr
 				}
@@ -192,37 +217,116 @@ func (m *MediaIngestor) OnDead(ctx context.Context, job MediaIngestJob, cause er
 	return err
 }
 
-// FetchAttachmentInput 是按需拉取远端附件的 HTTP 请求。
-type FetchAttachmentInput struct {
-	ID           string `path:"id" format:"uuid"`
-	AttachmentID string `path:"attachment_id" format:"uuid"`
+// activeFetch 记录单个正在排队或下载中的按需媒体拉取任务，用于支持取消与优雅退出。
+type activeFetch struct {
+	cancel   context.CancelFunc
+	done     chan struct{}
+	canceled atomic.Bool
 }
 
-// FetchAttachment 是成员点击远端未下载附件（如 Telegram 视频或大文件）时按需从外部渠道拉取并落盘的业务动作。
-type FetchAttachment struct {
+// MediaFetchManager 是应用级托管的外部媒体按需并发下载器：
+// 控制全局并发上限、向会话实时频道广播下载进度、支持按附件 ID 跨实例取消，并在进程关闭时把在途任务干净回退为 remote。
+type MediaFetchManager struct {
 	db       *bun.DB
 	registry channel.Registry
 	down     Downstream
+	nc       *nats.Conn
+	sem      chan struct{}
+
+	rootCtx    context.Context
+	rootCancel context.CancelFunc
+
+	mu        sync.Mutex
+	active    map[string]*activeFetch
+	cancelSub *nats.Subscription
+	wg        sync.WaitGroup
 }
 
-// NewFetchAttachment 返回按需拉取远端附件的动作。
-func NewFetchAttachment(db *bun.DB, registry channel.Registry, down Downstream) *FetchAttachment {
-	return &FetchAttachment{db: db, registry: registry, down: down}
+// NewMediaFetchManager 返回受并发度 concurrency 约束的按需媒体下载管理器；concurrency <= 0 时使用默认值 4。
+func NewMediaFetchManager(db *bun.DB, registry channel.Registry, down Downstream, nc *nats.Conn, concurrency int) *MediaFetchManager {
+	if concurrency <= 0 {
+		concurrency = defaultMediaFetchConcurrency
+	}
+	rootCtx, rootCancel := context.WithCancel(context.Background())
+	return &MediaFetchManager{
+		db:         db,
+		registry:   registry,
+		down:       down,
+		nc:         nc,
+		sem:        make(chan struct{}, concurrency),
+		rootCtx:    rootCtx,
+		rootCancel: rootCancel,
+		active:     map[string]*activeFetch{},
+	}
 }
 
-// Handle 校验成员 sub 有权查看会话 convID，然后按需从外部渠道流式拉取附件 attachmentID 并落盘为正式文件。
-// 附件已经落盘就绪时幂等返回；其他请求正在拉取时直接返回当前 fetching 状态；拉取完成后实时推送给同一会话的其他成员。
-func (a *FetchAttachment) Handle(ctx context.Context, sub identity.Subject, convID, attachmentID string) (*AttachmentDTO, error) {
+// StartCancelListener 订阅跨实例取消广播主题；未连接 NATS 时不执行订阅。
+func (m *MediaFetchManager) StartCancelListener() error {
+	if m.nc == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cancelSub != nil {
+		return nil
+	}
+	sub, err := m.nc.Subscribe(mediaFetchCancelPrefix+"*", func(msg *nats.Msg) {
+		attID := strings.TrimPrefix(msg.Subject, mediaFetchCancelPrefix)
+		if attID != "" {
+			m.cancelLocal(attID)
+		}
+	})
+	if err != nil {
+		return errors.Wrap(err, "subscribe media fetch cancel subject")
+	}
+	m.cancelSub = sub
+	return nil
+}
+
+// Wait 等待当前所有在途的后台按需下载任务执行完毕（供测试断言与停机排空）。
+func (m *MediaFetchManager) Wait() { m.wg.Wait() }
+
+// Shutdown 停止取消监听、取消全部在途下载任务并等待其将数据库状态回退为 remote 后返回。
+func (m *MediaFetchManager) Shutdown(ctx context.Context) error {
+	m.mu.Lock()
+	sub := m.cancelSub
+	m.cancelSub = nil
+	for _, af := range m.active {
+		af.canceled.Store(true)
+		af.cancel()
+	}
+	m.mu.Unlock()
+	if sub != nil {
+		_ = sub.Unsubscribe()
+	}
+	m.rootCancel()
+
+	done := make(chan struct{})
+	go func() {
+		m.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Start 校验成员 sub 有权查看会话 convID，在事务内原子抢占附件拉取状态为 fetching 后交给托管并发池异步下载，
+// 立刻返回当前附件状态（已就绪或正在拉取时幂等返回，已知永久不可拉取时返回明确业务错误）。
+func (m *MediaFetchManager) Start(ctx context.Context, sub identity.Subject, convID, attachmentID string) (*AttachmentDTO, error) {
 	if err := authorize(sub, auth.ConversationsRead); err != nil {
 		return nil, err
 	}
-	if a.down.Media.Files == nil {
+	if m.down.Media.Files == nil {
 		return nil, errors.New("conversation: filesystem service is required to fetch attachment")
 	}
 
 	var att Attachment
 	claimed := false
-	err := database.RunInTx(ctx, a.db, nil, func(ctx context.Context, tx database.Tx) error {
+	err := database.RunInTx(ctx, m.db, nil, func(ctx context.Context, tx database.Tx) error {
 		if _, err := findVisible(ctx, tx, sub, convID, false); err != nil {
 			return err
 		}
@@ -245,9 +349,10 @@ func (a *FetchAttachment) Handle(ctx context.Context, sub identity.Subject, conv
 		if att.SourceChannelID == nil || *att.SourceChannelID == "" || att.SourceRef == "" {
 			return channel.ErrMediaUnavailable.New()
 		}
-		// 仅允许 remote、pending、或曾因临时错误标记的记录重新发起拉取；已知超出渠道硬上限的直接返回错误
-		if att.FetchStatus == FetchUnavailable && att.FetchError == channel.ErrMediaTooLarge.Code() {
-			return channel.ErrMediaTooLarge.New()
+		if att.FetchStatus == FetchUnavailable {
+			if permErr := permanentErrorForCode(att.FetchError); permErr != nil {
+				return permErr
+			}
 		}
 		if _, err := tx.NewUpdate().Model((*Attachment)(nil)).
 			Set("fetch_status = ?", FetchFetching).Set("fetch_error = ''").
@@ -262,57 +367,338 @@ func (a *FetchAttachment) Handle(ctx context.Context, sub identity.Subject, conv
 	if err != nil {
 		return nil, err
 	}
-	if !claimed {
-		dtos, err := buildAttachmentDTOs(ctx, a.db, a.down.Media, []Attachment{att})
-		if err != nil {
-			return nil, err
-		}
-		return &dtos[0], nil
+
+	if claimed {
+		m.launch(sub.Tenant, convID, att)
 	}
 
-	ch, fetcher, err := resolveMediaFetcher(ctx, a.db, a.registry, att.TenantID, *att.SourceChannelID)
-	if err != nil {
-		revertFetchStatus(ctx, a.db, att.ID, err)
-		return nil, err
-	}
-
-	limits, err := a.down.Media.MemberLimits(ctx)
-	if err != nil {
-		revertFetchStatus(ctx, a.db, att.ID, err)
-		return nil, errors.Wrap(err, "load attachment limits")
-	}
-	f, err := materializeStream(ctx, a.db, a.down.Media.Files, fetcher, ch, att.TenantID, att.SourceRef, att.Filename, att.ContentType, limits.Accept(), limits.MaxBytesForKind(string(att.Kind)))
-	if err != nil {
-		revertFetchStatus(ctx, a.db, att.ID, err)
-		return nil, err
-	}
-	if err := completeAttachmentFile(ctx, a.db, &att, f); err != nil {
-		revertFetchStatus(ctx, a.db, att.ID, err)
-		return nil, err
-	}
-
-	if err := database.RunInTx(ctx, a.db, nil, func(ctx context.Context, tx database.Tx) error {
-		if att.Kind == AttachmentVideo && att.FileID != nil && att.ThumbFileID == nil {
-			if err := VideoThumbTopic.Publish(ctx, tx, VideoThumbJob{
-				TenantID: sub.Tenant, ConversationID: convID, ItemID: att.ItemID,
-			}); err != nil {
-				return errors.Wrap(err, "publish video thumbnail job after fetch")
-			}
-		}
-		return NotifyUpdated(ctx, tx, a.down, sub.Tenant, []string{convID})
-	}); err != nil {
-		slog.WarnContext(ctx, "notify after attachment fetch failed", "conversation_id", convID, "attachment_id", att.ID, "error", err)
-	}
-
-	dtos, err := buildAttachmentDTOs(ctx, a.db, a.down.Media, []Attachment{att})
+	dtos, err := buildAttachmentDTOs(ctx, m.db, m.down.Media, []Attachment{att})
 	if err != nil {
 		return nil, err
 	}
 	return &dtos[0], nil
 }
 
+// Cancel 取消正在进行的附件按需拉取（含跨实例取消广播），将附件状态回退为 remote 并返回最新状态。
+func (m *MediaFetchManager) Cancel(ctx context.Context, sub identity.Subject, convID, attachmentID string) (*AttachmentDTO, error) {
+	if err := authorize(sub, auth.ConversationsRead); err != nil {
+		return nil, err
+	}
+	var att Attachment
+	if err := database.RunInTx(ctx, m.db, nil, func(ctx context.Context, tx database.Tx) error {
+		if _, err := findVisible(ctx, tx, sub, convID, false); err != nil {
+			return err
+		}
+		err := tx.NewSelect().Model(&att).
+			Join("JOIN timeline_items AS ti ON ti.id = ta.item_id").
+			Where("ta.id = ? AND ta.tenant_id = ? AND ti.conversation_id = ?", attachmentID, sub.Tenant, convID).
+			Scan(ctx)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrAttachmentNotFound.New()
+		}
+		return errors.Wrap(err, "load attachment for cancel")
+	}); err != nil {
+		return nil, err
+	}
+
+	if att.FetchStatus == FetchReady && att.FileID != nil {
+		dtos, err := buildAttachmentDTOs(ctx, m.db, m.down.Media, []Attachment{att})
+		if err != nil {
+			return nil, err
+		}
+		return &dtos[0], nil
+	}
+
+	// 优先中断本机在途任务并等待其把状态回退为 remote；跨实例时经 NATS 广播取消并同步回退数据库状态。
+	if af := m.cancelLocal(att.ID); af != nil {
+		waitTimer := time.NewTimer(3 * time.Second)
+		defer waitTimer.Stop()
+		select {
+		case <-af.done:
+		case <-waitTimer.C:
+		case <-ctx.Done():
+		}
+	} else {
+		if m.nc != nil {
+			_ = m.nc.Publish(mediaFetchCancelPrefix+att.ID, nil)
+		}
+		res, err := m.db.NewUpdate().Model((*Attachment)(nil)).
+			Set("fetch_status = ?", FetchRemote).Set("fetch_error = ''").
+			Where("id = ? AND fetch_status = ?", att.ID, FetchFetching).Exec(ctx)
+		if err != nil {
+			return nil, errors.Wrap(err, "cancel attachment fetch")
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			m.publishUpdated(sub.Tenant, convID, att.ID, FetchRemote, "")
+			m.notifyConversation(ctx, sub.Tenant, convID)
+		}
+	}
+
+	if err := m.db.NewSelect().Model(&att).Where("ta.id = ?", att.ID).Scan(ctx); err != nil {
+		return nil, errors.Wrap(err, "reload canceled attachment")
+	}
+	dtos, err := buildAttachmentDTOs(ctx, m.db, m.down.Media, []Attachment{att})
+	if err != nil {
+		return nil, err
+	}
+	return &dtos[0], nil
+}
+
+// cancelLocal 标记并取消本机正在执行的 attachmentID 任务，返回该任务句柄（不在本机时返回 nil）。
+func (m *MediaFetchManager) cancelLocal(attachmentID string) *activeFetch {
+	m.mu.Lock()
+	af := m.active[attachmentID]
+	m.mu.Unlock()
+	if af != nil {
+		af.canceled.Store(true)
+		af.cancel()
+	}
+	return af
+}
+
+// launch 在托管并发池中启动单个附件的后台拉取协程。
+func (m *MediaFetchManager) launch(tenantID, convID string, att Attachment) {
+	fetchCtx, cancel := context.WithTimeout(m.rootCtx, mediaFetchJobTimeout)
+	af := &activeFetch{
+		cancel: cancel,
+		done:   make(chan struct{}),
+	}
+
+	m.mu.Lock()
+	if prev, ok := m.active[att.ID]; ok {
+		prev.canceled.Store(true)
+		prev.cancel()
+	}
+	m.active[att.ID] = af
+	m.mu.Unlock()
+
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		defer cancel()
+		defer close(af.done)
+		defer func() {
+			m.mu.Lock()
+			if m.active[att.ID] == af {
+				delete(m.active, att.ID)
+			}
+			m.mu.Unlock()
+		}()
+		m.runFetch(fetchCtx, af, tenantID, convID, att)
+	}()
+}
+
+// runFetch 执行单个附件的排队、拉取、进度广播、落盘与终态回写。
+func (m *MediaFetchManager) runFetch(ctx context.Context, af *activeFetch, tenantID, convID string, att Attachment) {
+	m.publishProgress(tenantID, convID, att.ID, 0, att.Size)
+
+	// 等待并发槽位；排队期间支持立即取消。
+	select {
+	case m.sem <- struct{}{}:
+		defer func() { <-m.sem }()
+	case <-ctx.Done():
+		m.finishCanceled(tenantID, convID, att.ID)
+		return
+	}
+
+	ch, conn, err := resolveMediaConnector(ctx, m.db, m.registry, att.TenantID, *att.SourceChannelID)
+	if err != nil {
+		m.finishError(ctx, af, tenantID, convID, att, err)
+		return
+	}
+
+	limits, err := m.down.Media.MemberLimits(ctx)
+	if err != nil {
+		m.finishError(ctx, af, tenantID, convID, att, errors.Wrap(err, "load attachment limits"))
+		return
+	}
+
+	var lastEmit time.Time
+	var lastBytes int64
+	onProgress := func(written int64) {
+		if written <= lastBytes {
+			return
+		}
+		now := time.Now()
+		if !lastEmit.IsZero() && now.Sub(lastEmit) < mediaProgressThrottle && (att.Size <= 0 || written < att.Size) {
+			return
+		}
+		lastEmit = now
+		lastBytes = written
+		m.publishProgress(tenantID, convID, att.ID, written, att.Size)
+	}
+
+	f, err := materializeMedia(ctx, m.down.Media.Files, conn, ch, att.TenantID, att.SourceRef, channel.MediaIngestOptions{
+		Filename:    att.Filename,
+		ContentType: att.ContentType,
+		Accept:      limits.Accept(),
+		MaxBytes:    limits.MaxBytesForKind(string(att.Kind)),
+		OnProgress:  onProgress,
+	})
+	if err != nil {
+		m.finishError(ctx, af, tenantID, convID, att, err)
+		return
+	}
+	if err := completeAttachmentFile(ctx, m.db, &att, f); err != nil {
+		m.finishError(ctx, af, tenantID, convID, att, err)
+		return
+	}
+
+	// 若尚未存在封面缩略图，发布视频首帧抽帧任务并通知同会话成员刷新。
+	bgCtx := context.WithoutCancel(ctx)
+	if err := database.RunInTx(bgCtx, m.db, nil, func(ctx context.Context, tx database.Tx) error {
+		if att.Kind == AttachmentVideo && att.FileID != nil && att.ThumbFileID == nil {
+			if err := VideoThumbTopic.Publish(ctx, tx, VideoThumbJob{
+				TenantID: tenantID, ConversationID: convID, ItemID: att.ItemID,
+			}); err != nil {
+				return errors.Wrap(err, "publish video thumbnail job after fetch")
+			}
+		}
+		return NotifyUpdated(ctx, tx, m.down, tenantID, []string{convID})
+	}); err != nil {
+		slog.WarnContext(bgCtx, "notify after attachment fetch failed", "conversation_id", convID, "attachment_id", att.ID, "error", err)
+	}
+	m.publishUpdated(tenantID, convID, att.ID, FetchReady, "")
+}
+
+// finishCanceled 在主动取消或进程平滑关闭时把附件状态干净回退为 remote 并通知前端。
+func (m *MediaFetchManager) finishCanceled(tenantID, convID, attachmentID string) {
+	bgCtx := context.Background()
+	if _, err := m.db.NewUpdate().Model((*Attachment)(nil)).
+		Set("fetch_status = ?", FetchRemote).Set("fetch_error = ''").
+		Where("id = ? AND fetch_status = ?", attachmentID, FetchFetching).Exec(bgCtx); err != nil {
+		slog.WarnContext(bgCtx, "revert canceled attachment fetch status failed", "attachment_id", attachmentID, "error", err)
+	}
+	m.publishUpdated(tenantID, convID, attachmentID, FetchRemote, "")
+	m.notifyConversation(bgCtx, tenantID, convID)
+}
+
+// finishError 在按需拉取失败时区分取消与真实错误：记录结构化日志、回写状态并广播最新状态给前端。
+func (m *MediaFetchManager) finishError(ctx context.Context, af *activeFetch, tenantID, convID string, att Attachment, cause error) {
+	if af.canceled.Load() || errors.Is(cause, context.Canceled) {
+		m.finishCanceled(tenantID, convID, att.ID)
+		return
+	}
+	slog.WarnContext(context.WithoutCancel(ctx), "on-demand attachment fetch failed",
+		"conversation_id", convID,
+		"attachment_id", att.ID,
+		"channel_id", ptrStr(att.SourceChannelID),
+		"kind", att.Kind,
+		"filename", att.Filename,
+		"content_type", att.ContentType,
+		"size", att.Size,
+		"error", cause,
+	)
+	status, code := revertFetchStatus(ctx, m.db, att.ID, cause)
+	m.publishUpdated(tenantID, convID, att.ID, status, code)
+	m.notifyConversation(context.WithoutCancel(ctx), tenantID, convID)
+}
+
+// publishProgress 向会话实时频道广播瞬时拉取字节进度。
+func (m *MediaFetchManager) publishProgress(tenantID, convID, attachmentID string, loaded, total int64) {
+	if m.down.Hub == nil {
+		return
+	}
+	raw, err := json.Marshal(AttachmentProgress{
+		Type:         "attachment.progress",
+		AttachmentID: attachmentID,
+		Loaded:       loaded,
+		Total:        total,
+	})
+	if err != nil {
+		return
+	}
+	_ = m.down.Hub.Publish(context.Background(), Channel(tenantID, convID), raw)
+}
+
+// publishUpdated 向会话实时频道广播附件终态或取消回退事件。
+func (m *MediaFetchManager) publishUpdated(tenantID, convID, attachmentID string, status FetchStatus, code string) {
+	if m.down.Hub == nil {
+		return
+	}
+	raw, err := json.Marshal(AttachmentUpdated{
+		Type:         "attachment.updated",
+		AttachmentID: attachmentID,
+		Status:       status,
+		Error:        code,
+	})
+	if err != nil {
+		return
+	}
+	_ = m.down.Hub.Publish(context.Background(), Channel(tenantID, convID), raw)
+}
+
+// notifyConversation 在短事务中触发会话更新广播，通知该会话的其他可见成员刷新列表与时间线。
+func (m *MediaFetchManager) notifyConversation(ctx context.Context, tenantID, convID string) {
+	if m.down.Hub == nil {
+		return
+	}
+	if err := database.RunInTx(ctx, m.db, nil, func(ctx context.Context, tx database.Tx) error {
+		return NotifyUpdated(ctx, tx, m.down, tenantID, []string{convID})
+	}); err != nil {
+		slog.WarnContext(ctx, "notify conversation after attachment fetch update failed", "conversation_id", convID, "error", err)
+	}
+}
+
+// FetchAttachmentInput 是按需拉取或取消拉取远端附件的 HTTP 请求。
+type FetchAttachmentInput struct {
+	ID           string `path:"id" format:"uuid"`
+	AttachmentID string `path:"attachment_id" format:"uuid"`
+}
+
+// FetchAttachment 是成员点击远端未下载附件（如 Telegram 视频或大文件）时触发托管后台异步拉取的业务动作。
+type FetchAttachment struct {
+	mgr *MediaFetchManager
+}
+
+// NewFetchAttachment 返回按需拉取远端附件的动作；优先复用 down.MediaFetcher，未注入时创建独立管理器。
+func NewFetchAttachment(db *bun.DB, registry channel.Registry, down Downstream) *FetchAttachment {
+	mgr := down.MediaFetcher
+	if mgr == nil {
+		mgr = NewMediaFetchManager(db, registry, down, nil, 0)
+	}
+	return &FetchAttachment{mgr: mgr}
+}
+
+// Handle 校验权限并启动异步拉取任务，立即返回当前附件状态（fetching 或已就绪的 ready）。
+func (a *FetchAttachment) Handle(ctx context.Context, sub identity.Subject, convID, attachmentID string) (*AttachmentDTO, error) {
+	return a.mgr.Start(ctx, sub, convID, attachmentID)
+}
+
+// Wait 等待当前动作所关联下载管理器中的所有后台任务完成（供测试使用）。
+func (a *FetchAttachment) Wait() { a.mgr.Wait() }
+
 // HTTP 处理 POST /t/{slug}/api/conversations/{id}/attachments/{attachment_id}/fetch。
 func (a *FetchAttachment) HTTP(ctx context.Context, in *FetchAttachmentInput) (*AttachmentOutput, error) {
+	sub, _ := identity.FromContext(ctx)
+	dto, err := a.Handle(ctx, sub, in.ID, in.AttachmentID)
+	if err != nil {
+		return nil, err
+	}
+	return &AttachmentOutput{Body: *dto}, nil
+}
+
+// CancelAttachmentFetch 是成员主动取消正在拉取中的远端媒体附件的业务动作。
+type CancelAttachmentFetch struct {
+	mgr *MediaFetchManager
+}
+
+// NewCancelAttachmentFetch 返回取消按需拉取远端附件的动作。
+func NewCancelAttachmentFetch(db *bun.DB, registry channel.Registry, down Downstream) *CancelAttachmentFetch {
+	mgr := down.MediaFetcher
+	if mgr == nil {
+		mgr = NewMediaFetchManager(db, registry, down, nil, 0)
+	}
+	return &CancelAttachmentFetch{mgr: mgr}
+}
+
+// Handle 取消正在进行的拉取并将附件状态干净回退为 remote。
+func (a *CancelAttachmentFetch) Handle(ctx context.Context, sub identity.Subject, convID, attachmentID string) (*AttachmentDTO, error) {
+	return a.mgr.Cancel(ctx, sub, convID, attachmentID)
+}
+
+// HTTP 处理 POST /t/{slug}/api/conversations/{id}/attachments/{attachment_id}/fetch/cancel。
+func (a *CancelAttachmentFetch) HTTP(ctx context.Context, in *FetchAttachmentInput) (*AttachmentOutput, error) {
 	sub, _ := identity.FromContext(ctx)
 	dto, err := a.Handle(ctx, sub, in.ID, in.AttachmentID)
 	if err != nil {
@@ -398,8 +784,8 @@ func RecoverStaleMediaFetches(ctx context.Context, db *bun.DB, staleAfter time.D
 	return int(affected), nil
 }
 
-// resolveMediaFetcher 加载渠道并确认其连接器实现了 channel.MediaFetcher。
-func resolveMediaFetcher(ctx context.Context, db bun.IDB, reg channel.Registry, tenantID, channelID string) (*channel.Channel, channel.MediaFetcher, error) {
+// resolveMediaConnector 加载渠道并确认其连接器实现了 channel.MediaIngestor 或 channel.MediaFetcher。
+func resolveMediaConnector(ctx context.Context, db bun.IDB, reg channel.Registry, tenantID, channelID string) (*channel.Channel, channel.Connector, error) {
 	ch, err := channel.Find(ctx, db, tenantID, channelID)
 	if err != nil {
 		return nil, nil, err
@@ -408,59 +794,62 @@ func resolveMediaFetcher(ctx context.Context, db bun.IDB, reg channel.Registry, 
 	if err != nil {
 		return nil, nil, channel.ErrMediaUnavailable.New()
 	}
-	fetcher, ok := conn.(channel.MediaFetcher)
-	if !ok {
+	_, hasIngestor := conn.(channel.MediaIngestor)
+	_, hasFetcher := conn.(channel.MediaFetcher)
+	if !hasIngestor && !hasFetcher {
 		return nil, nil, channel.ErrMediaUnavailable.New()
 	}
-	return ch, fetcher, nil
+	return ch, conn, nil
 }
 
-// materializeStream 从渠道连接器流式拉取媒体、流式上传到 filesystem 并在事务外完成 Confirm，返回已确认的正式文件。
-func materializeStream(
+// materializeMedia 将远端媒体一步流式摄取为已确认的 ready 文件：
+// 优先使用连接器的 channel.MediaIngestor（长连接渠道在持有连接的实例上直接 Ingest，消除跨实例 S3 二次中转），
+// 其余渠道经 channel.MediaFetcher 拉取流并交给 files.Ingest 完成流前 8KB 嗅探校验、进度回调与一步落盘。
+func materializeMedia(
 	ctx context.Context,
-	db *bun.DB,
 	files *filesystem.Service,
-	fetcher channel.MediaFetcher,
+	conn channel.Connector,
 	ch *channel.Channel,
-	tenantID, ref, nameHint, mimeHint string,
-	accept filesystem.Accept,
-	maxBytes int64,
+	tenantID, ref string,
+	opts channel.MediaIngestOptions,
 ) (filesystem.File, error) {
-	fetched, err := fetcher.FetchMedia(ctx, ch, ref, maxBytes)
+	if ingestor, ok := conn.(channel.MediaIngestor); ok {
+		return ingestor.IngestMedia(ctx, ch, ref, opts)
+	}
+	fetcher, ok := conn.(channel.MediaFetcher)
+	if !ok {
+		return filesystem.File{}, channel.ErrMediaUnavailable.New()
+	}
+	fetched, err := fetcher.FetchMedia(ctx, ch, ref, opts.MaxBytes)
 	if err != nil {
 		return filesystem.File{}, err
 	}
 	defer func() { _ = fetched.Body.Close() }()
 
-	contentType := firstNonEmptyStr(mimeHint, fetched.ContentType)
+	contentType := firstNonEmptyStr(opts.ContentType, fetched.ContentType)
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
-	filename := ensureFilenameExt(firstNonEmptyStr(nameHint, fetched.Filename), contentType)
-	owner := identity.Subject{Type: identity.System, ID: string(ch.Kind) + ":" + ch.ID, Tenant: tenantID}
-
+	filename := firstNonEmptyStr(opts.Filename, fetched.Filename)
+	if filename == "" {
+		filename = "media"
+	}
 	size := fetched.Size
 	if size <= 0 {
 		size = filesystem.UnknownSize
 	}
-	uploaded, err := files.Upload(ctx, owner, filesystem.FileInput{
+	accept := opts.Accept
+	if opts.MaxBytes > 0 && (accept.MaxSize <= 0 || int64(accept.MaxSize) > opts.MaxBytes) {
+		accept.MaxSize = filesystem.ByteSize(opts.MaxBytes)
+	}
+	owner := identity.Subject{Type: identity.System, ID: string(ch.Kind) + ":" + ch.ID, Tenant: tenantID}
+	return files.Ingest(ctx, owner, filesystem.FileInput{
 		Filename:    filename,
 		ContentType: contentType,
 		Size:        size,
+		Accept:      &accept,
+		OnProgress:  opts.OnProgress,
 	}, fetched.Body)
-	if err != nil {
-		return filesystem.File{}, err
-	}
-	if maxBytes > 0 && uploaded.Size > maxBytes {
-		_ = files.Delete(context.WithoutCancel(ctx), uploaded.ID)
-		return filesystem.File{}, filesystem.ErrNotAccepted.New()
-	}
-	confirmed, err := files.WithDB(db).Confirm(ctx, owner, uploaded.ID, accept)
-	if err != nil {
-		_ = files.Delete(context.WithoutCancel(ctx), uploaded.ID)
-		return filesystem.File{}, err
-	}
-	return confirmed, nil
 }
 
 // completeAttachmentFile 将已确认的主文件回写到附件记录并同步更新规范 MIME、体积、宽高与状态。
@@ -468,6 +857,13 @@ func completeAttachmentFile(ctx context.Context, db *bun.DB, att *Attachment, f 
 	fid := f.ID
 	kind := attachmentKind(f.ContentType)
 	filename := firstNonEmptyStr(att.Filename, f.Filename)
+	if keyExt := path.Ext(f.Key); keyExt != "" && filesystem.ContentTypeByExt(path.Ext(filename)) == "" {
+		if filename == "" {
+			filename = "media" + keyExt
+		} else {
+			filename += keyExt
+		}
+	}
 	width, height := att.Width, att.Height
 	if f.Meta.Width > 0 && f.Meta.Height > 0 {
 		width, height = f.Meta.Width, f.Meta.Height
@@ -501,7 +897,7 @@ func completeAttachmentFile(ctx context.Context, db *bun.DB, att *Attachment, f 
 }
 
 // revertFetchStatus 在按需拉取失败后恢复附件状态：永久错误记为 unavailable，临时错误回退为 remote 以便重试。
-func revertFetchStatus(ctx context.Context, db *bun.DB, id string, cause error) {
+func revertFetchStatus(ctx context.Context, db *bun.DB, id string, cause error) (FetchStatus, string) {
 	status := FetchRemote
 	if isPermanentMediaError(cause) {
 		status = FetchUnavailable
@@ -512,6 +908,7 @@ func revertFetchStatus(ctx context.Context, db *bun.DB, id string, cause error) 
 		Where("id = ? AND fetch_status = ?", id, FetchFetching).Exec(context.WithoutCancel(ctx)); err != nil {
 		slog.WarnContext(ctx, "revert attachment fetch status failed", "attachment_id", id, "error", err)
 	}
+	return status, code
 }
 
 // markAttachmentUnavailable 将附件标记为不可拉取并记录原因码。
@@ -531,6 +928,20 @@ func isPermanentMediaError(err error) bool {
 		errors.Is(err, filesystem.ErrTooLarge)
 }
 
+// permanentErrorForCode 将已知不可重试的 fetch_error 码还原为对应的业务错误；可重试的错误码返回 nil。
+func permanentErrorForCode(code string) error {
+	switch code {
+	case channel.ErrMediaTooLarge.Code():
+		return channel.ErrMediaTooLarge.New()
+	case filesystem.ErrNotAccepted.Code():
+		return filesystem.ErrNotAccepted.New()
+	case channel.ErrMediaUnavailable.Code():
+		return channel.ErrMediaUnavailable.New()
+	default:
+		return nil
+	}
+}
+
 // mediaErrorCode 提取写入 fetch_error 字段的稳定错误码。
 func mediaErrorCode(err error) string {
 	switch {
@@ -545,64 +956,16 @@ func mediaErrorCode(err error) string {
 	}
 }
 
-// ensureFilenameExt 确保文件名带有与 contentType 匹配的扩展名，方便 filesystem 按扩展名和内容双重核验。
-func ensureFilenameExt(name, contentType string) string {
-	name = strings.TrimSpace(name)
-	if name != "" && strings.Contains(name, ".") {
-		return name
-	}
-	ext := extForMIME(contentType)
-	if name == "" {
-		return "media" + ext
-	}
-	return name + ext
-}
-
-// extForMIME 返回常见媒体 MIME 类型对应的规范扩展名。
-func extForMIME(ct string) string {
-	switch strings.ToLower(strings.TrimSpace(strings.Split(ct, ";")[0])) {
-	case "image/png":
-		return ".png"
-	case "image/jpeg", "image/jpg":
-		return ".jpg"
-	case "image/webp":
-		return ".webp"
-	case "image/gif":
-		return ".gif"
-	case "video/mp4":
-		return ".mp4"
-	case "video/webm":
-		return ".webm"
-	case "video/quicktime":
-		return ".mov"
-	case "audio/ogg", "application/ogg", "audio/opus":
-		return ".ogg"
-	case "audio/mpeg", "audio/mp3":
-		return ".mp3"
-	case "audio/mp4", "audio/x-m4a", "audio/m4a":
-		return ".m4a"
-	case "audio/webm":
-		return ".webm"
-	case "audio/wav", "audio/wave", "audio/x-wav":
-		return ".wav"
-	case "audio/aac", "audio/x-aac":
-		return ".aac"
-	case "audio/flac", "audio/x-flac":
-		return ".flac"
-	case "audio/amr":
-		return ".amr"
-	case "application/pdf":
-		return ".pdf"
-	case "application/zip":
-		return ".zip"
-	default:
-		return ""
-	}
-}
-
 func firstNonEmptyStr(a, b string) string {
 	if strings.TrimSpace(a) != "" {
 		return strings.TrimSpace(a)
 	}
 	return strings.TrimSpace(b)
+}
+
+func ptrStr(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

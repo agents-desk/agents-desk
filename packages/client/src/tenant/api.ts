@@ -4563,6 +4563,13 @@ export function createClient(options: ClientOptions) {
       attachmentFetch: (id: string, attachmentID: string): Promise<ConversationAttachmentDTO> =>
         rt.request<ConversationAttachmentDTO>({ method: "POST", path: `/conversations/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentID)}/fetch` }),
       /**
+       * 取消正在拉取的远端媒体附件
+       *
+       * POST /conversations/{id}/attachments/{attachment_id}/fetch/cancel
+       */
+      attachmentFetchCancel: (id: string, attachmentID: string): Promise<ConversationAttachmentDTO> =>
+        rt.request<ConversationAttachmentDTO>({ method: "POST", path: `/conversations/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachmentID)}/fetch/cancel` }),
+      /**
        * 修改会话属性
        *
        * PATCH /conversations/{id}/attributes

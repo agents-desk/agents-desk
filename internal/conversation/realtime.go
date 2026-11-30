@@ -24,6 +24,22 @@ type Typing struct {
 	Actor Actor  `json:"actor"` // 正在输入的人
 }
 
+// AttachmentProgress 是会话频道中推送的外部媒体按需拉取实时进度事件（瞬时态，不落库）。
+type AttachmentProgress struct {
+	Type         string `json:"type"`          // 总是 attachment.progress
+	AttachmentID string `json:"attachment_id"` // 附件 ID
+	Loaded       int64  `json:"loaded"`        // 已拉取并写入的字节数
+	Total        int64  `json:"total"`         // 附件预期总字节数，未知时为 0
+}
+
+// AttachmentUpdated 是会话频道中推送的附件物化状态终态或回退事件，驱动当前会话页面立即刷新时间线并清除进度条。
+type AttachmentUpdated struct {
+	Type         string      `json:"type"`            // 总是 attachment.updated
+	AttachmentID string      `json:"attachment_id"`   // 附件 ID
+	Status       FetchStatus `json:"status"`          // 最新状态：ready、remote 或 unavailable
+	Error        string      `json:"error,omitempty"` // 失败原因码，成功或主动取消时为空
+}
+
 // viewer 是会话频道中其他成员看到的在线成员的资料。
 type viewer struct {
 	Name string `json:"name"`

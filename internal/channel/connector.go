@@ -11,6 +11,7 @@ import (
 	"github.com/go-tenon/tenon/v2/contract"
 	"github.com/go-tenon/tenon/v2/enum"
 	"github.com/go-tenon/tenon/v2/errorx"
+	"github.com/go-tenon/tenon/v2/filesystem"
 )
 
 var (
@@ -186,6 +187,21 @@ type FetchedMedia struct {
 // MediaFetcher 是支持按外部引用异步或按需拉取媒体流的渠道连接器可选接口。
 type MediaFetcher interface {
 	FetchMedia(ctx context.Context, ch *Channel, ref string, maxBytes int64) (*FetchedMedia, error)
+}
+
+// MediaIngestOptions 是连接器将远端媒体直接摄取为正式文件时的校验与进度参数。
+type MediaIngestOptions struct {
+	Filename    string              // 外部元数据文件名提示
+	ContentType string              // 外部元数据 MIME 提示
+	Accept      filesystem.Accept   // 内容类型、尺寸与体积白名单
+	MaxBytes    int64               // 该媒体类型允许的最大字节数
+	OnProgress  func(written int64) // 可选：流式拉取与写入期间的累计字节进度回调
+}
+
+// MediaIngestor 是支持将远端媒体直接流式摄取为 ready 文件的连接器可选接口。
+// 多实例长连接渠道（如 Telegram 个人号）由持有连接的实例直接完成下载与 Ingest，避免跨实例经 S3 二次中转。
+type MediaIngestor interface {
+	IngestMedia(ctx context.Context, ch *Channel, ref string, opts MediaIngestOptions) (filesystem.File, error)
 }
 
 // Connector 是一种渠道的连接器：把时间线中的消息发到外部渠道。收到的消息和回执由连接器调用会话的业务动作写入。

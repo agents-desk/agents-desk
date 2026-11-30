@@ -1048,7 +1048,7 @@ func (a *Receive) receiveExternalChat(ctx context.Context, tx database.Tx, sub i
 			return nil, errors.Wrap(err, "insert initial external chat revision")
 		}
 	}
-	if needsIngest && !p.Backfill {
+	if needsIngest && (!p.Backfill || hasThumbToIngest(allAttachments)) {
 		if err := MediaIngestTopic.Publish(ctx, tx, MediaIngestJob{
 			TenantID: c.TenantID, ConversationID: c.ID, ItemID: msg.ID,
 		}); err != nil {

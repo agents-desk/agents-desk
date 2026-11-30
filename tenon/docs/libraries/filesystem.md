@@ -110,6 +110,8 @@ record, err := fileService.Upload(ctx, owner, filesystem.FileInput{
 
 - 正文长度必须正好等于 `Size`，否则返回 `filesystem.ErrInvalid`，写入的内容随之删除。超过 `max_upload_size` 返回 `filesystem.ErrTooLarge`。
 - 需要拒绝 HTML/SVG/XML/JS 等脚本化活跃内容时设置 `FileInput.RejectActive = true`，命中时返回 `filesystem.ErrNotAccepted`。
+- 指定 `FileInput.Accept` 时，写入存储前会先嗅探前 8 KiB 完成魔数与图片尺寸校验，不合规时在写入 0 字节前直接返回 `filesystem.ErrNotAccepted`，并按探测出的规范 MIME 自动修正对象 `ContentType` 与缺失的对象键后缀；传入 `FileInput.OnProgress` 可在流式写入期间接收累计字节进度。
+- 服务端拉取外部渠道媒体或后台生成文件并希望一步落盘为 `ready` 时，使用 `fileService.Ingest(ctx, owner, in, body)`：与 `Upload` 共用流前 8 KiB 嗅探校验与进度回调，写完后直接转为 `ready`，无需再执行一次 `Confirm` 与对象存储回读。
 - 服务端拉取未知长度流（如外部渠道下载或后台流式生成）时，`Size` 传 `filesystem.UnknownSize`（`-1`），流式写入磁盘后自动回填真实大小，同样受 `max_upload_size` 限制。
 - `Disk` 为空时用 `default_disk`，也可以指定 `Disk: "s3"`。
 - 对象键是上传日期、文件 ID 加小写扩展名，例如 `2026/11/10/0193a3c2-….jpg`；原始文件名只保存在 `filename` 列，公开地址中不出现。

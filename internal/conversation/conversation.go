@@ -514,6 +514,8 @@ type Downstream struct {
 	MuteSyncer ExternalMuteSyncer
 	// BotCommandsLoader 可选：供外部群聊（如 Telegram 个人号群聊）加载群内机器人可用的斜杠命令列表。
 	BotCommandsLoader ExternalBotCommandsLoader
+	// MediaFetcher 可选：应用级托管的外部媒体按需并发下载管理器，支持实时进度广播、取消与优雅退出回退。
+	MediaFetcher *MediaFetchManager
 }
 
 // rolesWithDB 在事务 tx 上复用 Downstream.Roles 的缓存与凭据复查配置；测试未装配 Roles 时新建最小存储。

@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-tenon/tenon/v2/broadcast"
 	"github.com/go-tenon/tenon/v2/broadcast/broadcasttest"
+	"github.com/go-tenon/tenon/v2/filesystem"
 	"github.com/go-tenon/tenon/v2/identity"
 
 	"agents-desk/internal/apptest"
@@ -242,17 +243,163 @@ func TestMediaIngestorOnDeadAndRecoverStaleFetches(t *testing.T) {
 		t.Fatalf("RecoverStaleMediaFetches 后状态异常：att1=%s att2=%s", atts[1].FetchStatus, atts[2].FetchStatus)
 	}
 
-	// 3. 超时停留在 fetching 的记录也可在点击 FetchAttachment 时直接抢占重拉
+	// 3. 超时停留在 fetching 的记录也可在点击 FetchAttachment 时直接抢占重拉（异步返回 fetching，完成后变为 ready）
 	if _, err := env.DB.NewRaw(`UPDATE timeline_attachments SET fetch_status = ?, updated_at = ? WHERE id = ?`,
 		conversation.FetchFetching, staleAt, atts[2].ID).Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
-	gotDTO, err := conversation.NewFetchAttachment(env.DB, reg, down).Handle(ctx, f.agent, rec.ConversationID, atts[2].ID)
+	fetchAct := conversation.NewFetchAttachment(env.DB, reg, down)
+	gotDTO, err := fetchAct.Handle(ctx, f.agent, rec.ConversationID, atts[2].ID)
 	if err != nil {
 		t.Fatalf("抢占超时 fetching 记录重拉失败：%v", err)
 	}
-	if gotDTO.Status != conversation.FetchReady || gotDTO.URL == "" {
-		t.Fatalf("重拉后应为 ready：%+v", gotDTO)
+	if gotDTO.Status != conversation.FetchFetching {
+		t.Fatalf("发起异步重拉后应立即返回 fetching：%+v", gotDTO)
+	}
+	fetchAct.Wait()
+	items, err := conversation.NewTimeline(env.DB, down.Media).Handle(ctx, f.agent, rec.ConversationID, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := items[0].Attachments[2]; got.Status != conversation.FetchReady || got.URL == "" {
+		t.Fatalf("重拉完成后应为 ready：%+v", got)
+	}
+}
+
+// TestMediaFetchCancelAndPermanentFailure 验证托管并发下载器的主动取消、平滑停机回退与永久格式错误拦截。
+func TestMediaFetchCancelAndPermanentFailure(t *testing.T) {
+	t.Parallel()
+	env := apptest.New(t)
+	ctx := context.Background()
+	f := setup(t, env, "media-cancel-test")
+
+	started := make(chan struct{}, 2)
+	blockCh := make(chan struct{})
+	reg := channel.Registry{
+		channel.Test: &blockingMediaFetcher{
+			started: started,
+			blockCh: blockCh,
+			badRef:  "bad-mkv",
+			badData: append([]byte{0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x82, 0x88}, []byte("matroska-payload-padding")...),
+		},
+	}
+
+	down := f.down
+	down.Media = conversation.Media{Files: env.Files, ServerMaxUpload: 50 * filesystem.MiB}
+	mgr := conversation.NewMediaFetchManager(env.DB, reg, down, nil, 2)
+	down.MediaFetcher = mgr
+
+	rec, err := conversation.NewReceive(env.DB, reg, down).Handle(ctx, f.system, conversation.ReceiveParams{
+		ChannelID: f.ch.ID, From: "u-cancel", FromName: "Alice", ExternalID: "tg:cancel-1", Text: "videos",
+		IncomingAttachments: []conversation.IncomingAttachment{
+			{Kind: conversation.AttachmentVideo, Filename: "slow.mp4", ContentType: "video/mp4", Size: 64 << 20, SourceRef: "slow-1", AutoFetch: false},
+			{Kind: conversation.AttachmentVideo, Filename: "clip.mkv", ContentType: "application/octet-stream", Size: 64, SourceRef: "bad-mkv", AutoFetch: false},
+			{Kind: conversation.AttachmentVideo, Filename: "gone.mp4", ContentType: "video/mp4", Size: 64, SourceRef: "gone-ref", AutoFetch: false},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var atts []conversation.Attachment
+	if err := env.DB.NewSelect().Model(&atts).Where("item_id = ?", rec.Item.ID).OrderExpr("position ASC").Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 发起拉取并主动取消：立即释放下载并将状态干净回退为 remote。
+	startDTO, err := conversation.NewFetchAttachment(env.DB, reg, down).Handle(ctx, f.agent, rec.ConversationID, atts[0].ID)
+	if err != nil || startDTO.Status != conversation.FetchFetching {
+		t.Fatalf("start fetch: dto=%+v err=%v", startDTO, err)
+	}
+	<-started
+	cancelDTO, err := conversation.NewCancelAttachmentFetch(env.DB, reg, down).Handle(ctx, f.agent, rec.ConversationID, atts[0].ID)
+	if err != nil || cancelDTO.Status != conversation.FetchRemote || cancelDTO.Error != "" {
+		t.Fatalf("cancel fetch should revert to remote: dto=%+v err=%v", cancelDTO, err)
+	}
+
+	// 2. 再次发起拉取并在 Shutdown 时验证自动回退为 remote（不残留 fetching）。
+	if _, err := conversation.NewFetchAttachment(env.DB, reg, down).Handle(ctx, f.agent, rec.ConversationID, atts[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if err := mgr.Shutdown(ctx); err != nil {
+		t.Fatalf("shutdown media fetcher: %v", err)
+	}
+	var afterShut conversation.Attachment
+	if err := env.DB.NewSelect().Model(&afterShut).Where("id = ?", atts[0].ID).Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if afterShut.FetchStatus != conversation.FetchRemote {
+		t.Fatalf("after shutdown expected remote, got %s", afterShut.FetchStatus)
+	}
+
+	// 3. MKV 视频在全类型放开策略下经流前嗅探一步落盘为 ready 且自动识别为 video/x-matroska。
+	mgr2 := conversation.NewMediaFetchManager(env.DB, reg, down, nil, 2)
+	down.MediaFetcher = mgr2
+	if _, err := conversation.NewFetchAttachment(env.DB, reg, down).Handle(ctx, f.agent, rec.ConversationID, atts[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	mgr2.Wait()
+	var afterMKV conversation.Attachment
+	if err := env.DB.NewSelect().Model(&afterMKV).Where("id = ?", atts[1].ID).Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if afterMKV.FetchStatus != conversation.FetchReady || afterMKV.ContentType != "video/x-matroska" {
+		t.Fatalf("mkv expected ready/video/x-matroska, got %s/%s", afterMKV.FetchStatus, afterMKV.ContentType)
+	}
+
+	// 4. 远端源文件失效标记为 unavailable(channel.media_unavailable)，再次点击直接返回错误拒绝空转。
+	if _, err := conversation.NewFetchAttachment(env.DB, reg, down).Handle(ctx, f.agent, rec.ConversationID, atts[2].ID); err != nil {
+		t.Fatal(err)
+	}
+	mgr2.Wait()
+	var afterGone conversation.Attachment
+	if err := env.DB.NewSelect().Model(&afterGone).Where("id = ?", atts[2].ID).Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if afterGone.FetchStatus != conversation.FetchUnavailable || afterGone.FetchError != channel.ErrMediaUnavailable.Code() {
+		t.Fatalf("gone video expected unavailable/channel.media_unavailable, got %s/%s", afterGone.FetchStatus, afterGone.FetchError)
+	}
+	if _, err := conversation.NewFetchAttachment(env.DB, reg, down).Handle(ctx, f.agent, rec.ConversationID, atts[2].ID); !errors.Is(err, channel.ErrMediaUnavailable) {
+		t.Fatalf("retry permanently unavailable attachment should fail with ErrMediaUnavailable, got %v", err)
+	}
+}
+
+type blockingMediaFetcher struct {
+	started chan struct{}
+	blockCh chan struct{}
+	badRef  string
+	badData []byte
+}
+
+func (*blockingMediaFetcher) Capabilities() channel.Capabilities {
+	return channel.Capabilities{MessageTypes: []string{"video"}}
+}
+
+func (*blockingMediaFetcher) Send(_ context.Context, _ channel.Outgoing) (channel.SendResult, error) {
+	return channel.SendResult{}, nil
+}
+
+func (m *blockingMediaFetcher) FetchMedia(ctx context.Context, _ *channel.Channel, ref string, _ int64) (*channel.FetchedMedia, error) {
+	if ref == "gone-ref" {
+		return nil, channel.ErrMediaUnavailable.New()
+	}
+	if ref == m.badRef {
+		return &channel.FetchedMedia{
+			Body:        io.NopCloser(bytes.NewReader(m.badData)),
+			Filename:    "clip.mkv",
+			ContentType: "application/octet-stream",
+			Size:        int64(len(m.badData)),
+		}, nil
+	}
+	select {
+	case m.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-m.blockCh:
+		return nil, channel.ErrMediaUnavailable.New()
 	}
 }
 
