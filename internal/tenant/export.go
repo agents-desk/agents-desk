@@ -95,15 +95,6 @@ func (a *QueueExport) Handle(ctx context.Context, subject identity.Subject, form
 	return exp, err
 }
 
-// formatExportProgress 在导出完成且结果存于私有盘时补充平台管理员端鉴权下载地址。
-func formatExportProgress(ctx context.Context, exp *exports.Export) exports.Progress {
-	out := *exp
-	if out.Status == operation.StatusCompleted && out.FileID != uuid.Nil && out.URL == "" {
-		out.URL = "/admin/api/tenants/exports/" + out.ID.String() + "/download"
-	}
-	return out.Progress(ctx)
-}
-
 // HTTP 处理 POST /tenants/exports：发起异步导出并返回操作 ID。
 func (a *QueueExport) HTTP(ctx context.Context, in *ExportStartInput) (*ExportOutput, error) {
 	subject, _ := identity.FromContext(ctx)
@@ -111,13 +102,13 @@ func (a *QueueExport) HTTP(ctx context.Context, in *ExportStartInput) (*ExportOu
 	if err != nil {
 		return nil, err
 	}
-	return &ExportOutput{Body: formatExportProgress(ctx, exp)}, nil
+	return &ExportOutput{Body: exp.Progress(ctx)}, nil
 }
 
 // Progress 处理 GET /tenants/exports/{id}/progress：推送导出进度 SSE 事件直到完成或失败。
 func (a *QueueExport) Progress(ctx context.Context, in *ExportProgressInput) (*huma.StreamResponse, error) {
 	subject, _ := identity.FromContext(ctx)
-	return a.exporter.ProgressSSE(ctx, a.hub, subject, in.ID, exports.ProgressOptions{Format: formatExportProgress})
+	return a.exporter.ProgressSSE(ctx, a.hub, subject, in.ID)
 }
 
 // Job 是队列 worker 的处理函数：统计总数并逐行导出符合筛选条件的工作区，完成后上传文件并发送站内通知。

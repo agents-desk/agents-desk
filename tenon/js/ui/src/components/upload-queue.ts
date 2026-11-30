@@ -13,6 +13,8 @@ export interface UploadQueueItem<T> {
   /** 图片的本地预览地址（object URL）；非图片为空，移除或卸载时自动释放。 */
   preview?: string
   status: "uploading" | "ready" | "error"
+  /** 上传进度（0 到 1 之间的小数）；未上报进度时为 undefined。 */
+  progress?: number
   /** 上传成功后返回的结果（例如服务端返回的文件记录）。 */
   result?: T
   /** 上传失败时的提示文字。 */
@@ -21,8 +23,8 @@ export interface UploadQueueItem<T> {
 
 /** UploadQueueOptions 是 useUploadQueue 的选项。 */
 export interface UploadQueueOptions<T> {
-  /** 执行单个文件上传；取消移除时触发 signal。 */
-  upload: (file: File, options: { signal: AbortSignal }) => Promise<T>
+  /** 执行单个文件上传；取消移除时触发 signal，可通过 onProgress 上报 0~1 的上传进度。 */
+  upload: (file: File, options: { signal: AbortSignal; onProgress: (progress: number) => void }) => Promise<T>
   /** 允许的文件类型，与 <input accept> 写法相同，例如 "image/png,image/jpeg,.pdf"。不传时不限制。 */
   accept?: string
   /** 队列中最多同时容纳的文件数，默认 10。 */
@@ -66,18 +68,27 @@ export function useUploadQueue<T>(options: UploadQueueOptions<T>) {
     controllers.current.get(id)?.abort()
     const ctrl = new AbortController()
     controllers.current.set(id, ctrl)
+    const onProgress = (ratio: number) => {
+      if (ctrl.signal.aborted) return
+      const clamped = Math.max(0, Math.min(1, ratio))
+      setItems((cur) => cur.map((x) => (x.id === id && x.status === "uploading" ? { ...x, progress: clamped } : x)))
+    }
     void opts.current
-      .upload(file, { signal: ctrl.signal })
+      .upload(file, { signal: ctrl.signal, onProgress })
       .then((result) => {
         if (ctrl.signal.aborted) return
         controllers.current.delete(id)
-        setItems((cur) => cur.map((x) => (x.id === id ? { ...x, status: "ready", result, error: undefined } : x)))
+        setItems((cur) =>
+          cur.map((x) => (x.id === id ? { ...x, status: "ready", progress: 1, result, error: undefined } : x)),
+        )
       })
       .catch((err: unknown) => {
         if (ctrl.signal.aborted) return
         controllers.current.delete(id)
         const msg = errorMessage(describeError(err))
-        setItems((cur) => cur.map((x) => (x.id === id ? { ...x, status: "error", error: msg } : x)))
+        setItems((cur) =>
+          cur.map((x) => (x.id === id ? { ...x, status: "error", progress: undefined, error: msg } : x)),
+        )
         opts.current.onError?.(msg)
       })
   }, [])
@@ -129,7 +140,9 @@ export function useUploadQueue<T>(options: UploadQueueOptions<T>) {
     (id: string) => {
       const item = live.current.find((x) => x.id === id)
       if (item?.status !== "error") return
-      setItems((cur) => cur.map((x) => (x.id === id ? { ...x, status: "uploading", error: undefined } : x)))
+      setItems((cur) =>
+        cur.map((x) => (x.id === id ? { ...x, status: "uploading", progress: undefined, error: undefined } : x)),
+      )
       start(id, item.file)
     },
     [start],

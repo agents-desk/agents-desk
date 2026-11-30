@@ -158,4 +158,14 @@ func TestRegisterAttachmentUploadDynamicLimits(t *testing.T) {
 	if saved.Size != 2048 {
 		t.Fatalf("保存的文件大小应为 2048，实际 %d", saved.Size)
 	}
+
+	// 本地磁盘调用直传登记接口 /files/prepare 应返回 422 filesystem.direct_upload_unsupported，供前端透明降级
+	prepReq := httptest.NewRequest(http.MethodPost, "/files/prepare", bytes.NewBufferString(`{"filename":"note.txt","content_type":"text/plain","size":1024}`))
+	prepReq.Header.Set("Content-Type", "application/json")
+	prepReq.Header.Set("Authorization", "Bearer test")
+	prepRec := httptest.NewRecorder()
+	r.ServeHTTP(prepRec, prepReq)
+	if prepRec.Code != http.StatusUnprocessableEntity || !bytes.Contains(prepRec.Body.Bytes(), []byte("filesystem.direct_upload_unsupported")) {
+		t.Fatalf("本地磁盘直传登记应返回 direct_upload_unsupported，实际 %d %s", prepRec.Code, prepRec.Body.String())
+	}
 }

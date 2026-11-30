@@ -74,6 +74,18 @@ export const schemas = {
       },
     },
   },
+  file: {
+    multipartComplete: {
+      body: {
+        "$ref": "#/components/schemas/FileCompleteMultipartBody"
+      },
+    },
+    prepare: {
+      body: {
+        "$ref": "#/components/schemas/FilePrepareBody"
+      },
+    },
+  },
 } as const
 
 /** schemas 中 $ref 引用的命名类型，键是 OpenAPI 中的名称。 */
@@ -135,6 +147,64 @@ export const components = {
       "request_id",
       "code",
       "password"
+    ],
+    "type": "object"
+  },
+  FileCompleteMultipartBody: {
+    "additionalProperties": false,
+    "properties": {
+      "parts": {
+        "items": {
+          "$ref": "#/components/schemas/FileMultipartPart"
+        },
+        "minItems": 1,
+        "type": "array"
+      }
+    },
+    "required": [
+      "parts"
+    ],
+    "type": "object"
+  },
+  FileMultipartPart: {
+    "additionalProperties": false,
+    "properties": {
+      "etag": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "number": {
+        "format": "int32",
+        "maximum": 10000,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "number",
+      "etag"
+    ],
+    "type": "object"
+  },
+  FilePrepareBody: {
+    "additionalProperties": false,
+    "properties": {
+      "content_type": {
+        "type": "string"
+      },
+      "filename": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "size": {
+        "format": "int64",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "filename",
+      "size"
     ],
     "type": "object"
   },

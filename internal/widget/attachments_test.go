@@ -34,7 +34,6 @@ func TestWidgetDynamicAttachmentPolicy(t *testing.T) {
 	down := conversation.Downstream{
 		Media: conversation.Media{
 			Files:           env.Files,
-			Crypt:           env.Crypt,
 			Attachments:     attGroup,
 			ServerMaxUpload: serverMax,
 		},

@@ -1,5 +1,5 @@
 import type { FileAttachmentPolicy } from "@agents-desk/client/admin"
-import type { ErrorInfo } from "@go-tenon/client"
+import { type ErrorInfo, uploadFile } from "@go-tenon/client"
 import {
   Alert,
   Button,
@@ -72,7 +72,7 @@ const LogoField: FieldInput = ({ label, value, onChange, error }) => {
       previewUrl={preview}
       size={56}
       radius="md"
-      onUpload={(file) => api.file.upload({ file })}
+      onUpload={(file) => uploadFile(file, api.file)}
       onChange={({ id, url }) => {
         if (id && url) {
           setPreviews((prev) => ({ ...prev, [id]: url }))

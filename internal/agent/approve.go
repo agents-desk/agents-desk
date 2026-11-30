@@ -108,7 +108,15 @@ func (a *ApproveToolCall) decide(ctx context.Context, sub identity.Subject, genI
 
 	var updated Generation
 	err = database.RunInTx(ctx, a.db, nil, func(ctx context.Context, tx database.Tx) error {
-		if err := tx.NewSelect().Model(&updated).Where("id = ? AND tenant_id = ?", genID, sub.Tenant).For("UPDATE").Scan(ctx); err != nil {
+		// 按 conversations -> generations 顺序持有 NO KEY UPDATE 锁，与 agent_turns 外键检查兼容且锁序一致，避免并发死锁。
+		var convID string
+		if err := tx.NewRaw(`SELECT id FROM conversations WHERE id = ? AND tenant_id = ? FOR NO KEY UPDATE`, g.ConversationID, sub.Tenant).Scan(ctx, &convID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound.New()
+			}
+			return errors.Wrap(err, "lock conversation for approval")
+		}
+		if err := tx.NewSelect().Model(&updated).Where("id = ? AND tenant_id = ?", genID, sub.Tenant).For("NO KEY UPDATE").Scan(ctx); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound.New()
 			}

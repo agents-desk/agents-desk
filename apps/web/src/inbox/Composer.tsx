@@ -236,7 +236,7 @@ export function Composer({
   })
   const attachmentLimits = useAttachmentLimits()
   const queue = useUploadQueue<UploadedMedia>({
-    upload: (file) => uploadMediaFile(file, (f) => tenantApi.file.upload({ file: f })),
+    upload: uploadMediaFile,
     accept: ATTACHMENT_ACCEPT,
     maxFiles: attachmentLimits.maxFiles,
     maxSize: attachmentLimits.maxSize,

@@ -788,8 +788,6 @@ export interface ConversationAssignmentSettingsInputBody {
 
 export interface ConversationAttachmentDTO {
   content_type: string
-  /** 原文件的强制下载地址；尚未拉取时为空 */
-  download_url?: string
   /** 音频或视频时长（毫秒） */
   duration_ms?: number
   /** 不可用或拉取失败的原因码 */
@@ -1822,6 +1820,27 @@ export interface File {
   url: string
 }
 
+export interface FileCompleteMultipartBody {
+  /** 已上传各片的编号与 ETag */
+  parts: FileMultipartPart[]
+}
+
+export interface FileMultipartPart {
+  /** 对象存储返回的 ETag 响应头 */
+  etag: string
+  /** 分片编号（从 1 开始） */
+  number: number
+}
+
+export interface FilePrepareBody {
+  /** 客户端声明的 MIME 类型 */
+  content_type?: string
+  /** 原始文件名 */
+  filename: string
+  /** 文件字节大小 */
+  size: number
+}
+
 export interface FormFile {
   ContentType: string
   Filename: string
@@ -2029,6 +2048,12 @@ export interface MemberTenantMember {
 export interface Meta {
   height?: number
   width?: number
+}
+
+export interface Multipart {
+  part_count: number
+  part_size: number
+  upload_id: string
 }
 
 export interface OffsetActivityItem {
@@ -2869,6 +2894,12 @@ export interface RoleParams {
 export type RolePermission = "conversations:assign" | "macros:manage" | "views:manage" | "reports:read" | "contacts:export" | "ticket-types:manage" | "members:manage" | "teams:manage" | "channels:manage" | "business-channels:use" | "business-channels:manage" | "tenant-settings:manage"
 
 export type SavedviewScope = "shared" | "personal"
+
+export interface SignedRequest {
+  headers?: Record<string, string[]>
+  method: string
+  url: string
+}
 
 export interface TagChanges {
   /** 标签的颜色，不填时是灰蓝 */
@@ -4705,6 +4736,48 @@ export function createClient(options: ClientOptions) {
     },
     /** operationId 以 file- 开头的接口。 */
     file: {
+      /**
+       * 中止分片上传
+       *
+       * DELETE /files/{id}/multipart/{uploadID}
+       */
+      multipartAbort: (id: string, uploadID: string): Promise<void> =>
+        rt.request<void>({ method: "DELETE", path: `/files/${encodeURIComponent(id)}/multipart/${encodeURIComponent(uploadID)}` }),
+      /**
+       * 合并分片上传
+       *
+       * POST /files/{id}/multipart/{uploadID}/complete
+       */
+      multipartComplete: (id: string, uploadID: string, body: FileCompleteMultipartBody): Promise<File> =>
+        rt.request<File>({ method: "POST", path: `/files/${encodeURIComponent(id)}/multipart/${encodeURIComponent(uploadID)}/complete`, body }),
+      /**
+       * 创建分片上传会话
+       *
+       * POST /files/{id}/multipart
+       */
+      multipartCreate: (id: string): Promise<Multipart> =>
+        rt.request<Multipart>({ method: "POST", path: `/files/${encodeURIComponent(id)}/multipart` }),
+      /**
+       * 签发分片上传地址
+       *
+       * POST /files/{id}/multipart/{uploadID}/parts/{number}/sign
+       */
+      multipartSignPart: (id: string, uploadID: string, number: number): Promise<SignedRequest> =>
+        rt.request<SignedRequest>({ method: "POST", path: `/files/${encodeURIComponent(id)}/multipart/${encodeURIComponent(uploadID)}/parts/${encodeURIComponent(number)}/sign` }),
+      /**
+       * 登记直传文件
+       *
+       * POST /files/prepare
+       */
+      prepare: (body: FilePrepareBody): Promise<File> =>
+        rt.request<File>({ method: "POST", path: `/files/prepare`, body }),
+      /**
+       * 签发单次直传地址
+       *
+       * POST /files/{id}/sign
+       */
+      signPut: (id: string): Promise<SignedRequest> =>
+        rt.request<SignedRequest>({ method: "POST", path: `/files/${encodeURIComponent(id)}/sign` }),
       /**
        * 上传文件
        *

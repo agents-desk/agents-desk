@@ -2,11 +2,8 @@ package conversation
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
-	"net/url"
 	"strings"
-	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/danielgtaylor/huma/v2"
@@ -14,7 +11,6 @@ import (
 	"github.com/uptrace/bun"
 
 	"github.com/go-tenon/tenon/v2/contract"
-	"github.com/go-tenon/tenon/v2/crypt"
 	"github.com/go-tenon/tenon/v2/database"
 	"github.com/go-tenon/tenon/v2/enum"
 	"github.com/go-tenon/tenon/v2/errorx"
@@ -127,7 +123,6 @@ type AttachmentDTO struct {
 	DurationMs  int            `json:"duration_ms,omitempty" doc:"音频或视频时长（毫秒）"`
 	IsVoice     bool           `json:"is_voice,omitempty" doc:"是否为语音条消息"`
 	URL         string         `json:"url,omitempty" doc:"原文件的公开地址；尚未拉取时为空"`
-	DownloadURL string         `json:"download_url,omitempty" doc:"原文件的强制下载地址；尚未拉取时为空"`
 	ThumbURL    string         `json:"thumb_url,omitempty" doc:"图片缩略图或视频封面地址"`
 }
 
@@ -142,11 +137,10 @@ type PreviewAttachment struct {
 	Count int            `json:"count"`
 }
 
-// Media 是会话读写附件用到的文件服务、图片缩略图服务、签名器与平台附件策略。测试中不涉及附件时可以为零值。
+// Media 是会话读写附件用到的文件服务、图片缩略图服务与平台附件策略。测试中不涉及附件时可以为零值。
 type Media struct {
 	Files           *filesystem.Service
 	Images          *imgproxy.Proxy
-	Crypt           *crypt.Crypt
 	Attachments     *settings.Group[file.AttachmentPolicy]
 	ServerMaxUpload filesystem.ByteSize
 }
@@ -489,12 +483,7 @@ func buildAttachmentDTOs(ctx context.Context, db bun.IDB, media Media, rows []At
 		if r.FileID != nil {
 			dto.FileID = r.FileID.String()
 			if f, ok := filesByID[*r.FileID]; ok {
-				if f.URL != "" {
-					dto.URL = f.URL
-				} else {
-					dto.URL = "/api/attachments/" + r.ID + "/file"
-				}
-				dto.DownloadURL = "/api/attachments/" + r.ID + "/file?download=1"
+				dto.URL = f.URL
 				if dto.Filename == "" {
 					dto.Filename = f.Filename
 				}
@@ -510,118 +499,19 @@ func buildAttachmentDTOs(ctx context.Context, db bun.IDB, media Media, rows []At
 				if dto.Height == 0 {
 					dto.Height = f.Meta.Height
 				}
-				if r.Kind == AttachmentImage && r.ThumbFileID == nil {
-					if f.URL != "" {
-						dto.ThumbURL = media.Images.URL(f.URL, ImageThumb)
-					} else {
-						dto.ThumbURL = dto.URL
-					}
+				if r.Kind == AttachmentImage && r.ThumbFileID == nil && f.URL != "" {
+					dto.ThumbURL = media.Images.URL(f.URL, ImageThumb)
 				}
 			}
 		}
 		if r.ThumbFileID != nil {
-			if tf, ok := filesByID[*r.ThumbFileID]; ok {
-				if tf.URL != "" {
-					dto.ThumbURL = media.Images.URL(tf.URL, ImageThumb)
-				} else {
-					dto.ThumbURL = "/api/attachments/" + r.ID + "/file?variant=thumb"
-				}
+			if tf, ok := filesByID[*r.ThumbFileID]; ok && tf.URL != "" {
+				dto.ThumbURL = media.Images.URL(tf.URL, ImageThumb)
 			}
 		}
 		out[i] = dto
 	}
 	return out, nil
-}
-
-// contactAttachmentTTL 是发给聊天窗口访客的私有附件签名有效期。
-const contactAttachmentTTL = 15 * time.Minute
-
-// SignContactAttachments 把成员端私有附件地址转换为聊天插件渠道下带短期 HMAC 签名的地址。
-func SignContactAttachments(atts []AttachmentDTO, channelID string, signer *crypt.Crypt) []AttachmentDTO {
-	if len(atts) == 0 || channelID == "" {
-		return atts
-	}
-	rewrite := func(raw string) string {
-		if !strings.HasPrefix(raw, "/api/attachments/") {
-			return raw
-		}
-		target := "/w/" + url.PathEscape(channelID) + raw
-		if signer != nil {
-			return signer.SignURL(target, contactAttachmentTTL)
-		}
-		return target
-	}
-	out := make([]AttachmentDTO, len(atts))
-	for i, att := range atts {
-		att.URL = rewrite(att.URL)
-		att.DownloadURL = rewrite(att.DownloadURL)
-		att.ThumbURL = rewrite(att.ThumbURL)
-		out[i] = att
-	}
-	return out
-}
-
-// AttachmentMeta 是附件下载鉴权时需要的租户、所属会话和底层文件指针。
-type AttachmentMeta struct {
-	ID             string
-	TenantID       string
-	ConversationID string
-	Kind           AttachmentKind
-	FileID         *uuid.UUID
-	ThumbFileID    *uuid.UUID
-}
-
-// LoadAttachment 读取成员端待下载的附件元数据；附件不存在时返回 ErrAttachmentNotFound。
-func LoadAttachment(ctx context.Context, db bun.IDB, id string) (*AttachmentMeta, error) {
-	var row struct {
-		ID             string         `bun:"id"`
-		TenantID       string         `bun:"tenant_id"`
-		ConversationID string         `bun:"conversation_id"`
-		Kind           AttachmentKind `bun:"kind"`
-		FileID         *uuid.UUID     `bun:"file_id"`
-		ThumbFileID    *uuid.UUID     `bun:"thumb_file_id"`
-	}
-	err := db.NewSelect().TableExpr("timeline_attachments AS ta").
-		Join("JOIN timeline_items AS ti ON ti.id = ta.item_id").
-		Column("ta.id", "ta.tenant_id", "ti.conversation_id", "ta.kind", "ta.file_id", "ta.thumb_file_id").
-		Where("ta.id = ?", id).Scan(ctx, &row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrAttachmentNotFound.New()
-	}
-	if err != nil {
-		return nil, errors.Wrap(err, "load attachment meta")
-	}
-	return &AttachmentMeta{
-		ID: row.ID, TenantID: row.TenantID, ConversationID: row.ConversationID,
-		Kind: row.Kind, FileID: row.FileID, ThumbFileID: row.ThumbFileID,
-	}, nil
-}
-
-// LoadAttachmentForContact 读取聊天插件访客端经签名地址下载的附件元数据，限定同工作区且原消息对所有人可见。
-func LoadAttachmentForContact(ctx context.Context, db bun.IDB, tenantID, id string) (*AttachmentMeta, error) {
-	var row struct {
-		ID             string         `bun:"id"`
-		TenantID       string         `bun:"tenant_id"`
-		ConversationID string         `bun:"conversation_id"`
-		Kind           AttachmentKind `bun:"kind"`
-		FileID         *uuid.UUID     `bun:"file_id"`
-		ThumbFileID    *uuid.UUID     `bun:"thumb_file_id"`
-	}
-	err := db.NewSelect().TableExpr("timeline_attachments AS ta").
-		Join("JOIN timeline_items AS ti ON ti.id = ta.item_id").
-		Column("ta.id", "ta.tenant_id", "ti.conversation_id", "ta.kind", "ta.file_id", "ta.thumb_file_id").
-		Where("ta.id = ? AND ta.tenant_id = ? AND ti.tenant_id = ? AND ti.visibility = ?", id, tenantID, tenantID, Everyone).
-		Scan(ctx, &row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrAttachmentNotFound.New()
-	}
-	if err != nil {
-		return nil, errors.Wrap(err, "load contact attachment meta")
-	}
-	return &AttachmentMeta{
-		ID: row.ID, TenantID: row.TenantID, ConversationID: row.ConversationID,
-		Kind: row.Kind, FileID: row.FileID, ThumbFileID: row.ThumbFileID,
-	}, nil
 }
 
 // loadPreviewAttachments 批量查询每个时间线项（会话列表最后一条消息）的附件摘要：首附件类型和附件总数。

@@ -43,13 +43,10 @@ telemetry:
 #   key: "<openssl rand -base64 32 生成的密钥>"
 
 # filesystem:
-#   default_disk: local
-#   private_disk: local_private
-#   max_upload_size: 50MiB
+#   default_disk: s3
+#   max_upload_size: 256MiB
 #   disks:
-#     local:
-#       root: /opt/agents-desk/storage/files
-#       public_url: /storage
-#     local_private:
-#       root: /opt/agents-desk/storage/private
-#       private: true
+#     s3:
+#       bucket: your-bucket
+#       region: ap-southeast-1
+#       public_url: https://s3.example.com

@@ -261,7 +261,6 @@ func (g *VideoThumbGenerator) generateForAttachment(ctx context.Context, att *At
 
 	owner := identity.Subject{Type: identity.System, ID: "video_thumb:" + att.ID, Tenant: att.TenantID}
 	uploaded, err := g.down.Media.Files.Upload(ctx, owner, filesystem.FileInput{
-		Disk:        g.down.Media.Files.PrivateDisk(),
 		Filename:    "poster.jpg",
 		ContentType: "image/jpeg",
 		Size:        int64(len(probe.JPEG)),

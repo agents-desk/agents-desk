@@ -10,14 +10,12 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
 
 	"github.com/go-tenon/tenon/v2/command"
 	"github.com/go-tenon/tenon/v2/command/httpcmd"
 	"github.com/go-tenon/tenon/v2/config"
 	"github.com/go-tenon/tenon/v2/database"
 	"github.com/go-tenon/tenon/v2/doctor/doctorapi"
-	"github.com/go-tenon/tenon/v2/filesystem"
 	"github.com/go-tenon/tenon/v2/frontend"
 	"github.com/go-tenon/tenon/v2/health"
 	"github.com/go-tenon/tenon/v2/httpx"
@@ -118,8 +116,8 @@ func (a *App) serveHTTP(d *command.Daemon) (func(context.Context) error, error) 
 	}, nil
 }
 
-// pageCSP 是页面的内容安全策略：从框架默认策略出发，放行本地预览（blob:）及配置的 imgproxy / 文件存储域名作为图片和音视频媒体来源；
-// 聊天窗口的页面（/widget/?channel=<id>）按这个聊天插件允许嵌入的网站生成 frame-ancestors，其他页面都不能被嵌入。
+// pageCSP 是页面的内容安全策略：从框架默认策略出发，放行本地预览（blob:）、imgproxy / 文件存储公开域名作为图片和音视频媒体来源，
+// 以及 S3 客户端直传目标源作为 connect-src；聊天窗口的页面（/widget/?channel=<id>）按允许嵌入的网站生成 frame-ancestors。
 func (a *App) pageCSP(r *http.Request, nonce string) string {
 	p := frontend.DefaultPolicy(nonce)
 	p.AddImgSrc("blob:", frontend.Origin(a.cfg.Imgproxy.URL))
@@ -128,6 +126,7 @@ func (a *App) pageCSP(r *http.Request, nonce string) string {
 		p.AddImgSrc(origin)
 		p.AddMediaSrc(origin)
 	}
+	p.AddConnectSrc(a.cfg.Filesystem.UploadOrigins()...)
 	p.AddTelemetry(a.cfg.Telemetry.Browser)
 	if r.URL.Path != "/widget" && !strings.HasPrefix(r.URL.Path, "/widget/") {
 		return p.String()
@@ -171,9 +170,7 @@ func isLongMediaOrExportRequest(r *http.Request) bool {
 		return strings.HasSuffix(p, "/files") ||
 			(strings.Contains(p, "/attachments/") && strings.HasSuffix(p, "/fetch"))
 	case http.MethodGet:
-		return (strings.Contains(p, "/attachments/") && strings.HasSuffix(p, "/file")) ||
-			(strings.Contains(p, "/exports/") && strings.HasSuffix(p, "/download")) ||
-			strings.HasSuffix(p, "/reports/export")
+		return strings.HasSuffix(p, "/reports/export")
 	default:
 		return false
 	}
@@ -298,7 +295,6 @@ func (a *App) routes(pages http.Handler) chi.Router {
 		tenant.RegisterRoutes(api, require(auth.TenantsRead), require(auth.TenantsManage), require(auth.TenantsImpersonate), a.db, a.roles, a.memberLogins, a.memberTokens, addr, memberHooks, a.creds)
 		member.RegisterAdminRoutes(api, require(auth.TenantsManage), a.db, a.roles, a.memberLogins, a.creds)
 		tenant.RegisterExportRoutes(api, require(auth.TenantsRead), a.db, a.memberLogins, addr, a.exporter, a.hub)
-		api.HandleHTTP(http.MethodGet, "/tenants/exports/{id}/download", a.downloadExport, string(auth.TenantsRead))
 		platformsettings.RegisterPublicRoutes(api, a.generalSettings, a.attachmentsSettings, a.files, a.cfg.Filesystem.MaxUploadSize)
 		platformsettings.RegisterRoutes(api, require(auth.PlatformSettingsManage), a.db, a.generalSettings, a.mailSettings, a.attachmentsSettings, a.files, a.cfg.Filesystem.MaxUploadSize, platformsettings.TestMailDeps{
 			Logins:    a.adminLogins,
@@ -391,7 +387,6 @@ func (a *App) routes(pages http.Handler) chi.Router {
 		member.RegisterRoutes(api, requireMember, a.db, a.memberLogins, a.memberTokens, a.files, a.cfg.Filesystem.MaxUploadSize, a.cfg.MemberToken.Lifetime)
 		audit.RegisterMemberRoutes(api, requireMember, a.db)
 		tenant.RegisterMemberRoutes(api, requireMember, a.db, a.roles, a.files, addr)
-		r.Get("/attachments/{id}/file", a.serveMemberAttachment)
 	})
 
 	// 工作区的接口：tenant.Middleware 按路径中的 slug 查出工作区，业务代码只见到它的 ID（sub.Tenant）。
@@ -439,7 +434,6 @@ func (a *App) routes(pages http.Handler) chi.Router {
 		contactHooks.OnNotesUpdated = translation.OnContactNotesUpdated
 		contactHooks.Tokens = a.contactTokens
 		contact.RegisterRoutes(api, require, a.db, a.hub, a.roles, a.exporter, contactHooks)
-		api.HandleHTTP(http.MethodGet, "/contacts/exports/{id}/download", a.downloadExport, string(auth.ContactsExport))
 		organization.RegisterRoutes(api, require, a.db)
 		tag.RegisterRoutes(api, require, a.db)
 		attribute.RegisterRoutes(api, require, a.db)
@@ -499,7 +493,7 @@ func (a *App) routes(pages http.Handler) chi.Router {
 			uploadLimit := httpx.RateLimit(pglimit.New(a.db, "widget:visitor:uploads", ratelimit.Config{Rate: 30, Interval: time.Hour, Burst: 10}), httpx.KeyByIP)
 			r.Use(func(next http.Handler) http.Handler {
 				return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-					if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/files") {
+					if req.Method == http.MethodPost && (strings.HasSuffix(req.URL.Path, "/files") || strings.HasSuffix(req.URL.Path, "/files/prepare")) {
 						uploadLimit(next).ServeHTTP(w, req)
 						return
 					}
@@ -531,7 +525,6 @@ func (a *App) routes(pages http.Handler) chi.Router {
 					return p.DefaultCompanyName
 				},
 			})
-		r.Get("/attachments/{id}/file", a.serveWidgetAttachment)
 	})
 
 	// 网页商务沟通短链：/c/{code} 302 跳转至对应启用中的商务链接聊天页。
@@ -571,99 +564,4 @@ func authIPRateLimit(limiter ratelimit.Limiter) func(http.Handler) http.Handler 
 			next.ServeHTTP(w, r)
 		})
 	}
-}
-
-// serveAttachmentFile 按 variant=thumb 与 download=1 查询参数安全输出附件主文件或封面缩略图。
-// 强制下载采用同源流式透传并附带 Content-Disposition: attachment，支持浏览器下载与 Web Share 读取；
-// 在线预览与音视频流式播放使用短期预签名重定向直连存储。
-func (a *App) serveAttachmentFile(w http.ResponseWriter, r *http.Request, meta *conversation.AttachmentMeta) {
-	isThumb := r.URL.Query().Get("variant") == "thumb"
-	fid := meta.FileID
-	if isThumb {
-		fid = meta.ThumbFileID
-	}
-	if fid == nil {
-		httpx.WriteError(w, r, conversation.ErrAttachmentNotFound.New())
-		return
-	}
-	forceDownload := r.URL.Query().Get("download") == "1" || (!isThumb && meta.Kind == conversation.AttachmentFile)
-	var opts []filesystem.ServeOption
-	if forceDownload {
-		opts = append(opts, filesystem.ServeAttachment())
-	} else {
-		opts = append(opts, filesystem.ServeRedirectSigned(15*time.Minute))
-	}
-	if err := filesystem.Serve(w, r, a.files, *fid, opts...); err != nil {
-		httpx.WriteError(w, r, err)
-	}
-}
-
-// downloadExport 为拥有对应导出权限的调用者下发私有盘中的异步导出表格。
-func (a *App) downloadExport(w http.ResponseWriter, r *http.Request, sub identity.Subject) error {
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		return huma.Error404NotFound(http.StatusText(http.StatusNotFound))
-	}
-	return a.exporter.Serve(w, r, sub, id, filesystem.ServeRedirectSigned(15*time.Minute))
-}
-
-// serveMemberAttachment 校验成员凭据、目标工作区启用状态及单会话可见范围后输出私有附件。
-func (a *App) serveMemberAttachment(w http.ResponseWriter, r *http.Request) {
-	authn := func(ctx context.Context) (identity.Subject, error) {
-		token := httpx.BearerToken(r.Header.Get("Authorization"))
-		if token == "" {
-			token = member.SessionCookie.Token(r.Header.Get("Cookie"))
-		}
-		if token == "" || a.memberTokens == nil {
-			return identity.Subject{}, nil
-		}
-		return a.memberTokens.Validate(ctx, token)
-	}
-	if _, err := identity.Establish(r.Context(), authn, identity.Policy{
-		Accounts:      identity.Accounts{member.Type: member.Resolve(a.db, a.roles)},
-		Impersonation: a.memberImpersonation(),
-		AccountScope:  true,
-	}); err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-	meta, err := conversation.LoadAttachment(r.Context(), a.db, chi.URLParam(r, "id"))
-	if err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-	tenantCtx := identity.WithTenant(r.Context(), meta.TenantID)
-	sub, err := identity.Establish(tenantCtx, authn, identity.Policy{
-		Accounts:      identity.Accounts{member.Type: member.Resolve(a.db, a.roles)},
-		Impersonation: a.memberImpersonation(),
-		CheckTenant:   tenant.CheckEnabled(a.db),
-	}, string(auth.ConversationsRead))
-	if err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-	if err := conversation.CanAccess(tenantCtx, a.db, sub, meta.ConversationID); err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-	a.serveAttachmentFile(w, r, meta)
-}
-
-// serveWidgetAttachment 校验 HMAC URL 签名与客户可见性后输出聊天插件私有附件，绝不返回内部备注附件。
-func (a *App) serveWidgetAttachment(w http.ResponseWriter, r *http.Request) {
-	if a.crypt == nil || a.crypt.VerifyURL(r.URL) != nil {
-		httpx.WriteProblem(w, http.StatusForbidden, http.StatusText(http.StatusForbidden))
-		return
-	}
-	ch, err := widget.ChannelFrom(r.Context())
-	if err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-	meta, err := conversation.LoadAttachmentForContact(r.Context(), a.db, ch.TenantID, chi.URLParam(r, "id"))
-	if err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-	a.serveAttachmentFile(w, r, meta)
 }

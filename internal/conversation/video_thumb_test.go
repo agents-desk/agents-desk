@@ -100,10 +100,10 @@ func TestVideoThumbGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	uploadPrivate := func(owner identity.Subject, filename, ct string, data []byte) filesystem.File {
+	uploadFile := func(owner identity.Subject, filename, ct string, data []byte) filesystem.File {
 		t.Helper()
 		rec, err := env.Files.Upload(ctx, owner, filesystem.FileInput{
-			Disk: env.Files.PrivateDisk(), Filename: filename, ContentType: ct, Size: int64(len(data)),
+			Filename: filename, ContentType: ct, Size: int64(len(data)),
 		}, bytes.NewReader(data))
 		if err != nil {
 			t.Fatal(err)
@@ -113,7 +113,7 @@ func TestVideoThumbGeneration(t *testing.T) {
 
 	// 1. 客户通过网页渠道发来不带封面的视频：应在事务中自动发布 VideoThumbTopic。
 	mp4Bytes := makeMinimalMP4()
-	vid1 := uploadPrivate(f.system, "clip.mp4", "video/mp4", mp4Bytes)
+	vid1 := uploadFile(f.system, "clip.mp4", "video/mp4", mp4Bytes)
 	rec, err := conversation.NewReceive(env.DB, f.down.Registry, f.down).Handle(ctx, f.system, conversation.ReceiveParams{
 		ChannelID:   widgetCh.ID,
 		From:        "visitor-v1",
@@ -130,8 +130,8 @@ func TestVideoThumbGeneration(t *testing.T) {
 	}
 
 	// 2. 坐席回复带已有封面的视频（如客户端或 Telegram 已提供）：不应新增 VideoThumbJob。
-	vid2 := uploadPrivate(f.agent, "already.mp4", "video/mp4", mp4Bytes)
-	thumb2 := uploadPrivate(f.agent, "poster.jpg", "image/jpeg", makeJPEG(t, 160, 90))
+	vid2 := uploadFile(f.agent, "already.mp4", "video/mp4", mp4Bytes)
+	thumb2 := uploadFile(f.agent, "poster.jpg", "image/jpeg", makeJPEG(t, 160, 90))
 	if _, err := conversation.NewReply(env.DB, f.down).Handle(ctx, f.agent, rec.ConversationID, conversation.ReplyBody{
 		Attachments: []conversation.AttachmentInput{
 			{FileID: vid2.ID.String(), ThumbFileID: thumb2.ID.String(), Width: 1280, Height: 720, DurationMs: 5000},
@@ -215,7 +215,7 @@ func TestVideoThumbGeneration(t *testing.T) {
 	if got == nil {
 		t.Fatalf("video attachment not found in timeline")
 	}
-	if !strings.Contains(got.ThumbURL, "variant=thumb") || got.Width != 720 || got.Height != 1280 || got.DurationMs != 9350 {
+	if !strings.HasPrefix(got.ThumbURL, "/storage/") || !strings.HasSuffix(got.ThumbURL, ".jpg") || got.Width != 720 || got.Height != 1280 || got.DurationMs != 9350 {
 		t.Fatalf("unexpected updated video attachment DTO: %+v", got)
 	}
 

@@ -66,6 +66,42 @@ export function createQueries(client: Client, options: QueryOptions = {}) {
     file: {
       /** file 分组全部查询的 key 前缀。 */
       key: () => key("file"),
+      /** DELETE /files/{id}/multipart/{uploadID} */
+      multipartAbort: () => ({
+        mutationFn: (variables: Parameters<Client["file"]["multipartAbort"]>) => client.file.multipartAbort(...variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "file"),
+      }),
+      /** POST /files/{id}/multipart/{uploadID}/complete */
+      multipartComplete: () => ({
+        mutationFn: (variables: Parameters<Client["file"]["multipartComplete"]>) => client.file.multipartComplete(...variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "file"),
+      }),
+      /** POST /files/{id}/multipart */
+      multipartCreate: () => ({
+        mutationFn: (variables: Parameters<Client["file"]["multipartCreate"]>[0]) => client.file.multipartCreate(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "file"),
+      }),
+      /** POST /files/{id}/multipart/{uploadID}/parts/{number}/sign */
+      multipartSignPart: () => ({
+        mutationFn: (variables: Parameters<Client["file"]["multipartSignPart"]>) => client.file.multipartSignPart(...variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "file"),
+      }),
+      /** POST /files/prepare */
+      prepare: () => ({
+        mutationFn: (variables: Parameters<Client["file"]["prepare"]>[0]) => client.file.prepare(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "file"),
+      }),
+      /** POST /files/{id}/sign */
+      signPut: () => ({
+        mutationFn: (variables: Parameters<Client["file"]["signPut"]>[0]) => client.file.signPut(variables),
+        onSuccess: (_data: unknown, _variables: unknown, _result: unknown, context?: MutationContext) =>
+          invalidate(context, "file"),
+      }),
       /** POST /files */
       upload: () => ({
         mutationFn: (variables: Parameters<Client["file"]["upload"]>[0]) => client.file.upload(variables),

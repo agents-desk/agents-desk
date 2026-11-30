@@ -364,7 +364,7 @@ record, err = fileService.CompleteMultipart(ctx, owner, record.ID, uploadID, []f
 | `POST /files/{id}/multipart/{uploadID}/complete` | `file-multipart-complete` | `CompleteMultipart` | `File` |
 | `DELETE /files/{id}/multipart/{uploadID}` | `file-multipart-abort` | `AbortMultipart` | 无（204） |
 
-- 只用本地磁盘时只保留第一个接口；标准的 `POST /files` 上传端点（默认拦截可运行脚本的活跃文件，支持 `Private` 磁盘与前置许可检查）可直接调用 `fileapi.Register(api, protect, files, maxSize, opts)` 注册，业务表单替换可选图片/文件引用的逻辑使用 `fileapi.ReplaceOptional` 与 `fileapi.URL`。
+- 标准文件上传与直传/分片端点可直接调用 `fileapi.Register(api, protect, files, maxSize, opts)` 一次性注册（含 `POST /files` 回退与上表全部 6 个直传接口，默认拦截活跃脚本，支持 `Validate` / `ResolveAccept` 与前置许可检查）；业务表单替换可选文件引用使用 `fileapi.ReplaceOptional` 与 `fileapi.URL`；CSP 的 `connect-src` 通过 `cfg.Filesystem.UploadOrigins()` 放行直传目标源。
 - `Confirm` 不单独开接口，在使用文件的业务接口中调用，见[在业务接口中确认](#rest-confirm)。
 - `OperationID` 决定[生成客户端](../http/clients.md)的方法名，例如 `api.file.signPut`。
 
@@ -443,20 +443,14 @@ func (a *Upload) HTTP(ctx context.Context, in *UploadInput) (*FileOutput, error)
 ```ts
 import { uploadFile } from "@go-tenon/client"
 
-const record = await uploadFile(input.files[0], {
-  prepare: (body) => api.file.prepare(body),
-  sign: (id) => api.file.signPut(id),
-  multipart: {
-    create: (id) => api.file.multipartCreate(id),
-    signPart: (id, uploadId, n) => api.file.multipartSignPart(id, uploadId, n),
-    complete: (id, uploadId, parts) => api.file.multipartComplete(id, uploadId, { parts }),
-    abort: (id, uploadId) => api.file.multipartAbort(id, uploadId),
-  },
-}, { onProgress: ({ loaded, total }) => setProgress(loaded / total), signal })
+const record = await uploadFile(input.files[0], api.file, {
+  onProgress: ({ loaded, total }) => setProgress(loaded / total),
+  signal,
+})
 // 把 record.id 提交给业务接口，例如作为文章封面
 ```
 
-- 不超过 `multipartThreshold`（默认 64 MiB）的文件一个请求上传，更大的分片上传，默认 4 片并发；一片失败时重新签名重传，仍然失败或被 `signal` 取消时放弃分片会话。
+- 直接传入 `fileapi.Register` 生成的 `api.file` 客户端即可自动走 S3 直传；不超过 `multipartThreshold`（默认 16 MiB）的文件单次 `PUT` 上传，更大的按 16 MiB 并发分片（默认 4 并发，单片失败自动重签重传），取消或失败时自动放弃会话；本地磁盘不支持直传时自动降级到 `api.file.upload`。自定义路径也可传入 `UploadSteps`。
 - 读不到 `ETag` 响应头时报错：桶的 CORS 规则要暴露它，见[客户端直传](#direct-upload)。
 
 <a id="rest-confirm"></a>

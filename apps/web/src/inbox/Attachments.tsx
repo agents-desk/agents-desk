@@ -21,6 +21,7 @@ import {
   IconX,
 } from "@tabler/icons-react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { uploadFile } from "@go-tenon/client"
 import { formatFileSize, notifyError, type UploadQueueItem, useT } from "@go-tenon/ui"
 import { type ReactNode, useCallback, useState } from "react"
 import { apiKit, kit, tenantApi } from "../api"
@@ -68,16 +69,26 @@ export function toAttachmentInput(m: UploadedMedia): ConversationAttachmentInput
 }
 
 /**
- * uploadMediaFile 上传一个媒体文件：音频提取时长，视频封面与元数据由服务端 ffmpeg 后台任务统一生成，
- * 图片与普通文件直接上传。
+ * uploadMediaFile 上传一个媒体文件（优先 S3 直传与并发分片，本地磁盘透明降级）：
+ * 音频提取时长，视频封面与元数据由服务端 ffmpeg 后台任务统一生成，并透传取消信号与上传进度。
  */
-export async function uploadMediaFile(file: File, upload: (f: File) => Promise<UploadedFile>): Promise<UploadedMedia> {
+export async function uploadMediaFile(
+  file: File,
+  options?: { signal?: AbortSignal; onProgress?: (progress: number) => void },
+): Promise<UploadedMedia> {
+  const send = () =>
+    uploadFile(file, tenantApi.file, {
+      signal: options?.signal,
+      onProgress: options?.onProgress
+        ? ({ loaded, total }) => options.onProgress?.(total > 0 ? loaded / total : 1)
+        : undefined,
+    })
   const isAudio = file.type.startsWith("audio/") || /\.(ogg|oga|opus|mp3|m4a|wav|aac|flac)$/i.test(file.name)
   if (isAudio) {
-    const [uploaded, durationMs] = await Promise.all([upload(file), probeAudioDuration(file)])
+    const [uploaded, durationMs] = await Promise.all([send(), probeAudioDuration(file)])
     return { file: uploaded, durationMs }
   }
-  return { file: await upload(file) }
+  return { file: await send() }
 }
 
 /** probeAudioDuration 使用浏览器原生 audio 读取音频时长（毫秒）。 */
@@ -239,7 +250,9 @@ export function AttachmentStrip({
               <Text size="xs" c={it.status === "error" ? "red" : "dimmed"} truncate>
                 {it.status === "error"
                   ? (it.error ?? formatFileSize(it.file.size))
-                  : [dur, formatFileSize(it.file.size)].filter(Boolean).join(" · ")}
+                  : it.status === "uploading" && it.progress !== undefined && it.progress > 0 && it.progress < 1
+                    ? `${Math.round(it.progress * 100)}% · ${formatFileSize(it.file.size)}`
+                    : [dur, formatFileSize(it.file.size)].filter(Boolean).join(" · ")}
               </Text>
             </Box>
             {it.status === "error" && (

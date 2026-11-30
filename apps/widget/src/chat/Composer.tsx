@@ -3,7 +3,6 @@ import { ActionIcon, Box, FileButton, Group, Stack, Text, Textarea, Tooltip } fr
 import { IconCheck, IconPaperclip, IconPencil, IconSend, IconX } from "@tabler/icons-react"
 import { useT, useUploadQueue } from "@go-tenon/ui/core"
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
-import { authed, widgetApi } from "../api"
 import {
   ATTACHMENT_ACCEPT,
   attachmentMaxSizeFor,
@@ -65,7 +64,7 @@ export function Composer({
 
   const maxSize = useCallback((file: File) => attachmentMaxSizeFor(attachmentLimits, file), [attachmentLimits])
   const queue = useUploadQueue<WidgetUploadedMedia>({
-    upload: (file) => uploadWidgetMediaFile(file, (f) => authed(() => widgetApi.file.upload({ file: f }))),
+    upload: uploadWidgetMediaFile,
     accept: ATTACHMENT_ACCEPT,
     maxFiles: attachmentLimits?.max_attachments ?? DEFAULT_ATTACHMENT_LIMITS.max_attachments,
     maxSize,

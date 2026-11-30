@@ -192,7 +192,7 @@ func toContactItemDTOs(ctx context.Context, db bun.IDB, media Media, channelID s
 			ID: it.ID, ConversationID: it.ConversationID, Seq: it.Seq, Kind: it.Kind, Author: ContactAuthor{Type: it.ActorType, Name: names[it.ActorID]},
 			ReplyToItemID:  it.ReplyToItemID,
 			ReplyToDeleted: it.ReplyToItemID != nil && deletedReplies[*it.ReplyToItemID],
-			Text:           it.Content.Text, Attachments: SignContactAttachments(attachments[it.ID], channelID, media.Crypt), Prompt: it.Content.Prompt,
+			Text:           it.Content.Text, Attachments: attachments[it.ID], Prompt: it.Content.Prompt,
 			CanEdit: isOwnContact, CanDelete: isOwnContact, CreatedAt: it.CreatedAt,
 		}
 		if it.ChannelID != nil {
